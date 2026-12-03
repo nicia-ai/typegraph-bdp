@@ -1,0 +1,389 @@
+import { expect } from "vitest";
+
+import {
+  changeEventSchema,
+  deleteResultSchema,
+  resourceRefSchema,
+  resourceSchema,
+} from "../../src/contracts.ts";
+import { requireDefined } from "../../src/result.ts";
+import {
+  advertises,
+  bodyOf,
+  type Case,
+  expectProblem,
+  feedHead,
+  invalidParameter,
+  isVersioned,
+  json,
+  pageOf,
+  pageSchema,
+  query,
+  read,
+} from "./conformance-wire.ts";
+
+const PATCH_MEDIA_TYPE = "application/json-patch+json";
+const escapedId = "folder/%2D/example:one";
+const decodedId = "folder/-/example:one";
+const malformedRequest = { status: 400, code: "malformed-request" } as const;
+const changePageSchema = pageOf(changeEventSchema).required({ cursor: true });
+const note = (body: unknown) => ({
+  method: "PUT",
+  ...json({ type: "note", body }),
+});
+const tagOf = (response: Response): string =>
+  requireDefined(response.headers.get("etag") ?? undefined, "ETag missing");
+
+const fence: Case = async (scope) => {
+  const { send } = scope;
+  expect((await send(escapedId, note({ title: "Fenced" }))).status).toBe(200);
+  expect((await read(scope, escapedId)).id.id).toBe(decodedId);
+  expect((await send(decodedId)).status).toBe(404);
+  expect((await send(`${escapedId}/-/unknown`)).status).toBe(404);
+  if (advertises(scope, "core.revisions")) {
+    const history = await send(`${escapedId}/-/revisions?limit=1`);
+    expect((await bodyOf(history, pageSchema)).items[0]?.id.id).toBe(decodedId);
+  }
+};
+
+const create: Case = async (scope) => {
+  const { base, send } = scope;
+  const payload = {
+    type: "issue/task",
+    body: { title: "Check the wire" },
+    requestedId: { kind: "exact", value: escapedId },
+  };
+  const request = (): RequestInit => ({
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "BDP-Cause": "caller-cause",
+      "BDP-Provenance": '{"message":"seed"}',
+      "BDP-Metadata": '{"process":"test"}',
+      "Idempotency-Key": "replay",
+    },
+    body: JSON.stringify(payload),
+  });
+  const response = await send("-/create", request());
+  expect(response.status).toBe(201);
+  expect(response.headers.get("location")).toBe(
+    `${base}folder/%2D/example%3Aone`,
+  );
+  expect(response.headers.get("BDP-Cause")).toBe("caller-cause");
+  expect(response.headers.get("BDP-Transaction")).toBeTruthy();
+  const ref = await bodyOf(response, resourceRefSchema);
+  expect(ref.id).toBe(decodedId);
+  expect(response.headers.get("etag")).toBe(
+    isVersioned(scope) ? `"${String(ref.rev)}"` : null,
+  );
+  const replay = await send("-/create", request());
+  expect(await bodyOf(replay, resourceRefSchema)).toStrictEqual(ref);
+  expect(await read(scope, escapedId)).toMatchObject({
+    type: payload.type,
+    body: payload.body,
+  });
+  await expectProblem(
+    await send("-/create", {
+      method: "POST",
+      ...json({
+        ...payload,
+        requestedId: { kind: "exact", value: "folder/-/bare" },
+      }),
+    }),
+    invalidParameter,
+  );
+};
+
+const createInput: Case = async (scope) => {
+  for (const body of [
+    '{"type":"issue","body":{},"__proto__":{"polluted":true}}',
+    '{"type":"issue","body":{},"id":{"id":"owned"}}',
+  ]) {
+    await expectProblem(
+      await scope.send("-/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      }),
+      invalidParameter,
+      body,
+    );
+  }
+  expect((await scope.send("owned")).status).toBe(404);
+};
+
+const put: Case = async (scope) => {
+  const { send } = scope;
+  const absent = { "If-None-Match": "*", "content-type": "application/json" };
+  const created = await send("guarded", {
+    method: "PUT",
+    headers: absent,
+    body: JSON.stringify({ type: "note", body: { title: "Check the wire" } }),
+  });
+  expect(created.status).toBe(200);
+  await expectProblem(
+    await send("guarded", {
+      method: "PUT",
+      headers: absent,
+      body: '{"type":"note","body":{}}',
+    }),
+    { status: 409, code: "identity-taken" },
+  );
+  const precondition = (value: string) =>
+    query("precondition", [
+      { kind: "compare", field: ["body", "title"], op: "eq", value },
+    ]);
+  await expectProblem(
+    await send(`guarded?${precondition("Other")}`, note({ title: "Changed" })),
+    { status: 412, code: "precondition-failed" },
+  );
+  const current = await read(scope, "guarded");
+  const updated = await send(`guarded?${precondition("Check the wire")}`, {
+    method: "PUT",
+    headers: {
+      "content-type": "application/json",
+      ...(isVersioned(scope) ? { "If-Match": tagOf(created) } : {}),
+    },
+    body: JSON.stringify({
+      ...current,
+      body: { title: "Changed" },
+      retired: true,
+    }),
+  });
+  expect(updated.status).toBe(200);
+  const after = await read(scope, "guarded");
+  expect(after.body).toStrictEqual({ title: "Changed" });
+  expect(after.retired).not.toBe(true);
+  if (advertises(scope, "core.put.ifRevision")) {
+    await expectProblem(
+      await send("guarded", {
+        ...note({}),
+        headers: { "If-Match": '"stale"', "content-type": "application/json" },
+      }),
+      { status: 412, code: "revision-mismatch" },
+    );
+  }
+  if (advertises(scope, "core.patch.ifRevision")) {
+    await expectProblem(
+      await send("guarded", {
+        method: "PATCH",
+        headers: { "If-Match": '"stale"', "Content-Type": PATCH_MEDIA_TYPE },
+        body: '[{"op":"replace","path":"/body/title","value":"Stale"}]',
+      }),
+      { status: 412, code: "revision-mismatch" },
+    );
+  }
+  expect(await read(scope, "guarded")).toStrictEqual(after);
+};
+
+const patch: Case = async (scope) => {
+  const { send, sample } = scope;
+  const before = await read(scope, sample.id);
+  const operations =
+    '[{"op":"replace","path":"/body/title","value":"Changed"}]';
+  for (const mediaType of [undefined, "application/merge-patch+json"]) {
+    const response = await send(sample.id, {
+      method: "PATCH",
+      body: new TextEncoder().encode(operations),
+      ...(mediaType === undefined ?
+        {}
+      : { headers: { "Content-Type": mediaType } }),
+    });
+    await expectProblem(response, { status: 415, code: "invalid-parameter" });
+  }
+  await expectProblem(
+    await send(sample.id, {
+      method: "PATCH",
+      headers: { "Content-Type": PATCH_MEDIA_TYPE, "If-None-Match": "*" },
+      body: operations,
+    }),
+    malformedRequest,
+  );
+  await expectProblem(
+    await send(sample.id, {
+      method: "PATCH",
+      headers: { "Content-Type": PATCH_MEDIA_TYPE },
+      body: "{}",
+    }),
+    malformedRequest,
+  );
+  expect(await read(scope, sample.id)).toStrictEqual(before);
+};
+
+const deletion: Case = async (scope) => {
+  const { send } = scope;
+  expect((await send("doomed", note({ title: "Doomed" }))).status).toBe(200);
+  const preview = await send("doomed?dryRun=true", { method: "DELETE" });
+  expect(preview.status).toBe(200);
+  expect(preview.headers.get("etag")).toBeNull();
+  expect(preview.headers.get("BDP-Transaction")).toBeNull();
+  expect(await bodyOf(preview, deleteResultSchema)).toStrictEqual({
+    cascaded: [],
+    dryRun: true,
+  });
+  await read(scope, "doomed");
+  const result = await send("doomed", { method: "DELETE" });
+  expect(result.status).toBe(200);
+  expect(result.headers.get("BDP-Transaction")).toBeTruthy();
+  const outcome = await bodyOf(result, deleteResultSchema);
+  expect(outcome).toMatchObject({ cascaded: [], dryRun: false });
+  expect(result.headers.get("etag")).toBe(
+    isVersioned(scope) ? `"${String(outcome.rev)}"` : null,
+  );
+  const permanent = advertises(scope, "scope.idModel=permanent");
+  await expectProblem(
+    await send("doomed"),
+    permanent ?
+      { status: 410, code: "resource-erased" }
+    : { status: 404, code: "resource-not-found" },
+  );
+};
+
+const numbers: Case = async (scope) => {
+  const { send } = scope;
+  const original = await send("size", {
+    method: "PUT",
+    body: '{"type":"note","body":9007199254740992}',
+  });
+  expect(original.status).toBe(200);
+  const head =
+    advertises(scope, "core.pull") ? await feedHead(scope) : undefined;
+  for (const number of [
+    "9007199254740993",
+    "0.10000000000000001",
+    "1e-999",
+    "1e999",
+  ]) {
+    const refused = await send("size", {
+      method: "PUT",
+      body: '{"type":"note","body":' + number + "}",
+    });
+    await expectProblem(
+      refused,
+      { status: 400, code: "validation-failed" },
+      number,
+    );
+    expect(refused.headers.has("BDP-Transaction")).toBe(false);
+  }
+  expect((await send("size")).headers.get("ETag")).toBe(
+    original.headers.get("ETag"),
+  );
+  if (head !== undefined) {
+    const after = await send(`sys/changes?after=${encodeURIComponent(head)}`);
+    expect((await bodyOf(after, changePageSchema)).items).toStrictEqual([]);
+  }
+};
+
+const authority: Case = async (scope) => {
+  const { send } = scope;
+  const write = (resource: unknown) =>
+    send("a", { method: "PUT", body: JSON.stringify(resource) });
+  expect((await write({ type: "text/plain", body: "hi" })).status).toBe(200);
+  const resolved = await read(scope, "a");
+  expect(resolved.authority).toMatchObject({
+    scope: "uri",
+    id: "https://www.iana.org/assignments/media-types",
+  });
+  expect(resolved.authority?.rev).toBeTruthy();
+  expect(
+    (await write({ type: "text/plain", body: "hi" })).headers.has(
+      "BDP-Transaction",
+    ),
+  ).toBe(false);
+  const supplied = { id: "package", rev: "1" };
+  const body = { scope: null };
+  const original = await write({ type: "custom/x", authority: supplied, body });
+  expect(original.status).toBe(200);
+  const replay = await write({
+    type: "custom/x",
+    authority: { ...supplied, scope: null },
+    body,
+  });
+  expect(replay.headers.get("ETag")).toBe(original.headers.get("ETag"));
+  expect(replay.headers.has("BDP-Transaction")).toBe(false);
+  expect(
+    (
+      await write({ type: "custom/x", authority: supplied, body: {} })
+    ).headers.has("BDP-Transaction"),
+  ).toBe(true);
+  expect(
+    (
+      await write({
+        type: "note",
+        authority: { scope: "uri", id: "relative-name", rev: "1" },
+        body,
+      })
+    ).status,
+  ).toBe(400);
+};
+
+const lifecycle: Case = async (scope) => {
+  const { send } = scope;
+  const head = await feedHead(scope);
+  const original = { type: "issue/task", body: { status: "open" } };
+  const created = await send("-/create", {
+    method: "POST",
+    ...json({
+      ...original,
+      requestedId: { kind: "exact", value: "tasks/ticket:16" },
+    }),
+  });
+  expect(created.status).toBe(201);
+  const ref = await bodyOf(created, resourceRefSchema);
+  const location = requireDefined(
+    created.headers.get("location") ?? undefined,
+    "Create Location missing",
+  );
+  const initialTag = tagOf(created);
+  const noOp = await send(location, {
+    method: "PUT",
+    headers: { "content-type": "application/json", "if-match": initialTag },
+    body: JSON.stringify(original),
+  });
+  expect(noOp.status).toBe(200);
+  expect(noOp.headers.get("etag")).toBe(initialTag);
+  expect(noOp.headers.get("BDP-Transaction")).toBeNull();
+  const patched = await send(location, {
+    method: "PATCH",
+    headers: { "content-type": PATCH_MEDIA_TYPE, "if-match": initialTag },
+    body: '[{"op":"replace","path":"/body/status","value":"done"}]',
+  });
+  expect(patched.status).toBe(200);
+  expect(patched.headers.get("etag")).not.toBe(initialTag);
+  expect((await send(location, { method: "DELETE" })).status).toBe(200);
+  expect((await send(location)).status).toBe(410);
+  const revision = encodeURIComponent(String(ref.rev));
+  const pinned = await bodyOf(
+    await send(`${location}?revision=${revision}`),
+    resourceSchema,
+  );
+  expect(pinned.body).toStrictEqual(original.body);
+  const history = await bodyOf(
+    await send(`${location}/-/revisions`),
+    pageSchema,
+  );
+  expect(history.items).toHaveLength(3);
+  expect(history.items.at(-1)).toMatchObject({ retired: true, body: null });
+  const resumed = await bodyOf(
+    await send(`sys/changes?after=${encodeURIComponent(head)}`),
+    changePageSchema,
+  );
+  expect(resumed.items.map((event) => event.kind)).toStrictEqual([
+    "created",
+    "updated",
+    "deleted",
+  ]);
+  expect(resumed.head).toBe(true);
+};
+
+export const writeCases: Readonly<Record<string, Case>> = {
+  "wire.fence": fence,
+  "wire.create": create,
+  "wire.create-input": createInput,
+  "wire.put": put,
+  "wire.patch": patch,
+  "wire.delete": deletion,
+  "wire.numbers": numbers,
+  "wire.authority": authority,
+  "wire.lifecycle": lifecycle,
+};

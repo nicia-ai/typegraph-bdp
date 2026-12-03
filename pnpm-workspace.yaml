@@ -1,0 +1,6 @@
+# Supply-chain hygiene: explicitly allow only build scripts you audit and need.
+allowBuilds:
+  esbuild: true
+  better-sqlite3: true
+minimumReleaseAgeExclude:
+  - everystate@0.4.6

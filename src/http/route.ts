@@ -1,0 +1,83 @@
+import type { ResourceId } from "../contracts.ts";
+import { resourceIdSchema } from "../contracts.ts";
+import { err, ok } from "../result.ts";
+import type { Input } from "./input.ts";
+import { invalid, missing } from "./responses.ts";
+
+const scopeActions = ["list", "create", "export", "import"] as const;
+const resourceActions = [
+  "revisions",
+  "call",
+  "cancel",
+  "get",
+  "put",
+  "patch",
+  "delete",
+] as const;
+
+type ScopeAction = (typeof scopeActions)[number];
+type ResourceAction = (typeof resourceActions)[number];
+
+export type Route =
+  | Readonly<{ kind: "root" | "openapi" }>
+  | Readonly<{ kind: "scope-action"; action: ScopeAction }>
+  | Readonly<{
+      kind: "resource-action";
+      action: ResourceAction;
+      id: ResourceId;
+    }>
+  | Readonly<{ kind: "resource"; id: ResourceId }>;
+
+export function localUrl(base: URL, id: string): string {
+  const path = id
+    .split("/")
+    .map((segment) => (segment === "-" ? "%2D" : encodeURIComponent(segment)))
+    .join("/");
+  return new URL(path, base).href;
+}
+
+function decodeResourcePath(path: string): Input<ResourceId> {
+  const segments = path.split("/");
+  if (segments.includes("-")) return err(missing());
+  try {
+    const decoded = segments.map((segment) => decodeURIComponent(segment));
+    if (decoded.some((segment) => segment.includes("/"))) {
+      return err(invalid("Encode path separators as literal slashes"));
+    }
+    const parsed = resourceIdSchema.safeParse(decoded.join("/"));
+    return parsed.success ? ok(parsed.data) : err(missing());
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    return err(invalid("The resource path contains invalid URI encoding"));
+  }
+}
+
+export function parseRoute(input: {
+  pathname: string;
+  basePath: string;
+}): Input<Route> {
+  const { pathname, basePath } = input;
+  if (pathname === basePath.slice(0, -1)) return ok({ kind: "root" });
+  if (!pathname.startsWith(basePath)) return err(missing());
+  const path = pathname.slice(basePath.length - 1);
+  if (path === "/") return ok({ kind: "root" });
+  if (path === "/bdp/openapi") return ok({ kind: "openapi" });
+  const fence = path.lastIndexOf("/-/");
+  if (fence < 0) {
+    const id = decodeResourcePath(path.slice(1));
+    return id.ok ? ok({ kind: "resource", id: id.value }) : id;
+  }
+  const action = path.slice(fence + 3);
+  if (fence === 0) {
+    const matched = scopeActions.find((candidate) => candidate === action);
+    return matched === undefined ?
+        err(missing())
+      : ok({ kind: "scope-action", action: matched });
+  }
+  const matched = resourceActions.find((candidate) => candidate === action);
+  if (matched === undefined) return err(missing());
+  const id = decodeResourcePath(path.slice(1, fence));
+  return id.ok ?
+      ok({ kind: "resource-action", action: matched, id: id.value })
+    : id;
+}

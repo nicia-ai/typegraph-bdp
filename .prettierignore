@@ -1,0 +1,10 @@
+dist
+coverage
+node_modules
+pnpm-lock.yaml
+.stryker-tmp
+# Markdown is owned by markdownlint-cli2 (prevents Prettier/MD031 conflicts)
+*.md
+
+# Pinned upstream bytes are verified by Git blob ID and SHA-256.
+conformance/upstream/

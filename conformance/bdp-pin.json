@@ -1,0 +1,44 @@
+{
+  "repository": "https://github.com/gastownhall/bdp",
+  "commit": "38eedfb480ca6268894c121dc9281f521091e6f8",
+  "canonicalSourceRevision": "23d0cdc4a3a018fec76b63956c68fba1d85daeb0",
+  "version": "0.2.3",
+  "stage": "draft",
+  "files": [
+    {
+      "path": "specs/src/core/core.lumen",
+      "local": "core.lumen",
+      "authority": "normative",
+      "gitBlob": "27292c0f6c54439fab3035c8eb08817a590590b5",
+      "sha256": "b7e430b48c22c4d336b2f8862131dded2cc37f37a310ba2e168f12e86ec4e8ce"
+    },
+    {
+      "path": "specs/src/bdp.md",
+      "local": "bdp.md",
+      "authority": "narrative",
+      "gitBlob": "1d70a2ca6fb7bf762d80b3b66cc847799518f98f",
+      "sha256": "bc1e624354e0c2163e1bc0da41ed90d91723202a509db5bb97e7489b862cead8"
+    },
+    {
+      "path": "specs/generated/openapi/core.openapi.json",
+      "local": "core.openapi.json",
+      "authority": "generated",
+      "gitBlob": "a5f72f8a6b7e7840308e54d34a8c03de74399127",
+      "sha256": "d8de56a165ceaa0c7c7b1a9c9c142bf5b86f260749564d306ef626db25436576"
+    },
+    {
+      "path": "specs/generated/schema/core.schema.json",
+      "local": "core.schema.json",
+      "authority": "generated",
+      "gitBlob": "073c98ee30d8a55e759f395eab57717121c3632f",
+      "sha256": "9cad9e8cbd6bda54e9d3581a93a4622180cdf4275a1c5ba7512c297eb0cab53c"
+    },
+    {
+      "path": "LICENSE",
+      "local": "LICENSE",
+      "authority": "license",
+      "gitBlob": "e47e3a488a78d44134ef3fe82d136d68a2cb3d45",
+      "sha256": "1bc5a9f778e62e7383078d5588aed7296f6e266934de1cb9bff35fc9ee240816"
+    }
+  ]
+}

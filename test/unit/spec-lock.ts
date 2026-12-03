@@ -1,0 +1,127 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import ts from "typescript";
+import { z } from "zod";
+
+import { compareCodePoints } from "../../src/domain/compare.ts";
+
+const storeSources = [
+  "src/adapters/typegraph.ts",
+  "src/adapters/typegraph/intrinsics.ts",
+  "src/adapters/typegraph/revision.ts",
+  "src/adapters/typegraph/scope.ts",
+  "src/adapters/typegraph/sqlite.ts",
+  "src/contracts.ts",
+  "src/domain/authority.ts",
+  "src/domain/intrinsic-lifecycle.ts",
+  "src/domain/resource-id.ts",
+  "src/domain/resource-lifecycle.ts",
+  "src/domain/resource-patch.ts",
+  "src/domain/resource-value.ts",
+  "src/graph.ts",
+  "src/parsing.ts",
+  "src/store.ts",
+] as const;
+
+const pageSources = [
+  "src/adapters/typegraph/cursor.ts",
+  "src/adapters/typegraph/pages.ts",
+  "src/domain/compare.ts",
+] as const;
+
+export const SPEC_SOURCES = {
+  ResourceLifecycle: [...storeSources, ...pageSources],
+  CommitRace: [...storeSources, ...pageSources],
+  Pagination: [
+    ...storeSources,
+    ...pageSources,
+    "src/http/discovery.ts",
+    "src/http/handler.ts",
+    "src/http/input.ts",
+    "src/http/representation.ts",
+    "src/http/responses.ts",
+    "src/http/route.ts",
+    "src/http/transport.ts",
+  ],
+} as const satisfies Readonly<Record<string, ReadonlyArray<string>>>;
+
+export const specLockSchema = z
+  .strictObject({
+    algorithm: z.literal("ts-tokens-sha256"),
+    specs: z
+      .record(
+        z.string(),
+        z
+          .strictObject({
+            files: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)),
+          })
+          .readonly(),
+      )
+      .readonly(),
+  })
+  .readonly();
+
+export type SpecLock = z.infer<typeof specLockSchema>;
+
+function collectNonTriviaTokens(
+  node: ts.Node,
+  sourceFile: ts.SourceFile,
+  tokens: string[],
+): void {
+  if (node.kind === ts.SyntaxKind.EndOfFileToken || ts.isJSDoc(node)) {
+    return;
+  }
+  const children = node.getChildren(sourceFile);
+  if (children.length === 0) {
+    if (node.kind !== ts.SyntaxKind.SyntaxList) {
+      tokens.push(`${node.kind}:${node.getText(sourceFile)}`);
+    }
+    return;
+  }
+  for (const child of children) {
+    collectNonTriviaTokens(child, sourceFile, tokens);
+  }
+}
+
+// Parses the file with the TypeScript compiler API and hashes non-trivia AST
+// leaf tokens. Unlike a standalone scanner, full parsing handles
+// context-sensitive lexing (template literal tails, regexes, nested generics)
+// while still ignoring comments (including JSDoc), blank lines, and formatting.
+export function hashTypeScriptTokens(source: string): string {
+  const sourceFile = ts.createSourceFile(
+    "spec-lock-input.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.TS,
+  );
+  const tokens: string[] = [];
+  collectNonTriviaTokens(sourceFile, sourceFile, tokens);
+  const hash = createHash("sha256");
+  for (const token of tokens) {
+    hash.update(token);
+    hash.update("\n");
+  }
+  return hash.digest("hex");
+}
+
+export function computeSpecLock(repoRoot: string): SpecLock {
+  const specs: Record<string, Readonly<{ files: Record<string, string> }>> = {};
+  const sortedEntries = Object.entries(SPEC_SOURCES).toSorted(
+    ([left], [right]) => compareCodePoints(left, right),
+  );
+  for (const [specName, filePaths] of sortedEntries) {
+    const files: Record<string, string> = {};
+    const sortedPaths = filePaths.toSorted((left, right) =>
+      compareCodePoints(left, right),
+    );
+    for (const relativePath of sortedPaths) {
+      const source = readFileSync(resolve(repoRoot, relativePath), "utf8");
+      files[relativePath] = hashTypeScriptTokens(source);
+    }
+    specs[specName] = { files };
+  }
+  return { algorithm: "ts-tokens-sha256", specs };
+}

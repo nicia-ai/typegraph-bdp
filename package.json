@@ -1,0 +1,97 @@
+{
+  "name": "@nicia-ai/typegraph-bdp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Independent BDP draft provider backed by TypeGraph",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.8.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sqlite": {
+      "types": "./dist/adapters/typegraph/sqlite.d.ts",
+      "import": "./dist/adapters/typegraph/sqlite.js"
+    },
+    "./pglite": {
+      "types": "./dist/adapters/typegraph/pglite.d.ts",
+      "import": "./dist/adapters/typegraph/pglite.js"
+    },
+    "./postgres": {
+      "types": "./dist/adapters/typegraph/postgres.d.ts",
+      "import": "./dist/adapters/typegraph/postgres.js"
+    },
+    "./graph-scope": {
+      "types": "./dist/adapters/graph-scope.d.ts",
+      "import": "./dist/adapters/graph-scope.js"
+    },
+    "./nicia": {
+      "types": "./dist/adapters/nicia.d.ts",
+      "import": "./dist/adapters/nicia.js"
+    }
+  },
+  "files": [
+    "dist",
+    "conformance/upstream/core.openapi.json",
+    "conformance/upstream/LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:docs": "markdownlint-cli2",
+    "format": "prettier --cache --write .",
+    "format:check": "prettier --cache --check .",
+    "deadcode": "knip",
+    "spec": "everystate specs/ResourceLifecycle.tla && everystate specs/Pagination.tla && everystate specs/CommitRace.tla",
+    "spec:lock": "node scripts/spec-lock.mjs",
+    "test": "vitest run",
+    "fix": "prettier --write . && eslint --fix . && markdownlint-cli2 --fix",
+    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm lint:docs && pnpm format:check && pnpm deadcode && pnpm check:bdp && pnpm test",
+    "start": "node dist/cli.js",
+    "check:bdp": "node scripts/check-bdp-pin.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.5.17",
+    "@nicia-ai/typegraph": "0.76.0",
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
+    "mime-db": "1.54.0",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "pg": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "@types/pg": "8.23.1",
+    "@vitest/eslint-plugin": "^1.6.28",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "everystate": "^0.4.6",
+    "fast-check": "^4.11.0",
+    "knip": "^6.50.0",
+    "markdownlint-cli2": "^0.24.2",
+    "pg": "8.23.1",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "bin": {
+    "typegraph-bdp": "./dist/cli.js"
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "sqlite": {
+    "name": "SQLite",
+    "capabilities": {
+      "core": {
+        "get": {
+          "selector": true
+        },
+        "list": {
+          "conditions": ["compare", "has", "missing", "isType"],
+          "selector": true,
+          "sort": false,
+          "compactFilter": false,
+          "maxLimit": 200
+        },
+        "pull": {
+          "sse": false,
+          "jsonl": false,
+          "filter": false,
+          "selector": false
+        },
+        "create": {
+          "serverAllocatesId": true,
+          "clientProposedId": true,
+          "idempotencyKey": true
+        },
+        "put": {
+          "ifRevision": true,
+          "precondition": true,
+          "ifAbsent": true
+        },
+        "patch": {
+          "ifRevision": true,
+          "precondition": true
+        },
+        "delete": {
+          "ifRevision": true,
+          "precondition": true,
+          "dryRun": true
+        },
+        "revisions": {
+          "selector": true
+        }
+      },
+      "scope": {
+        "storageClasses": ["durable"],
+        "revisionModel": "versioned",
+        "idModel": "permanent"
+      }
+    },
+    "features": ["provenance-principals"],
+    "limits": {}
+  },
+  "pglite": {
+    "name": "PGlite",
+    "capabilities": {
+      "core": {
+        "get": {
+          "selector": true
+        },
+        "list": {
+          "conditions": ["compare", "has", "missing", "isType"],
+          "selector": true,
+          "sort": false,
+          "compactFilter": false,
+          "maxLimit": 200
+        },
+        "pull": {
+          "sse": false,
+          "jsonl": false,
+          "filter": false,
+          "selector": false
+        },
+        "create": {
+          "serverAllocatesId": true,
+          "clientProposedId": true,
+          "idempotencyKey": true
+        },
+        "put": {
+          "ifRevision": true,
+          "precondition": true,
+          "ifAbsent": true
+        },
+        "patch": {
+          "ifRevision": true,
+          "precondition": true
+        },
+        "delete": {
+          "ifRevision": true,
+          "precondition": true,
+          "dryRun": true
+        },
+        "revisions": {
+          "selector": true
+        }
+      },
+      "scope": {
+        "storageClasses": ["durable"],
+        "revisionModel": "versioned",
+        "idModel": "permanent"
+      }
+    },
+    "features": ["provenance-principals"],
+    "limits": {
+      "concurrent-stores": "PGlite admits one store per data directory, so two writers cannot race on one scope."
+    }
+  },
+  "postgres": {
+    "name": "PostgreSQL",
+    "capabilities": {
+      "core": {
+        "get": {
+          "selector": true
+        },
+        "list": {
+          "conditions": ["compare", "has", "missing", "isType"],
+          "selector": true,
+          "sort": false,
+          "compactFilter": false,
+          "maxLimit": 200
+        },
+        "pull": {
+          "sse": false,
+          "jsonl": false,
+          "filter": false,
+          "selector": false
+        },
+        "create": {
+          "serverAllocatesId": true,
+          "clientProposedId": true,
+          "idempotencyKey": true
+        },
+        "put": {
+          "ifRevision": true,
+          "precondition": true,
+          "ifAbsent": true
+        },
+        "patch": {
+          "ifRevision": true,
+          "precondition": true
+        },
+        "delete": {
+          "ifRevision": true,
+          "precondition": true,
+          "dryRun": true
+        },
+        "revisions": {
+          "selector": true
+        }
+      },
+      "scope": {
+        "storageClasses": ["durable"],
+        "revisionModel": "versioned",
+        "idModel": "permanent"
+      }
+    },
+    "features": ["provenance-principals"],
+    "limits": {},
+    "gate": "BDP_TEST_POSTGRES_URL"
+  },
+  "nicia": {
+    "name": "Nicia",
+    "capabilities": {
+      "core": {
+        "get": {
+          "selector": true
+        }
+      },
+      "scope": {
+        "storageClasses": ["durable"],
+        "revisionModel": "unversioned",
+        "idModel": "reusable"
+      }
+    },
+    "features": ["authorization-view"],
+    "limits": {}
+  },
+  "graph": {
+    "name": "graph scope",
+    "capabilities": {
+      "core": {
+        "get": {
+          "selector": true
+        },
+        "list": {
+          "conditions": ["compare", "has", "missing", "isType"],
+          "selector": true,
+          "sort": false,
+          "compactFilter": false,
+          "maxLimit": 200
+        }
+      },
+      "scope": {
+        "storageClasses": ["durable"],
+        "revisionModel": "unversioned",
+        "idModel": "reusable"
+      }
+    },
+    "features": ["type-packages"],
+    "limits": {}
+  }
+}

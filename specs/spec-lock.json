@@ -1,0 +1,78 @@
+{
+  "algorithm": "ts-tokens-sha256",
+  "specs": {
+    "CommitRace": {
+      "files": {
+        "src/adapters/typegraph.ts": "667ad06f72317526f3aa1356c7d1c759cd89b01472aa9131169a62a25ce57e15",
+        "src/adapters/typegraph/cursor.ts": "b5aa46027579e58867eba12dbafa2166f22868666237b40a8312debe4b2addc8",
+        "src/adapters/typegraph/intrinsics.ts": "9e83373c3c5edbffd4c7ba2b132c1c346183deb2344fbb92782d7e067ef0957e",
+        "src/adapters/typegraph/pages.ts": "0e06b5bfdb487add6006b7a2e972c3cf694681d55b37f60d7692c0084ec9e653",
+        "src/adapters/typegraph/revision.ts": "3f67c2ff49ab7be478c41b783a7053e64bf071b18f7eed61ed6e0ab5ba9478ed",
+        "src/adapters/typegraph/scope.ts": "b1e6c06cefe1efcd099c113b17678731ee2a9209a485e96c4da5b2413f9619bd",
+        "src/adapters/typegraph/sqlite.ts": "75f3beac6c064cccb1839617ca27fb777bf6effde00ff25c4061263997048c2a",
+        "src/contracts.ts": "7f223ea4c8900e05f8da409a888eeb073d101ce52645394e5770ff4f6c4a0770",
+        "src/domain/authority.ts": "c573e7384b738832c5fd72b287321193cd927c57485d489bc8c6b106c84b4147",
+        "src/domain/compare.ts": "f182eb918f18be42dbf988ec34c5bab5062b980efb799f3a614fb565a52bf8d6",
+        "src/domain/intrinsic-lifecycle.ts": "a05c484c13ce6b81bad4a995bc193da7f3dfcb8f550628c2bb1d4d8c2b142324",
+        "src/domain/resource-id.ts": "192e35465a7e9d57056ed109769b656f631f2edfdb44bee538c620ae01365d3f",
+        "src/domain/resource-lifecycle.ts": "d4ae5f5089065dbabacbf188466861adf71f7a2d9c39cb0445942d8ca676872f",
+        "src/domain/resource-patch.ts": "839884fa9185463680c4d3c708d95d91dc3ac835e5cc1b1b80a52386a757ece6",
+        "src/domain/resource-value.ts": "0626e854c7f6f3f062acdade948c956e3dae5837facbeecd6cd5fed499e9aeb4",
+        "src/graph.ts": "259a1079d9875d15eaf861fb8be5cab41ea68122f797a1b757f7f3d362158340",
+        "src/parsing.ts": "9d112c735015e5c6bc1fc7070957210b41342831e4fbcfa8955c63936f2a4093",
+        "src/store.ts": "040a2281d6acac76b1ccdc6ec0ab351595fcaf3dad4c0eeef310216795b69e67"
+      }
+    },
+    "Pagination": {
+      "files": {
+        "src/adapters/typegraph.ts": "667ad06f72317526f3aa1356c7d1c759cd89b01472aa9131169a62a25ce57e15",
+        "src/adapters/typegraph/cursor.ts": "b5aa46027579e58867eba12dbafa2166f22868666237b40a8312debe4b2addc8",
+        "src/adapters/typegraph/intrinsics.ts": "9e83373c3c5edbffd4c7ba2b132c1c346183deb2344fbb92782d7e067ef0957e",
+        "src/adapters/typegraph/pages.ts": "0e06b5bfdb487add6006b7a2e972c3cf694681d55b37f60d7692c0084ec9e653",
+        "src/adapters/typegraph/revision.ts": "3f67c2ff49ab7be478c41b783a7053e64bf071b18f7eed61ed6e0ab5ba9478ed",
+        "src/adapters/typegraph/scope.ts": "b1e6c06cefe1efcd099c113b17678731ee2a9209a485e96c4da5b2413f9619bd",
+        "src/adapters/typegraph/sqlite.ts": "75f3beac6c064cccb1839617ca27fb777bf6effde00ff25c4061263997048c2a",
+        "src/contracts.ts": "7f223ea4c8900e05f8da409a888eeb073d101ce52645394e5770ff4f6c4a0770",
+        "src/domain/authority.ts": "c573e7384b738832c5fd72b287321193cd927c57485d489bc8c6b106c84b4147",
+        "src/domain/compare.ts": "f182eb918f18be42dbf988ec34c5bab5062b980efb799f3a614fb565a52bf8d6",
+        "src/domain/intrinsic-lifecycle.ts": "a05c484c13ce6b81bad4a995bc193da7f3dfcb8f550628c2bb1d4d8c2b142324",
+        "src/domain/resource-id.ts": "192e35465a7e9d57056ed109769b656f631f2edfdb44bee538c620ae01365d3f",
+        "src/domain/resource-lifecycle.ts": "d4ae5f5089065dbabacbf188466861adf71f7a2d9c39cb0445942d8ca676872f",
+        "src/domain/resource-patch.ts": "839884fa9185463680c4d3c708d95d91dc3ac835e5cc1b1b80a52386a757ece6",
+        "src/domain/resource-value.ts": "0626e854c7f6f3f062acdade948c956e3dae5837facbeecd6cd5fed499e9aeb4",
+        "src/graph.ts": "259a1079d9875d15eaf861fb8be5cab41ea68122f797a1b757f7f3d362158340",
+        "src/http/discovery.ts": "d92dba41f52fdc88a73d8dd9c01c41daa4e7723a573d5c6722de1a5c030ed61b",
+        "src/http/handler.ts": "0f02074ce1515f55b2d75d2121254c2ac97291d539cff401c902e266eb541702",
+        "src/http/input.ts": "b1a2cd55ec66c8e5b2cfede804a999c64501115a4d441908cf374263f170f26e",
+        "src/http/representation.ts": "cae174b028f226906bb45a668542b77b7b4d2cc07e7f13c550cdc41256ee5b6b",
+        "src/http/responses.ts": "5c1dbcdb8d369547111e42cc7e1c67c3b778ece98cbb04eb7165b729b89cd6f1",
+        "src/http/route.ts": "58924ec99f5e0233c1b42e036c5bef42dba1b2955c328116c08f40a5bf473c9c",
+        "src/http/transport.ts": "cdb4701b435f09bec295fc736e2dcc0e5cddc3fe500e8611a690b10a40d8d0a3",
+        "src/parsing.ts": "9d112c735015e5c6bc1fc7070957210b41342831e4fbcfa8955c63936f2a4093",
+        "src/store.ts": "040a2281d6acac76b1ccdc6ec0ab351595fcaf3dad4c0eeef310216795b69e67"
+      }
+    },
+    "ResourceLifecycle": {
+      "files": {
+        "src/adapters/typegraph.ts": "667ad06f72317526f3aa1356c7d1c759cd89b01472aa9131169a62a25ce57e15",
+        "src/adapters/typegraph/cursor.ts": "b5aa46027579e58867eba12dbafa2166f22868666237b40a8312debe4b2addc8",
+        "src/adapters/typegraph/intrinsics.ts": "9e83373c3c5edbffd4c7ba2b132c1c346183deb2344fbb92782d7e067ef0957e",
+        "src/adapters/typegraph/pages.ts": "0e06b5bfdb487add6006b7a2e972c3cf694681d55b37f60d7692c0084ec9e653",
+        "src/adapters/typegraph/revision.ts": "3f67c2ff49ab7be478c41b783a7053e64bf071b18f7eed61ed6e0ab5ba9478ed",
+        "src/adapters/typegraph/scope.ts": "b1e6c06cefe1efcd099c113b17678731ee2a9209a485e96c4da5b2413f9619bd",
+        "src/adapters/typegraph/sqlite.ts": "75f3beac6c064cccb1839617ca27fb777bf6effde00ff25c4061263997048c2a",
+        "src/contracts.ts": "7f223ea4c8900e05f8da409a888eeb073d101ce52645394e5770ff4f6c4a0770",
+        "src/domain/authority.ts": "c573e7384b738832c5fd72b287321193cd927c57485d489bc8c6b106c84b4147",
+        "src/domain/compare.ts": "f182eb918f18be42dbf988ec34c5bab5062b980efb799f3a614fb565a52bf8d6",
+        "src/domain/intrinsic-lifecycle.ts": "a05c484c13ce6b81bad4a995bc193da7f3dfcb8f550628c2bb1d4d8c2b142324",
+        "src/domain/resource-id.ts": "192e35465a7e9d57056ed109769b656f631f2edfdb44bee538c620ae01365d3f",
+        "src/domain/resource-lifecycle.ts": "d4ae5f5089065dbabacbf188466861adf71f7a2d9c39cb0445942d8ca676872f",
+        "src/domain/resource-patch.ts": "839884fa9185463680c4d3c708d95d91dc3ac835e5cc1b1b80a52386a757ece6",
+        "src/domain/resource-value.ts": "0626e854c7f6f3f062acdade948c956e3dae5837facbeecd6cd5fed499e9aeb4",
+        "src/graph.ts": "259a1079d9875d15eaf861fb8be5cab41ea68122f797a1b757f7f3d362158340",
+        "src/parsing.ts": "9d112c735015e5c6bc1fc7070957210b41342831e4fbcfa8955c63936f2a4093",
+        "src/store.ts": "040a2281d6acac76b1ccdc6ec0ab351595fcaf3dad4c0eeef310216795b69e67"
+      }
+    }
+  }
+}

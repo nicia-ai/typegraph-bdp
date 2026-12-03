@@ -1,0 +1,11 @@
+{
+  "globs": ["**/*.md"],
+  "ignores": [
+    "node_modules/**",
+    "dist/**",
+    "conformance/upstream/**",
+    "CLAUDE.md",
+    "CHANGELOG.md",
+    ".changeset/**",
+  ],
+}

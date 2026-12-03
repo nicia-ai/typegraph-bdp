@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.stryker-tmp/
+.stryker-cache/
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.DS_Store
+*.tsbuildinfo
+.pnpm-store/
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,224 @@
+{
+  "graph.pages": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
+    "implementations": ["graph"],
+    "observation": "Pages every exposed node, edge and type resource exactly once and narrows them by is-type and by body compare, has and missing conditions."
+  },
+  "graph.resources": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope on SQLite > serves nodes as typed resources and edges as relationships under the package authority",
+    "implementations": ["graph"],
+    "observation": "Nodes read as resources of their kind's type under the package authority, edges carry source and target references, and absent or misaddressed identities answer 404."
+  },
+  "graph.type-defs": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's type package > lowers every exposed kind's Zod schema to a TypeDef the pinned core schema accepts",
+    "implementations": ["graph"],
+    "observation": "Every exposed node and edge kind lowers to a TypeDef, and the package to a PackageDef, that the pinned core JSON Schema accepts."
+  },
+  "nicia.hidden": {
+    "file": "test/unit/nicia.test.ts",
+    "test": "the Nicia Brain adapter > gives hidden and missing records the same answer without relaying upstream error content",
+    "implementations": ["nicia"],
+    "observation": "Actual Brain adapter returns the same port fault for the two fixture upstream 404s and does not pass their payloads through."
+  },
+  "nicia.pinned-refusal": {
+    "file": "test/unit/nicia.test.ts",
+    "test": "the Nicia Brain adapter > refuses a pinned lookup without performing another Brain read",
+    "implementations": ["nicia"],
+    "observation": "Actual Brain adapter refuses a pinned lookup locally without calling upstream."
+  },
+  "nicia.point-read": {
+    "file": "test/unit/nicia.test.ts",
+    "test": "the Nicia Brain adapter > reads the corrected policy and obtains a new Brain receipt on every read",
+    "implementations": ["nicia"],
+    "observation": "Actual Brain adapter driven by upstream response fixtures. Asserts latest resource and receipt, a stable unpinned local ID and complete projected record fields."
+  },
+  "pglite.single-instance": {
+    "file": "test/unit/storage.test.ts",
+    "test": "PGlite data directory > admits one store at a time and reclaims a lock left by a dead process",
+    "implementations": ["pglite"],
+    "observation": "A second PGlite store on an open data directory is refused, the lock is released on close, and a lock left by an exited process is reclaimed without losing data."
+  },
+  "storage.guards": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > serializes create-if-absent and revision guards across separate connections",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "limits": ["concurrent-stores"],
+    "observation": "Two stores on one scope race on identity and revision guards; only the single winning write per race appears in the feed."
+  },
+  "storage.patch": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > applies RFC 6902 patches transactionally while preserving opaque property names",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "The port applies RFC 6902 operations without mangling names and rolls back a patch that copies from the protected id path."
+  },
+  "storage.race-property": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "CommitRace {name} conformance > matches generated caller ordering and delivery outcomes",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "limits": ["concurrent-stores"],
+    "observation": "Fast-check varies arrival order and response loss or rollback for two actual callers and checks one durable winner and an order the CommitRace model allows."
+  },
+  "storage.reopen": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > resumes a feed and create replay across reopen while retaining every pinned revision",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "The port reopens its storage and verifies original create replay, idempotent retirement, immutable get and history by revision, and a resumed delete event with linked provenance."
+  },
+  "storage.snapshot": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > pins snapshot pages and binds signed cursors to their scope, stream and selection",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "The port keeps the original filtered snapshot across intervening writes and rejects corrupt or misbound cursor tokens."
+  },
+  "storage.trace": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "ResourceLifecycle {name} trace conformance > matches all observed outcomes, including four staged rollbacks and durable reopen",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "A scripted real-store trace conforms through missing, retired and claimed targets, revision and Filter guards, injected failures, no-ops and reopen boundaries."
+  },
+  "storage.trace-property": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "ResourceLifecycle {name} trace conformance > matches random successful, rejected, and failed commands in their recorded order",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "A fast-check command sequence drives the real store through guarded lifecycle transitions, reads, previews and staged failures against a bounded model."
+  },
+  "wire.accept": {
+    "case": "negotiates acceptable representations on every read it offers",
+    "requires": [],
+    "observation": "Point reads and every advertised List, Revisions and Pull accept wildcard, case-insensitive and weighted Accept values and refuse an explicit JSON exclusion with 406."
+  },
+  "wire.authority": {
+    "case": "resolves registered media types and canonicalizes only protocol references",
+    "requires": ["core.put"],
+    "observation": "A registered media type resolves to the pinned IANA authority, supplied authorities round-trip with null scope canonicalized, and a relative URI authority is refused."
+  },
+  "wire.authorization": {
+    "file": "test/unit/http.test.ts",
+    "test": "BDP HTTP wire > offers only point reads for an unversioned read-only service and runs authorization before dispatch",
+    "implementations": ["sqlite", "pglite", "postgres", "nicia", "graph"],
+    "observation": "The shared Fetch handler with a stubbed point-read port refuses an unauthorized request before dispatch with the 401 the authorizer returns."
+  },
+  "wire.conditional-get": {
+    "case": "revalidates point reads against the selected representation",
+    "requires": ["scope.revisionModel=versioned"],
+    "observation": "Strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
+  },
+  "wire.create": {
+    "case": "returns a create ref, canonical Location, the caller's cause and a replayable transaction",
+    "requires": [
+      "core.create.clientProposedId=true",
+      "core.create.idempotencyKey=true"
+    ],
+    "observation": "Creates at an exact requested identity with cause, provenance, metadata and an idempotency key; checks 201, Location, ETag, transaction, keyed replay of the same ref, the stored body, and refusal of a bare fence segment."
+  },
+  "wire.create-input": {
+    "case": "refuses unknown and service-managed members on the closed create envelope",
+    "requires": ["core.create"],
+    "observation": "Create bodies carrying __proto__ or a service-managed id are refused with invalid-parameter and leave no resource."
+  },
+  "wire.delete": {
+    "case": "previews and commits retirement with a tombstone revision",
+    "requires": ["core.delete.dryRun=true"],
+    "observation": "A dry run returns its preview without ETag or transaction and keeps the resource; the delete returns its result, transaction and tombstone ETag, and a later read answers by the ID model."
+  },
+  "wire.discovery": {
+    "case": "serves the descriptor, the capabilities its profile declares, and the catalog bytes below the scope base",
+    "requires": [],
+    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile, checks the capabilities ETag against the revision model, and reads the exact OpenAPI bytes."
+  },
+  "wire.fence": {
+    "case": "separates escaped resource segments from the last raw action fence",
+    "requires": ["core.put"],
+    "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered."
+  },
+  "wire.intrinsics": {
+    "file": "test/unit/wire-regressions.test.ts",
+    "test": "TypeGraph {name} BDP wire > includes readable intrinsics in inventory and immutable history",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "Fetch handler and actual store list both built-in resources, validate the change channel descriptor and pin old capabilities across configuration changes."
+  },
+  "wire.lifecycle": {
+    "case": "preserves revision history and resumes changes without replaying no-op writes",
+    "requires": [
+      "core.create",
+      "core.put.ifRevision=true",
+      "core.patch",
+      "core.delete",
+      "core.revisions",
+      "core.pull"
+    ],
+    "observation": "Creates, no-op PUTs, patches and deletes one resource; reads 410, the pinned original and three revisions, and resumes the changefeed with exactly the three commits."
+  },
+  "wire.list-limit": {
+    "file": "test/unit/wire-regressions.test.ts",
+    "test": "TypeGraph {name} BDP wire > honors the advertised list cap when a limit is omitted",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "Fetch handler and actual store omit List limit under a cap of one and verify exactly one item plus a continuation cursor."
+  },
+  "wire.number-property": {
+    "file": "test/unit/wire-regressions.test.ts",
+    "test": "BDP wire number tokens > preserves the value of accepted decimal wire tokens",
+    "implementations": ["sqlite", "pglite", "postgres", "nicia"],
+    "observation": "Fast-check exercises the shared parser and checks decimal exponent spellings and exactness of accepted numeric values."
+  },
+  "wire.numbers": {
+    "case": "refuses lossy JSON numbers without publishing a change",
+    "requires": ["core.put"],
+    "observation": "Unrepresentable integers, decimals and exponents are refused with validation-failed and no transaction; the ETag and any changefeed are unchanged."
+  },
+  "wire.pages": {
+    "case": "honors page controls and refuses controls and transports it does not advertise",
+    "requires": ["core.list"],
+    "observation": "Pages List with a cursor, an is-type filter and a root-addressed compare to their end, refuses a non-envelope root and an over-cap limit, refuses from, after with from, and JSONL or SSE in either encoding on every snapshot read, and refuses the Pull selector, cursor and SSE options the profile declines."
+  },
+  "wire.pagination-property": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "Pagination {name} HTTP conformance > matches generated reads interleaved across the same commits",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "Fast-check interleaves List, Revisions and Pull cursor requests with real writes and compares the HTTP trace with the bounded page model."
+  },
+  "wire.pagination-trace": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "Pagination {name} HTTP conformance > matches real HTTP cursors across writes, filter changes, caps, and feed edges",
+    "implementations": ["sqlite", "pglite", "postgres"],
+    "observation": "Actual store through the Fetch HTTP handler; a scripted trace exercises feed and read cursors across writes, changed filters, limits and feed edges against the Pagination model."
+  },
+  "wire.patch": {
+    "case": "refuses the wrong PATCH media type and invalid guards before mutation",
+    "requires": ["core.patch"],
+    "observation": "A missing or merge-patch media type is refused with 415, If-None-Match and a non-array body with 400, and the sample is unchanged."
+  },
+  "wire.put": {
+    "case": "applies write guards and ignores service-managed put members",
+    "requires": ["core.put.ifAbsent=true", "core.put.precondition=true"],
+    "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT."
+  },
+  "wire.read": {
+    "case": "answers point reads, HEAD and missing resources under the revision model it advertises",
+    "requires": [],
+    "observation": "Reads the sample resource and its HEAD, checks content type, the minted and caller-supplied cause, and the ETag against the revision model; the Problem for a missing resource and an unknown action; and a pinned read or its refusal."
+  },
+  "wire.selector": {
+    "case": "projects point reads through each selector encoding and refuses malformed selectors",
+    "requires": ["core.get.selector=true"],
+    "observation": "Projects the sample through include, unrooted include, select and omit with the unprojected ETag, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
+  },
+  "wire.selector-pages": {
+    "case": "projects every page item and refuses selectors it does not honor",
+    "requires": ["core.list.selector=true"],
+    "observation": "Projects every List item and, where Revisions advertises selectors, every history item; refuses expansion and malformed pointers."
+  },
+  "wire.sort-refusal": {
+    "case": "declines a SortKey when sorting is unadvertised",
+    "requires": ["core.list.sort=false"],
+    "observation": "A List sort parameter using the current direction field is refused with invalid-parameter."
+  },
+  "wire.unoffered": {
+    "case": "refuses every core primitive it does not advertise without changing state",
+    "requires": [],
+    "observation": "Sends each unadvertised Core primitive at its pinned route and expects 405 capability-not-supported; the sample reads the same afterwards."
+  }
+}
