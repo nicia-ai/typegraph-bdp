@@ -1,12 +1,6 @@
-export type ErrorKind =
-  | "validation"
-  | "unauthorized"
-  | "not_found"
-  | "conflict"
-  | "too_large"
-  | "unsupported"
-  | "upstream"
-  | "internal";
+// Expected refusals are Results; these kinds classify faults only: invalid
+// input or configuration, a failed upstream dependency, or the server's own.
+export type ErrorKind = "validation" | "upstream" | "internal";
 
 export class AppError extends Error {
   readonly kind: ErrorKind;
@@ -43,9 +37,10 @@ export function errorMessage(error: unknown): string {
 export type FaultReport = Readonly<{ error: unknown; cause: string }>;
 export type FaultReporter = (report: FaultReport) => void;
 
-// A fault that becomes a 5xx reply is otherwise invisible to the operator.
+// A fault that becomes a 5xx reply, or that no request observes, such as a
+// dropped idle connection, is otherwise invisible to the operator.
 export const reportToConsole: FaultReporter = ({ error, cause }) => {
-  console.error(`BDP request ${cause} failed:`, error);
+  console.error(`BDP fault (cause ${cause}):`, error);
 };
 
 async function guardWith<T>(

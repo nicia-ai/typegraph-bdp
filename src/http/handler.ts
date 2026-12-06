@@ -1,39 +1,45 @@
-import type { Resource, ResourceId } from "../contracts.ts";
-import { deleteResultSchema, LIMITS, resourceRefSchema } from "../contracts.ts";
+import type { PageLimit, ResourceId } from "../contracts.ts";
+import { defaultPageLimit } from "../contracts.ts";
+import { changesId } from "../domain/intrinsic-lifecycle.ts";
 import { isReservedId, RESERVED_IDENTITY } from "../domain/resource-id.ts";
-import { reportToConsole } from "../errors.ts";
-import { assertNever, err } from "../result.ts";
-import type { PutGuards, WriteContext } from "../store.ts";
-import { preflight, withCrossOriginHeaders } from "./cors.ts";
-import type { BdpHandlerOptions } from "./discovery.ts";
+import { type FaultReporter, reportToConsole } from "../errors.ts";
+import { assertNever } from "../result.ts";
+import type { BdpStore, UnversionedStore } from "../store.ts";
+import { refuseBody } from "./body.ts";
+import { preflight, withReplyHeaders } from "./cors.ts";
 import {
-  baseConditions,
-  buildDiscovery,
-  capabilitiesId,
-  changesId,
+  describeScope,
+  scopeBase,
+  type ScopeDescription,
+  serveDiscovery,
 } from "./discovery.ts";
-import type { Cause, Input } from "./input.ts";
+import type { Cause } from "./input.ts";
 import {
   readCause,
   readDeleteMode,
+  readFeedControls,
   readFilter,
-  readGetOptions,
   readIdempotencyKey,
-  readPageControls,
   readPatch,
   readPutGuards,
   readSelector,
+  readSnapshotControls,
   readWriteBody,
   readWriteContext,
   readWriteGuards,
+  unpinnable,
   validateQuery,
 } from "./input.ts";
+import { type Intrinsics, openIntrinsics } from "./intrinsics.ts";
+import { withAllow } from "./methods.ts";
+import { classifyRead, type Read } from "./read.ts";
 import {
   serveChangePage,
-  serveMutation,
-  serveRef,
+  serveCreated,
+  serveDelete,
   serveResource,
   serveResourcePage,
+  serveWrite,
 } from "./representation.ts";
 import {
   invalid,
@@ -45,414 +51,437 @@ import {
 } from "./responses.ts";
 import type { Route } from "./route.ts";
 import { localUrl, parseRoute } from "./route.ts";
-import { readTransport } from "./transport.ts";
 
-type Handler = (request: Request) => Promise<Response>;
+// A versioned scope mints permanent IDs and may offer any primitive. An
+// unversioned one serves only current state, from a store that holds no history.
+export type ScopeModel =
+  | Readonly<{
+      revisionModel?: "versioned";
+      idModel?: "permanent";
+      service: Pick<BdpStore, "get"> & Partial<BdpStore>;
+    }>
+  | Readonly<{
+      revisionModel: "unversioned";
+      idModel?: "permanent" | "reusable";
+      service: UnversionedStore;
+    }>;
 
-export type { BdpHandlerOptions } from "./discovery.ts";
+// Admits a request by answering nothing, or refuses it with the reply to send.
+export type Authorize = (
+  request: Request,
+) => Response | undefined | Promise<Response | undefined>;
 
-type DispatchInput = Readonly<{
-  request: Request;
-  url: URL;
-  cause: string;
-  route: Route;
+export type BdpHandlerOptions = Readonly<{
+  baseUrl: string | URL;
+  openapi: string;
+  maxListLimit?: PageLimit;
+  mintCause?: () => string;
+  reportFault?: FaultReporter;
+  authorize?: Authorize;
+}> &
+  ScopeModel;
+
+export type BdpHandler = (request: Request) => Promise<Response>;
+
+// Opens the HTTP face of one BDP scope. Its `sys/*` intrinsics are built, and
+// stored by a store that keeps them, before the handler is returned, so every
+// request meets a ready scope.
+export async function openBdpHandler(
+  options: BdpHandlerOptions,
+): Promise<BdpHandler> {
+  const scope = await openScope(options);
+  return (request) => serveRequest(scope, request);
+}
+
+// Everything a request is answered from, fixed when the handler opens.
+type Scope = Readonly<{
+  service: ScopeModel["service"];
+  // Only a versioned scope's store serves a pinned revision.
+  getPinned: BdpStore["get"] | undefined;
+  base: URL;
+  description: ScopeDescription;
+  openapi: string;
+  intrinsics: Intrinsics;
+  maxListLimit: PageLimit;
+  authorize: Authorize | undefined;
+  mintCause: () => string;
+  reportFault: FaultReporter;
 }>;
 
-export function createBdpHandler(options: BdpHandlerOptions): Handler {
-  const {
-    service,
-    openapi,
-    revisionModel = "versioned",
-    listConditions = baseConditions,
-    maxListLimit = LIMITS.pageMaximum,
-    reportFault = reportToConsole,
-  } = options;
-  const { base, caps, channel, descriptor, link } = buildDiscovery(options);
-  const descriptorBody = JSON.stringify(descriptor);
-  // A versioned store that accepts the intrinsic resources keeps them and their
-  // history; otherwise this handler answers for them from memory.
-  const storeKeepsIntrinsics =
-    service.configureIntrinsics !== undefined && revisionModel === "versioned";
-  const intrinsicAt = (id: ResourceId): Promise<Resource> | undefined =>
-    id === capabilitiesId ? caps
-    : id === changesId ? channel
-    : undefined;
-  // Reserved identities the store does not hold.
-  const answeredHere = (id: ResourceId): boolean =>
-    isReservedId(id) &&
-    !(storeKeepsIntrinsics && (id === capabilitiesId || id === changesId));
-
-  let activation: Promise<void> | undefined;
-  function activateIntrinsics(): Promise<void> | undefined {
-    const configure = service.configureIntrinsics;
-    if (!storeKeepsIntrinsics || configure === undefined) return undefined;
-    activation ??= Promise.all(channel === undefined ? [caps] : [caps, channel])
-      .then((resources) => configure(resources))
-      .catch((error: unknown) => {
-        activation = undefined;
-        throw error;
-      });
-    return activation;
-  }
-
-  async function handlePull(
-    input: DispatchInput,
-    id: ResourceId,
-    transport: ReturnType<typeof readTransport>,
-  ): Promise<Response> {
-    if (service.pull === undefined) return unsupported("pull is unsupported");
-    if (id !== changesId) {
-      if (isReservedId(id)) return missing();
-      const target = await service.get({ id });
-      return target.ok ?
-          problem({ code: "channel-not-pullable" })
-        : problem(target.error);
-    }
-    const controls = readPageControls({
-      request: input.request,
-      url: input.url,
-      mode: "pull",
-      transport,
-      maxLimit: LIMITS.pageMaximum,
-    });
-    if (!controls.ok) return controls.error;
-    const result = await service.pull(controls.value);
-    return result.ok ? serveChangePage(result.value) : problem(result.error);
-  }
-
-  async function handleGet(
-    input: DispatchInput,
-    id: ResourceId,
-  ): Promise<Response> {
-    const transport = readTransport(input.request, input.url);
-    if (!transport.ok) return transport.error;
-    // A page `format` header selects the representation get already returns.
-    // Only a streamed transport or a pull query control turns the read into a pull.
-    const pullQuery = [
-      "after",
-      "from",
-      "limit",
-      "format",
-      "filter",
-      "where",
-    ].some((name) => input.url.searchParams.has(name));
-    if (
-      id !== capabilitiesId &&
-      (transport.value !== "page" ||
-        pullQuery ||
-        (id === changesId && !input.url.searchParams.has("revision")))
-    ) {
-      return handlePull(input, id, transport);
-    }
-    if (transport.value !== "page")
-      return invalid("Only JSON is offered for this resource");
-    const query = readGetOptions(input.url, revisionModel);
-    if (!query.ok) return query.error;
-    const projection = readSelector(input.url);
-    if (!projection.ok) return projection.error;
-    if (answeredHere(id)) {
-      const intrinsic = intrinsicAt(id);
-      if (intrinsic === undefined) return missing();
-      const resource = await intrinsic;
-      if (
-        query.value.revision !== undefined &&
-        query.value.revision !== resource.id.rev
-      )
-        return missing();
-      return serveResource(resource, input.request, projection.value);
-    }
-    const result = await service.get({ id, ...query.value });
-    return result.ok ?
-        serveResource(result.value, input.request, projection.value)
-      : problem(result.error);
-  }
-
-  async function handleList(input: DispatchInput): Promise<Response> {
-    if (service.list === undefined) return unsupported("list is unsupported");
-    const controls = readPageControls({
-      request: input.request,
-      url: input.url,
-      mode: "list",
-      maxLimit: maxListLimit,
-    });
-    if (!controls.ok) return controls.error;
-    const projection = readSelector(input.url);
-    if (!projection.ok) return projection.error;
-    const where = readFilter(input.url.searchParams.get("where"));
-    if (!where.ok) return where.error;
-    if (
-      where.value?.some(
-        (condition) => !listConditions.includes(condition.kind),
-      ) === true
-    ) {
-      return invalid("The filter condition is unsupported");
-    }
-    const result = await service.list({
-      ...controls.value,
-      limit: controls.value.limit ?? maxListLimit,
-      ...(where.value === undefined ? {} : { where: where.value }),
-    });
-    return result.ok ?
-        serveResourcePage(result.value, projection.value)
-      : problem(result.error);
-  }
-
-  async function handleRevisions(
-    input: DispatchInput,
-    id: ResourceId,
-  ): Promise<Response> {
-    if (service.revisions === undefined || revisionModel === "unversioned")
-      return unsupported("revisions is unsupported");
-    const controls = readPageControls({
-      request: input.request,
-      url: input.url,
-      mode: "revisions",
-      maxLimit: LIMITS.pageMaximum,
-    });
-    if (!controls.ok) return controls.error;
-    const projection = readSelector(input.url);
-    if (!projection.ok) return projection.error;
-    if (answeredHere(id)) {
-      const intrinsic = intrinsicAt(id);
-      if (intrinsic === undefined) return missing();
-      if (controls.value.after !== undefined)
-        return invalid("Invalid intrinsic history cursor");
-      return serveResourcePage(
-        { items: [await intrinsic], head: true },
-        projection.value,
-      );
-    }
-    const result = await service.revisions({ id, ...controls.value });
-    return result.ok ?
-        serveResourcePage(result.value, projection.value)
-      : problem(result.error);
-  }
-
-  async function handleCreate(input: DispatchInput): Promise<Response> {
-    if (service.create === undefined)
-      return unsupported("create is unsupported");
-    const query = validateQuery(input.url, []);
-    if (!query.ok) return query.error;
-    if (
-      input.request.headers.has("If-Match") ||
-      input.request.headers.has("If-None-Match")
-    ) {
-      return malformed("create does not accept revision guards");
-    }
-    const context = readWriteContext(input.request, input.cause);
-    if (!context.ok) return context.error;
-    const idempotencyKey = readIdempotencyKey(input.request);
-    if (!idempotencyKey.ok) return idempotencyKey.error;
-    const body = await readWriteBody({
-      request: input.request,
-      operation: "create",
-    });
-    if (!body.ok) return body.error;
-    const { requestedId } = body.value;
-    if (requestedId !== undefined && isReservedId(requestedId.value)) {
-      return invalid("The requested identity is reserved");
-    }
-    const result = await service.create({
-      ...body.value,
-      context: {
-        ...context.value,
-        ...(idempotencyKey.value === undefined ?
-          {}
-        : { idempotencyKey: idempotencyKey.value }),
-      },
-    });
-    return result.ok ?
-        serveMutation({
-          schema: resourceRefSchema,
-          result: result.value,
-          etag: result.value.value.rev,
-          location: localUrl(base, result.value.value.id),
-        })
-      : problem(result.error);
-  }
-
-  // Refusals shared by every targeted write, checked before its guards and body.
-  function refuseTarget(
-    input: DispatchInput,
-    id: ResourceId,
-  ): Response | undefined {
-    if (isReservedId(id)) return invalid(RESERVED_IDENTITY);
-    if (input.request.headers.has("Idempotency-Key"))
-      return malformed("Idempotency-Key applies only to create");
-    return undefined;
-  }
-
-  function readTargetContext(
-    input: DispatchInput,
-    guards: PutGuards,
-  ): Input<WriteContext> {
-    if (guards.expect?.kind === "revision" && revisionModel === "unversioned")
-      return err(invalid("If-Match requires a versioned scope"));
-    return readWriteContext(input.request, input.cause);
-  }
-
-  async function handlePut(
-    input: DispatchInput,
-    id: ResourceId,
-  ): Promise<Response> {
-    if (service.put === undefined) return unsupported("put is unsupported");
-    const refused = refuseTarget(input, id);
-    if (refused !== undefined) return refused;
-    const guards = readPutGuards(input);
-    if (!guards.ok) return guards.error;
-    const context = readTargetContext(input, guards.value);
-    if (!context.ok) return context.error;
-    const body = await readWriteBody({
-      request: input.request,
-      operation: "put",
-    });
-    if (!body.ok) return body.error;
-    const result = await service.put({
-      id,
-      resource: body.value.resource,
-      guards: guards.value,
-      context: context.value,
-    });
-    return result.ok ? serveRef(result.value) : problem(result.error);
-  }
-
-  async function handlePatch(
-    input: DispatchInput,
-    id: ResourceId,
-  ): Promise<Response> {
-    if (service.patch === undefined) return unsupported("patch is unsupported");
-    const refused = refuseTarget(input, id);
-    if (refused !== undefined) return refused;
-    const guards = readWriteGuards({ ...input, operation: "patch" });
-    if (!guards.ok) return guards.error;
-    const context = readTargetContext(input, guards.value);
-    if (!context.ok) return context.error;
-    const patch = await readPatch(input.request);
-    if (!patch.ok) return patch.error;
-    const result = await service.patch({
-      id,
-      patch: patch.value,
-      guards: guards.value,
-      context: context.value,
-    });
-    return result.ok ? serveRef(result.value) : problem(result.error);
-  }
-
-  async function handleDelete(
-    input: DispatchInput,
-    id: ResourceId,
-  ): Promise<Response> {
-    if (service.delete === undefined)
-      return unsupported("delete is unsupported");
-    const refused = refuseTarget(input, id);
-    if (refused !== undefined) return refused;
-    const guards = readWriteGuards({ ...input, operation: "delete" });
-    if (!guards.ok) return guards.error;
-    const context = readTargetContext(input, guards.value);
-    if (!context.ok) return context.error;
-    const { request, url } = input;
-    if (request.body !== null && (await request.text()).length > 0)
-      return malformed("DELETE cannot carry a body");
-    const mode = readDeleteMode(url);
-    if (!mode.ok) return mode.error;
-    const result = await service.delete({
-      id,
-      guards: guards.value,
-      context: context.value,
-      mode: mode.value,
-    });
-    return result.ok ?
-        serveMutation({
-          schema: deleteResultSchema,
-          result: result.value,
-          etag: result.value.value.rev,
-        })
-      : problem(result.error);
-  }
-
-  function dispatch(input: DispatchInput): Response | Promise<Response> {
-    const { request, route, url } = input;
-    // HEAD runs as GET; the caller drops the body from the reply.
-    const method = request.method === "HEAD" ? "GET" : request.method;
-    switch (route.kind) {
-      case "root":
-      case "openapi": {
-        if (method !== "GET")
-          return unsupported(`${request.method} is unsupported at this path`);
-        const query = validateQuery(url, []);
-        if (!query.ok) return query.error;
-        return route.kind === "root" ?
-            new Response(descriptorBody, {
-              headers: { "content-type": "application/json", link },
-            })
-          : new Response(openapi, {
-              headers: { "content-type": "application/json" },
-            });
-      }
-      case "scope-action":
-        if (route.action === "list" && method === "GET")
-          return handleList(input);
-        if (route.action === "create" && method === "POST")
-          return handleCreate(input);
-        return unsupported(
-          `${route.action} is unsupported with ${request.method}`,
-        );
-      case "resource-action":
-        if (route.action === "revisions" && method === "GET")
-          return handleRevisions(input, route.id);
-        return unsupported(
-          `${route.action} is unsupported with ${request.method}`,
-        );
-      case "resource":
-        switch (method) {
-          case "GET":
-            return handleGet(input, route.id);
-          case "PUT":
-            return handlePut(input, route.id);
-          case "PATCH":
-            return handlePatch(input, route.id);
-          case "DELETE":
-            return handleDelete(input, route.id);
-          default:
-            return unsupported(`${request.method} is unsupported at this path`);
-        }
-      default:
-        return assertNever(route);
-    }
-  }
-
-  async function respond(request: Request, cause: Cause): Promise<Response> {
-    if (request.method === "OPTIONS") return preflight();
-    const blocked = await options.authorize?.(request);
-    if (blocked !== undefined) return blocked;
-    if (cause.refusal !== undefined) return cause.refusal;
-    const url = new URL(request.url);
-    const route = parseRoute({
-      pathname: url.pathname,
-      basePath: base.pathname,
-    });
-    if (!route.ok) return route.error;
-    await activateIntrinsics();
-    return dispatch({ request, url, route: route.value, cause: cause.id });
-  }
-
-  return async (request) => {
-    const cause = readCause(
-      request.headers,
-      options.mintCause?.() ?? crypto.randomUUID(),
-    );
-    let response: Response;
-    try {
-      response = await respond(request, cause);
-    } catch (error) {
-      reportFault({ error, cause: cause.id });
-      response = serverFailure(error);
-    }
-    const headers = withCrossOriginHeaders(new Headers(response.headers));
-    headers.set("BDP-Cause", cause.id);
-    if (request.method !== "HEAD")
-      return new Response(response.body, { status: response.status, headers });
-    await response.body?.cancel();
-    return new Response(null, { status: response.status, headers });
+async function openScope(options: BdpHandlerOptions): Promise<Scope> {
+  const { maxListLimit = defaultPageLimit } = options;
+  const base = scopeBase(options.baseUrl);
+  return {
+    service: options.service,
+    getPinned:
+      options.revisionModel === "unversioned" ? undefined : options.service.get,
+    base,
+    description: describeScope({
+      base,
+      offersChanges: options.service.pull !== undefined,
+    }),
+    openapi: options.openapi,
+    intrinsics: await openIntrinsics({ scope: options, base, maxListLimit }),
+    maxListLimit,
+    authorize: options.authorize,
+    mintCause: options.mintCause ?? (() => crypto.randomUUID()),
+    reportFault: options.reportFault ?? reportToConsole,
   };
+}
+
+// The cause is read before anything else, so every reply names it, a fault's
+// included.
+async function serveRequest(scope: Scope, request: Request): Promise<Response> {
+  const cause = readCause(request.headers, scope.mintCause());
+  let response: Response;
+  try {
+    response = await respond({ scope, request, cause });
+  } catch (error) {
+    scope.reportFault({ error, cause: cause.id });
+    response = serverFailure(error);
+  }
+  return finishReply({ request, response, cause: cause.id });
+}
+
+// One request in flight: its scope, its parsed target, and its cause.
+type Exchange = Readonly<{
+  scope: Scope;
+  request: Request;
+  url: URL;
+  route: Route;
+  cause: string;
+}>;
+
+// Preflights carry no credentials, so they are answered before authorization.
+// An authorized request with a malformed cause is refused before it is routed.
+async function respond(
+  input: Readonly<{ scope: Scope; request: Request; cause: Cause }>,
+): Promise<Response> {
+  const { scope, request, cause } = input;
+  if (request.method === "OPTIONS") return preflight();
+  const blocked = await scope.authorize?.(request);
+  if (blocked !== undefined) return blocked;
+  if (cause.kind === "refused") return cause.refusal;
+  const url = new URL(request.url);
+  const route = parseRoute({
+    pathname: url.pathname,
+    basePath: scope.base.pathname,
+  });
+  if (!route.ok) return route.error;
+  const exchange = { scope, request, url, route: route.value, cause: cause.id };
+  return withAllow(await dispatch(exchange), {
+    route: route.value,
+    service: scope.service,
+  });
+}
+
+// HEAD runs as GET; `finishReply` drops the body.
+function dispatch(exchange: Exchange): Response | Promise<Response> {
+  const { method } = exchange.request;
+  return method === "GET" || method === "HEAD" ?
+      dispatchRead(exchange)
+    : dispatchWrite(exchange);
+}
+
+async function dispatchRead(exchange: Exchange): Promise<Response> {
+  const read = classifyRead(exchange);
+  if (!read.ok) return read.error;
+  switch (read.value.kind) {
+    case "discovery":
+      return serveDiscovery(exchange.scope.description);
+    case "openapi":
+      return new Response(exchange.scope.openapi, {
+        headers: { "content-type": "application/json" },
+      });
+    case "list":
+      return handleList(exchange);
+    case "history":
+      return handleRevisions(exchange, read.value.id);
+    case "pull":
+      return handlePull(exchange, read.value);
+    case "resource":
+    case "pinned":
+      return handleGet(exchange, read.value);
+    default:
+      return assertNever(read.value);
+  }
+}
+
+function dispatchWrite(exchange: Exchange): Response | Promise<Response> {
+  const { request, route } = exchange;
+  switch (route.kind) {
+    case "root":
+    case "openapi":
+      return unsupported(`${request.method} is unsupported at this path`);
+    case "scope-action":
+      if (route.action === "create" && request.method === "POST")
+        return handleCreate(exchange);
+      return unsupported(
+        `${route.action} is unsupported with ${request.method}`,
+      );
+    case "resource-action":
+      return unsupported(
+        `${route.action} is unsupported with ${request.method}`,
+      );
+    case "resource":
+      switch (request.method) {
+        case "PUT":
+          return handlePut(exchange, route.id);
+        case "PATCH":
+          return handlePatch(exchange, route.id);
+        case "DELETE":
+          return handleDelete(exchange, route.id);
+        default:
+          return unsupported(`${request.method} is unsupported at this path`);
+      }
+    default:
+      return assertNever(route);
+  }
+}
+
+async function handleGet(
+  exchange: Exchange,
+  read: Extract<Read, { kind: "resource" | "pinned" }>,
+): Promise<Response> {
+  const { scope, request, url } = exchange;
+  if (read.kind === "pinned" && scope.getPinned === undefined)
+    return unpinnable();
+  const projection = readSelector(url);
+  if (!projection.ok) return projection.error;
+  const holder = scope.intrinsics.holderOf(read.id);
+  switch (holder.kind) {
+    case "none":
+      return missing();
+    case "handler":
+      return (
+          read.kind === "pinned" && read.revision !== holder.resource.id.rev
+        ) ?
+          missing()
+        : serveResource(holder.resource, request, projection.value);
+    case "store": {
+      const result =
+        read.kind === "resource" || scope.getPinned === undefined ?
+          await scope.service.get({ id: read.id })
+        : await scope.getPinned({ id: read.id, revision: read.revision });
+      return result.ok ?
+          serveResource(result.value, request, projection.value)
+        : problem(result.error);
+    }
+    default:
+      return assertNever(holder);
+  }
+}
+
+async function handleList(exchange: Exchange): Promise<Response> {
+  const { scope, request, url } = exchange;
+  if (scope.service.list === undefined)
+    return unsupported("list is unsupported");
+  const controls = readSnapshotControls({
+    request,
+    url,
+    mode: "list",
+    maxLimit: scope.maxListLimit,
+  });
+  if (!controls.ok) return controls.error;
+  const projection = readSelector(url);
+  if (!projection.ok) return projection.error;
+  const where = readFilter(url.searchParams.get("where"));
+  if (!where.ok) return where.error;
+  const result = await scope.service.list({
+    ...controls.value,
+    ...(where.value === undefined ? {} : { where: where.value }),
+  });
+  return result.ok ?
+      serveResourcePage(result.value, projection.value)
+    : problem(result.error);
+}
+
+async function handleRevisions(
+  exchange: Exchange,
+  id: ResourceId,
+): Promise<Response> {
+  const { scope, request, url } = exchange;
+  if (scope.service.revisions === undefined)
+    return unsupported("revisions is unsupported");
+  const controls = readSnapshotControls({
+    request,
+    url,
+    mode: "revisions",
+    maxLimit: defaultPageLimit,
+  });
+  if (!controls.ok) return controls.error;
+  const projection = readSelector(url);
+  if (!projection.ok) return projection.error;
+  const holder = scope.intrinsics.holderOf(id);
+  switch (holder.kind) {
+    case "none":
+      return missing();
+    case "handler":
+      // An intrinsic answered from memory has a one-revision history.
+      return controls.value.after === undefined ?
+          serveResourcePage(
+            { items: [holder.resource], head: true },
+            projection.value,
+          )
+        : invalid("Invalid intrinsic history cursor");
+    case "store": {
+      const result = await scope.service.revisions({ id, ...controls.value });
+      return result.ok ?
+          serveResourcePage(result.value, projection.value)
+        : problem(result.error);
+    }
+    default:
+      return assertNever(holder);
+  }
+}
+
+// Only the changefeed is pullable; any other existing resource is a channel
+// that refuses the pull.
+async function handlePull(
+  exchange: Exchange,
+  read: Extract<Read, { kind: "pull" }>,
+): Promise<Response> {
+  const { scope, request, url } = exchange;
+  if (scope.service.pull === undefined)
+    return unsupported("pull is unsupported");
+  const { id, transport } = read;
+  if (id !== changesId) {
+    if (isReservedId(id)) return missing();
+    const target = await scope.service.get({ id });
+    return target.ok ?
+        problem({ code: "channel-not-pullable" })
+      : problem(target.error);
+  }
+  const controls = readFeedControls({
+    request,
+    url,
+    transport,
+    maxLimit: defaultPageLimit,
+  });
+  if (!controls.ok) return controls.error;
+  const result = await scope.service.pull(controls.value);
+  return result.ok ? serveChangePage(result.value) : problem(result.error);
+}
+
+async function handleCreate(exchange: Exchange): Promise<Response> {
+  const { scope, request, url, cause } = exchange;
+  if (scope.service.create === undefined)
+    return unsupported("create is unsupported");
+  const query = validateQuery(url, []);
+  if (!query.ok) return query.error;
+  if (request.headers.has("If-Match") || request.headers.has("If-None-Match"))
+    return malformed("create does not accept revision guards");
+  const context = readWriteContext(request, cause);
+  if (!context.ok) return context.error;
+  const idempotencyKey = readIdempotencyKey(request);
+  if (!idempotencyKey.ok) return idempotencyKey.error;
+  const body = await readWriteBody({ request, operation: "create" });
+  if (!body.ok) return body.error;
+  const { requestedId } = body.value;
+  if (requestedId !== undefined && isReservedId(requestedId.value))
+    return invalid("The requested identity is reserved");
+  const result = await scope.service.create({
+    ...body.value,
+    context: {
+      ...context.value,
+      ...(idempotencyKey.value === undefined ?
+        {}
+      : { idempotencyKey: idempotencyKey.value }),
+    },
+  });
+  return result.ok ?
+      serveCreated(result.value, localUrl(scope.base, result.value.ref.id))
+    : problem(result.error);
+}
+
+async function handlePut(
+  exchange: Exchange,
+  id: ResourceId,
+): Promise<Response> {
+  const { scope, request, cause } = exchange;
+  if (scope.service.put === undefined) return unsupported("put is unsupported");
+  const refused = refuseTarget(request, id);
+  if (refused !== undefined) return refused;
+  const guards = readPutGuards(exchange);
+  if (!guards.ok) return guards.error;
+  const context = readWriteContext(request, cause);
+  if (!context.ok) return context.error;
+  const body = await readWriteBody({ request, operation: "put" });
+  if (!body.ok) return body.error;
+  const result = await scope.service.put({
+    id,
+    resource: body.value.resource,
+    guards: guards.value,
+    context: context.value,
+  });
+  return result.ok ? serveWrite(result.value) : problem(result.error);
+}
+
+async function handlePatch(
+  exchange: Exchange,
+  id: ResourceId,
+): Promise<Response> {
+  const { scope, request, cause } = exchange;
+  if (scope.service.patch === undefined)
+    return unsupported("patch is unsupported");
+  const refused = refuseTarget(request, id);
+  if (refused !== undefined) return refused;
+  const guards = readWriteGuards({ ...exchange, operation: "patch" });
+  if (!guards.ok) return guards.error;
+  const context = readWriteContext(request, cause);
+  if (!context.ok) return context.error;
+  const patch = await readPatch(request);
+  if (!patch.ok) return patch.error;
+  const result = await scope.service.patch({
+    id,
+    patch: patch.value,
+    guards: guards.value,
+    context: context.value,
+  });
+  return result.ok ? serveWrite(result.value) : problem(result.error);
+}
+
+async function handleDelete(
+  exchange: Exchange,
+  id: ResourceId,
+): Promise<Response> {
+  const { scope, request, url, cause } = exchange;
+  if (scope.service.delete === undefined)
+    return unsupported("delete is unsupported");
+  const refused = refuseTarget(request, id);
+  if (refused !== undefined) return refused;
+  const guards = readWriteGuards({ ...exchange, operation: "delete" });
+  if (!guards.ok) return guards.error;
+  const context = readWriteContext(request, cause);
+  if (!context.ok) return context.error;
+  const bodiless = await refuseBody(request, "DELETE cannot carry a body");
+  if (!bodiless.ok) return bodiless.error;
+  const mode = readDeleteMode(url);
+  if (!mode.ok) return mode.error;
+  const result = await scope.service.delete({
+    id,
+    guards: guards.value,
+    context: context.value,
+    mode: mode.value,
+  });
+  return result.ok ? serveDelete(result.value) : problem(result.error);
+}
+
+// Refusals shared by every targeted write, checked before its guards and body.
+function refuseTarget(request: Request, id: ResourceId): Response | undefined {
+  if (isReservedId(id)) return invalid(RESERVED_IDENTITY);
+  if (request.headers.has("Idempotency-Key"))
+    return malformed("Idempotency-Key applies only to create");
+  return undefined;
+}
+
+async function finishReply(
+  input: Readonly<{ request: Request; response: Response; cause: string }>,
+): Promise<Response> {
+  const { request, response, cause } = input;
+  const headers = withReplyHeaders(new Headers(response.headers), cause);
+  if (request.method !== "HEAD")
+    return new Response(response.body, { status: response.status, headers });
+  await response.body?.cancel();
+  return new Response(null, { status: response.status, headers });
 }

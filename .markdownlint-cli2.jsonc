@@ -3,6 +3,7 @@
   "ignores": [
     "node_modules/**",
     "dist/**",
+    ".wrangler/**",
     "conformance/upstream/**",
     "CLAUDE.md",
     "CHANGELOG.md",

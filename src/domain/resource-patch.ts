@@ -3,6 +3,7 @@ import {
   type JsonPatch,
   type JsonValue,
   type Resource,
+  WRITABLE_MEMBERS,
   type WritableResource,
   writableResourceSchema,
 } from "../contracts.ts";
@@ -10,18 +11,13 @@ import { assertNever, err, ok, type Result } from "../result.ts";
 import {
   arrayIndex,
   canonicalJson,
+  childOf,
   decodePointer,
   isJsonArray,
   isJsonObject,
+  valueAt,
   writableDocument,
 } from "./resource-value.ts";
-
-const writableRoots: ReadonlySet<string> = new Set([
-  "type",
-  "authority",
-  "body",
-  "metadata",
-]);
 
 const patchFault = (detail: string): Result<never, Fault> =>
   err({ code: "invalid-parameter", detail });
@@ -31,29 +27,9 @@ function writablePointer(
 ): Result<ReadonlyArray<string>, Fault> {
   const parts = decodePointer(pointer);
   const first = parts[0];
-  if (first === undefined || !writableRoots.has(first))
+  if (first === undefined || !WRITABLE_MEMBERS.has(first))
     return patchFault(`Read-only or invalid patch path: ${pointer}`);
   return ok(parts);
-}
-
-function child(value: JsonValue, key: string): JsonValue | undefined {
-  if (isJsonArray(value)) {
-    const index = arrayIndex(key);
-    return index === undefined ? undefined : value[index];
-  }
-  return isJsonObject(value) && Object.hasOwn(value, key) ?
-      value[key]
-    : undefined;
-}
-
-function lookup(
-  value: JsonValue,
-  path: ReadonlyArray<string>,
-): JsonValue | undefined {
-  return path.reduce<JsonValue | undefined>(
-    (parent, key) => (parent === undefined ? undefined : child(parent, key)),
-    value,
-  );
 }
 
 type Edit =
@@ -99,7 +75,7 @@ function editAt(
   const [key, ...rest] = path;
   if (key === undefined) return patchFault("Patch path is empty");
   if (rest.length === 0) return editChild({ target, key, edit });
-  const nested = child(target, key);
+  const nested = childOf(target, key);
   if (nested === undefined) return patchFault("Patch parent does not exist");
   const result = editAt({ target: nested, path: rest, edit });
   return result.ok ?
@@ -124,7 +100,7 @@ function applyOperation(
     case "remove":
       return editAt({ target, path: path.value, edit: { kind: "remove" } });
     case "test": {
-      const actual = lookup(target, path.value);
+      const actual = valueAt(target, path.value);
       return (
           actual !== undefined &&
             canonicalJson(actual) === canonicalJson(operation.value)
@@ -136,7 +112,7 @@ function applyOperation(
     case "move": {
       const from = writablePointer(operation.from);
       if (!from.ok) return from;
-      const original = lookup(target, from.value);
+      const original = valueAt(target, from.value);
       if (original === undefined)
         return patchFault("Patch source does not exist");
       if (operation.op === "copy")

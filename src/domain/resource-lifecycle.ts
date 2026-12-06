@@ -18,20 +18,22 @@ export type ResourceCommand =
   | Readonly<{ kind: "patch"; patch: JsonPatch; guards: WriteGuards }>
   | Readonly<{ kind: "delete"; guards: WriteGuards; mode: DeleteMode }>;
 
-export type ResourcePlan =
-  | Readonly<{ kind: "unchanged"; resource: Resource }>
+// A plan that keeps or retires the current resource carries it as the caller
+// read it, so a store's stored type survives planning.
+export type ResourcePlan<R extends Resource = Resource> =
+  | Readonly<{ kind: "unchanged"; resource: R }>
   | Readonly<{ kind: "preview" }>
   | Readonly<{ kind: "write"; writable: WritableResource }>
-  | Readonly<{ kind: "retire"; resource: Resource }>;
+  | Readonly<{ kind: "retire"; resource: R }>;
 
 function refuse(code: Fault["code"]): Result<never, Fault> {
   return err({ code });
 }
 
-function propose(
-  current: Resource | undefined,
+function propose<R extends Resource>(
+  current: R | undefined,
   candidate: WritableResource,
-): Result<ResourcePlan, Fault> {
+): Result<ResourcePlan<R>, Fault> {
   const writable = resolveAuthority(candidate);
   if (
     current !== undefined &&
@@ -42,41 +44,55 @@ function propose(
   return ok({ kind: "write", writable });
 }
 
-export function planResource(
+type GuardedCommand = Exclude<ResourceCommand, { kind: "create" }>;
+
+export function planResource<R extends Resource>(
   input: Readonly<{
     id: ResourceId;
-    current: Resource | undefined;
+    current: R | undefined;
     command: ResourceCommand;
   }>,
-): Result<ResourcePlan, Fault> {
+): Result<ResourcePlan<R>, Fault> {
   const { id, command, current } = input;
   if (isReservedId(id))
     return err({ code: "invalid-parameter", detail: RESERVED_IDENTITY });
   if (command.kind === "create") {
     return current === undefined ?
-        propose(current, command.resource)
+        propose<R>(undefined, command.resource)
       : refuse("identity-taken");
   }
+  return current === undefined ?
+      planAbsent<R>(command)
+    : planPresent(current, command);
+}
+
+// Only a put claims an absent identity, and no guard holds of a missing representation.
+function planAbsent<R extends Resource>(
+  command: GuardedCommand,
+): Result<ResourcePlan<R>, Fault> {
+  if (command.kind !== "put") return refuse("resource-not-found");
   const { expect, precondition } = command.guards;
-  if (expect?.kind === "absent" && current !== undefined)
-    return refuse("identity-taken");
-  if (current === undefined && command.kind !== "put")
-    return refuse("resource-not-found");
-  if (current?.retired === true && command.kind !== "delete")
+  if (expect?.kind === "revision") return refuse("revision-mismatch");
+  if (precondition !== undefined) return refuse("precondition-failed");
+  return propose<R>(undefined, command.resource);
+}
+
+function planPresent<R extends Resource>(
+  current: R,
+  command: GuardedCommand,
+): Result<ResourcePlan<R>, Fault> {
+  const { expect, precondition } = command.guards;
+  if (expect?.kind === "absent") return refuse("identity-taken");
+  if (current.retired === true && command.kind !== "delete")
     return refuse("resource-erased");
-  if (expect?.kind === "revision" && expect.revision !== current?.id.rev)
+  if (expect?.kind === "revision" && expect.revision !== current.id.rev)
     return refuse("revision-mismatch");
-  if (
-    precondition !== undefined &&
-    (current === undefined || !matchesFilter(current, precondition))
-  ) {
+  if (precondition !== undefined && !matchesFilter(current, precondition))
     return refuse("precondition-failed");
-  }
   switch (command.kind) {
     case "put":
       return propose(current, command.resource);
     case "patch": {
-      if (current === undefined) return refuse("resource-not-found");
       const patched = patchResource({
         resource: current,
         patch: command.patch,
@@ -84,11 +100,12 @@ export function planResource(
       return patched.ok ? propose(current, patched.value) : patched;
     }
     case "delete":
-      if (current === undefined) return refuse("resource-not-found");
       if (command.mode === "dry-run") return ok({ kind: "preview" });
-      return current.retired === true ?
-          ok({ kind: "unchanged", resource: current })
-        : ok({ kind: "retire", resource: current });
+      return ok(
+        current.retired === true ?
+          { kind: "unchanged", resource: current }
+        : { kind: "retire", resource: current },
+      );
     default:
       return assertNever(command);
   }

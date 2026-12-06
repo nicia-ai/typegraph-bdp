@@ -1,11 +1,10 @@
 import { z } from "zod";
 
 import {
-  type ChangeEvent,
   changeEventSchema,
+  deleteResultSchema,
   HTTP_STATUS,
   type Resource,
-  type ResourceRef,
   resourceRefSchema,
   resourceSchema,
 } from "../contracts.ts";
@@ -14,7 +13,12 @@ import {
   projectResource,
   type ResourceProjection,
 } from "../domain/selector.ts";
-import type { Mutation, Page } from "../store.ts";
+import type {
+  ChangePage,
+  DeleteOutcome,
+  SnapshotPage,
+  WriteOutcome,
+} from "../store.ts";
 
 function pageSchema<S extends z.ZodType>(
   item: S,
@@ -47,7 +51,7 @@ function project(
 }
 
 export function serveResourcePage(
-  page: Page<Resource>,
+  page: SnapshotPage<Resource>,
   projection?: ResourceProjection,
 ): Response {
   const valid = resourcePageSchema.parse(page);
@@ -57,7 +61,7 @@ export function serveResourcePage(
   });
 }
 
-export function serveChangePage(page: Page<ChangeEvent>): Response {
+export function serveChangePage(page: ChangePage): Response {
   return Response.json(changePageSchema.parse(page));
 }
 
@@ -85,28 +89,45 @@ export function serveResource(
   return Response.json(project(resource, projection), { headers });
 }
 
-export function serveMutation<T>(input: {
-  schema: z.ZodType<T>;
-  result: Mutation<T>;
-  etag?: string | undefined;
-  location?: string | undefined;
-}): Response {
-  const { schema, result, etag, location } = input;
-  const headers = new Headers();
-  if (etag !== undefined) headers.set("etag", `"${etag}"`);
-  if (result.transaction !== undefined)
-    headers.set("BDP-Transaction", result.transaction);
-  if (location !== undefined) headers.set("location", location);
-  return Response.json(schema.parse(result.value), {
-    status: location === undefined ? HTTP_STATUS.OK : HTTP_STATUS.CREATED,
+// A write's reply names the revision it left current, and the transaction only
+// when it committed one.
+function outcomeHeaders(outcome: WriteOutcome): Headers {
+  const headers = new Headers({ etag: `"${outcome.ref.rev}"` });
+  if (outcome.kind === "committed")
+    headers.set("BDP-Transaction", outcome.transaction);
+  return headers;
+}
+
+export function serveWrite(outcome: WriteOutcome): Response {
+  return Response.json(resourceRefSchema.parse(outcome.ref), {
+    headers: outcomeHeaders(outcome),
+  });
+}
+
+export function serveCreated(
+  outcome: WriteOutcome,
+  location: string,
+): Response {
+  const headers = outcomeHeaders(outcome);
+  headers.set("location", location);
+  return Response.json(resourceRefSchema.parse(outcome.ref), {
+    status: HTTP_STATUS.CREATED,
     headers,
   });
 }
 
-export function serveRef(result: Mutation<ResourceRef>): Response {
-  return serveMutation({
-    schema: resourceRefSchema,
-    result,
-    etag: result.value.rev,
-  });
+// This scope never cascades a delete.
+export function serveDelete(outcome: DeleteOutcome): Response {
+  if (outcome.kind === "dry-run")
+    return Response.json(
+      deleteResultSchema.parse({ cascaded: [], dryRun: true }),
+    );
+  return Response.json(
+    deleteResultSchema.parse({
+      rev: outcome.ref.rev,
+      cascaded: [],
+      dryRun: false,
+    }),
+    { headers: outcomeHeaders(outcome) },
+  );
 }

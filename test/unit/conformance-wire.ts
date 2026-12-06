@@ -54,7 +54,7 @@ export async function bodyOf<S extends z.ZodType>(
 
 export async function expectProblem(
   response: Response,
-  expected: Readonly<{ status: number; code: string }>,
+  expected: Readonly<{ status: number; code: string; detail?: string }>,
   context = "",
 ): Promise<void> {
   expect({ context, status: response.status }).toStrictEqual({

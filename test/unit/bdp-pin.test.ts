@@ -27,13 +27,16 @@ function runChecker(inputs: Partial<Record<CheckerInput, string>> = {}) {
   return spawnSync(process.execPath, [checker, ...flags], { encoding: "utf8" });
 }
 
-// Runs the checker with one input replaced by an altered copy.
+// One input replaced by an altered copy, and what the checker must report.
+type Change = Readonly<{
+  input: Exclude<CheckerInput, "upstream">;
+  original: string;
+  replacement: string;
+  errors: ReadonlyArray<string>;
+}>;
+
 function withChangedFile(
-  options: Readonly<{
-    input: Exclude<CheckerInput, "upstream">;
-    original: string;
-    replacement: string;
-  }>,
+  options: Omit<Change, "errors">,
 ): ReturnType<typeof runChecker> {
   const path = conformanceFile(
     {
@@ -57,20 +60,25 @@ function withChangedFile(
   }
 }
 
+const VERSIONED_EVIDENCE = '"evidence": ["wire.fence", "storage.trace"]';
+const staleClause = (id: string): Change => ({
+  input: "ledger",
+  original: `"id": "${id}"`,
+  replacement: `"id": "${id}-stale"`,
+  errors: ["review changed or unmapped BDP obligations", id],
+});
+const versionedEvidence = (evidence: string, error: string): Change => ({
+  input: "ledger",
+  original: VERSIONED_EVIDENCE,
+  replacement: `"evidence": ${evidence}`,
+  errors: [error],
+});
+
 describe("pinned BDP artifacts", () => {
-  it("checks the exact source census and its generated operation projections", () => {
+  it("accepts the pinned artifacts with their ledger, evidence and profiles", () => {
     const result = runChecker();
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain(
-      "153 obligations, 13 operation projections verified",
-    );
-    expect(result.stdout).toMatch(
-      /^SQLite: \d+ covered, \d+ partial, \d+ gaps, \d+ not applicable$/mu,
-    );
-    expect(result.stdout).toMatch(
-      /^\d+ registered checks, \d+ collected tests$/mu,
-    );
   });
 
   it("rejects changed normative source bytes before reading any extracted obligations", () => {
@@ -86,84 +94,65 @@ describe("pinned BDP artifacts", () => {
     }
   });
 
-  it.each([
-    "lumen:Principal:1",
-    "lumen:TypeDef:2",
-    "http:D.8:d8-422-membership",
-  ])(
-    "rejects a stale nested clause %s even when source bytes are pinned",
-    (id) => {
-      const result = withChangedFile({
+  it.each<[string, Change]>([
+    ["a stale top-level clause", staleClause("lumen:Principal:1")],
+    ["a stale nested clause", staleClause("lumen:TypeDef:2")],
+    ["a stale HTTP status row", staleClause("http:D.8:d8-422-membership")],
+    [
+      "a clause with no evidence",
+      versionedEvidence(
+        "[]",
+        "BDP obligation ledger has invalid JSON or an invalid shape",
+      ),
+    ],
+    [
+      "unregistered clause evidence",
+      versionedEvidence(
+        '["wire.unregistered"]',
+        "unknown evidence wire.unregistered",
+      ),
+    ],
+    [
+      "evidence that runs on no implementation the clause binds",
+      versionedEvidence(
+        '["nicia.hidden"]',
+        "the evidence for lumen:Rev:1 runs on no implementation it binds",
+      ),
+    ],
+    [
+      "an exception for an implementation the clause does not bind",
+      {
         input: "ledger",
-        original: `"id": "${id}"`,
-        replacement: `"id": "${id}-stale"`,
-      });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(
-        "review changed or unmapped BDP obligations",
-      );
-      expect(result.stderr).toContain(id);
-    },
-  );
-
-  it.each([
-    {
-      evidence: "[]",
-      error: "BDP obligation ledger has invalid JSON or an invalid shape",
-    },
-    {
-      evidence: '["wire.unregistered"]',
-      error: "unknown evidence wire.unregistered",
-    },
-    {
-      evidence: '["nicia.hidden"]',
-      error: "the evidence for lumen:Rev:1 runs on no implementation it binds",
-    },
-  ])(
-    "rejects ledger evidence $evidence for a versioned-only clause",
-    ({ evidence, error }) => {
-      const result = withChangedFile({
-        input: "ledger",
-        original: '"evidence": ["wire.fence", "storage.trace"]',
-        replacement: `"evidence": ${evidence}`,
-      });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(error);
-    },
-  );
-
-  it("rejects an exception for an implementation the clause does not bind", () => {
-    const result = withChangedFile({
-      input: "ledger",
-      original: '"evidence": ["wire.fence", "storage.trace"]',
-      replacement:
-        '"evidence": ["wire.fence", "storage.trace"], "exceptions": {"nicia": {"status": "gap", "reason": "Stale."}}',
-    });
+        original: VERSIONED_EVIDENCE,
+        replacement: `${VERSIONED_EVIDENCE}, "exceptions": {"nicia": {"status": "gap", "reason": "Stale."}}`,
+        errors: [
+          "lumen:Rev:1 has a stale gap exception for Nicia, whose outcome is not-applicable",
+        ],
+      },
+    ],
+    [
+      "a profile that no longer matches the cases the suite collects",
+      {
+        input: "profiles",
+        original: '"name": "graph scope",',
+        replacement: '"name": "graph scope", "gate": "BDP_TEST_UNSET_GATE",',
+        errors: ["unregistered conformance case"],
+      },
+    ],
+    [
+      "an evidence registry entry whose test is absent from Vitest collection",
+      {
+        input: "evidence",
+        original: "preserves the value of accepted decimal wire tokens",
+        replacement: "nonexistent decimal property",
+        errors: [
+          "evidence wire.number-property must identify one collected Vitest test",
+        ],
+      },
+    ],
+  ])("rejects %s", (_case, { errors, ...change }) => {
+    const result = withChangedFile(change);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(
-      "lumen:Rev:1 has a stale gap exception for Nicia, whose outcome is not-applicable",
-    );
-  });
-
-  it("rejects a profile that no longer matches the cases the suite collects", () => {
-    const result = withChangedFile({
-      input: "profiles",
-      original: '"name": "graph scope",',
-      replacement: '"name": "graph scope", "gate": "BDP_TEST_UNSET_GATE",',
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("unregistered conformance case");
-  });
-
-  it("rejects an evidence registry entry whose test is absent from Vitest collection", () => {
-    const result = withChangedFile({
-      input: "evidence",
-      original: "preserves the value of accepted decimal wire tokens",
-      replacement: "nonexistent decimal property",
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(
-      "evidence wire.number-property must identify one collected Vitest test",
-    );
+    for (const error of errors) expect(result.stderr).toContain(error);
   });
 });

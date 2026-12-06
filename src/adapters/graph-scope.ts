@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 
 import type { GraphDef, NodeType, Store } from "@nicia-ai/typegraph";
-import { z } from "zod";
 
-import { type Fault, type Resource, resourceSchema } from "../contracts.ts";
-import { compareCodePoints } from "../domain/compare.ts";
-import { pageLimit, pageOf } from "../domain/page.ts";
+import type { Fault, Filter, PageCursor, Resource } from "../contracts.ts";
+import { compareCodeUnits } from "../domain/compare.ts";
+import { pageOf } from "../domain/page.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { canonicalFilter, matchesFilter } from "../domain/resource-value.ts";
 import {
@@ -14,9 +13,16 @@ import {
   guardUpstream,
   ValidationError,
 } from "../errors.ts";
-import { parseJsonWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
-import type { BdpStore } from "../store.ts";
+import type { UnversionedStore } from "../store.ts";
+import { decodeCursor, encodeCursor } from "./graph-scope/cursor.ts";
+import {
+  edgeRecord,
+  intrinsicResource,
+  nodeRecord,
+  projectResource,
+  type ScannedRecord,
+} from "./graph-scope/records.ts";
 import {
   nodeTypeDef,
   relationshipTypeDef,
@@ -44,7 +50,7 @@ export type GraphScopeOptions = Readonly<{
   kinds?: ReadonlyArray<string>;
 }>;
 
-export type GraphScope = Pick<BdpStore, "get" | "list">;
+export type GraphScope = Required<Pick<UnversionedStore, "get" | "list">>;
 
 type Endpoint = Readonly<{ kind: string; path: string }>;
 type Section =
@@ -69,91 +75,11 @@ type Section =
       to: Endpoint;
       probe: Resource;
     }>;
-type Positioned = Readonly<{ position: string; resource: Resource }>;
-
-const graphRow = z.looseObject({
-  id: z.string().min(1),
-  meta: z.looseObject({ createdAt: z.iso.datetime() }),
-});
-const edgeRow = graphRow.extend({
-  fromId: z.string().min(1),
-  toId: z.string().min(1),
-});
-const ROW_ENVELOPE = new Set([
-  "id",
-  "kind",
-  "meta",
-  "fromKind",
-  "fromId",
-  "toKind",
-  "toId",
-]);
-
-// Unsigned: a cursor names where a read resumes, which a caller could ask for anyway.
-const cursorSchema = z
-  .strictObject({
-    selection: z.string(),
-    section: z.string(),
-    after: z.string(),
-  })
-  .readonly();
-type Cursor = z.infer<typeof cursorSchema>;
-
-function encodeCursor(cursor: Cursor): string {
-  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
-}
-
-function decodeCursor(token: string, selection: string): Result<Cursor, Fault> {
-  const parsed =
-    /^[\w-]+$/u.test(token) ?
-      parseJsonWith(
-        Buffer.from(token, "base64url").toString("utf8"),
-        cursorSchema,
-      )
-    : undefined;
-  if (parsed?.ok !== true)
-    return err({ code: "invalid-parameter", detail: "Malformed cursor" });
-  return parsed.value.selection === selection ?
-      ok(parsed.value)
-    : err({
-        code: "invalid-parameter",
-        detail: "Cursor is invalid for this selection",
-      });
-}
-
-function project(input: unknown): Resource {
-  const resource = resourceSchema.safeParse(input);
-  if (!resource.success)
-    throw new AppError(
-      "internal",
-      "A graph record could not be projected as a BDP resource",
-      { cause: resource.error },
-    );
-  return resource.data;
-}
-
-function bodyOf(row: Readonly<Record<string, unknown>>): object {
-  return Object.fromEntries(
-    Object.entries(row).filter(([name]) => !ROW_ENVELOPE.has(name)),
-  );
-}
-
-function intrinsic(
-  input: Readonly<{
-    id: string;
-    type: string;
-    body: object;
-    description?: string | undefined;
-  }>,
-): Resource {
-  const { description, ...resource } = input;
-  return project({
-    ...resource,
-    id: { id: input.id },
-    storageClass: "intrinsic",
-    ...(description === undefined ? {} : { metadata: { description } }),
-  });
-}
+type Listed = Readonly<{
+  position: string;
+  resource: Resource;
+  section: string;
+}>;
 
 type Exposure = Readonly<{
   nodes: ReadonlyArray<Readonly<{ kind: string; type: NodeType }>>;
@@ -275,7 +201,7 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
     ({ path, def, description }) =>
       [
         path,
-        intrinsic({
+        intrinsicResource({
           id: `${PACKAGE_ID}/${path}`,
           type: TYPE_DEF_TYPE,
           body: def,
@@ -284,7 +210,7 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
       ] as const,
   );
   const typeResources = elements.map(([, resource]) => resource);
-  const packageResource = intrinsic({
+  const packageResource = intrinsicResource({
     id: PACKAGE_ID,
     type: PACKAGE_TYPE,
     body: { semVer, elements: Object.fromEntries(elements) },
@@ -296,13 +222,13 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
     ]),
   );
   const probe = (path: string): Resource =>
-    project({ id: { id: path }, type: path, body: {} });
+    projectResource({ id: { id: path }, type: path, body: {} });
   const sections: ReadonlyArray<Section> = [
     {
       source: "types" as const,
       key: PACKAGE_ID,
       resources: [...fixed.values()].toSorted((left, right) =>
-        compareCodePoints(left.id.id, right.id.id),
+        compareCodeUnits(left.id.id, right.id.id),
       ),
     },
     ...exposure.nodes.map(({ kind }) => {
@@ -326,53 +252,18 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
         probe: probe(pathOf(kind)),
       })),
     ),
-  ].toSorted((left, right) => compareCodePoints(left.key, right.key));
+  ].toSorted((left, right) => compareCodeUnits(left.key, right.key));
 
   const read = <T>(run: () => Promise<T>): Promise<T> =>
     options.engine === "server" ?
       guardUpstream("TypeGraph graph read", run)
     : guardLocal("TypeGraph graph read", run);
 
-  function nodeResource(path: string, row: unknown): Positioned {
-    const { id, meta, ...rest } = graphRow.parse(row);
-    return {
-      position: id,
-      resource: project({
-        id: { id: `${path}/${id}` },
-        type: path,
-        authority,
-        body: bodyOf(rest),
-        createdAt: meta.createdAt,
-      }),
-    };
-  }
-
-  function edgeResource(
-    section: Extract<Section, { source: "edge" }>,
-    row: unknown,
-  ): Positioned {
-    const { id, meta, fromId, toId, ...rest } = edgeRow.parse(row);
-    return {
-      position: id,
-      resource: project({
-        id: { id: `${section.path}/${id}` },
-        type: section.path,
-        authority,
-        body: {
-          source: { id: `${section.from.path}/${fromId}` },
-          target: { id: `${section.to.path}/${toId}` },
-          ...bodyOf(rest),
-        },
-        createdAt: meta.createdAt,
-      }),
-    };
-  }
-
   // Records of one section with ids above `after`, or the one with id `at`, in id order.
   async function readSection(
     section: Exclude<Section, { source: "types" }>,
     bounds: Readonly<{ after: string; limit: number } | { at: string }>,
-  ): Promise<ReadonlyArray<Positioned>> {
+  ): Promise<ReadonlyArray<ScannedRecord>> {
     const { op, value, limit } =
       "at" in bounds ?
         ({ op: "eq", value: bounds.at, limit: 1 } as const)
@@ -388,7 +279,9 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
           .select(({ n }) => n)
           .execute(),
       );
-      return rows.map((row) => nodeResource(section.path, row));
+      return rows.map((row) =>
+        nodeRecord({ path: section.path, authority }, row),
+      );
     }
     const rows = await read(() =>
       store
@@ -402,30 +295,80 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
         .select(({ e }) => e)
         .execute(),
     );
-    return rows.map((row) => edgeResource(section, row));
+    return rows.map((row) => edgeRecord({ ...section, authority }, row));
   }
 
   function rowsAfter(
     section: Section,
     after: string,
     limit: number,
-  ): Promise<ReadonlyArray<Positioned>> {
+  ): Promise<ReadonlyArray<ScannedRecord>> {
     if (section.source !== "types")
       return readSection(section, { after, limit });
     return Promise.resolve(
       section.resources
-        .filter((resource) => compareCodePoints(resource.id.id, after) > 0)
+        .filter((resource) => compareCodeUnits(resource.id.id, after) > 0)
         .map((resource) => ({ position: resource.id.id, resource })),
     );
   }
 
-  return {
-    async get({ id, revision }) {
-      if (revision !== undefined)
-        return err({
+  type Start = Readonly<{ first: number; after: string }>;
+
+  function resumeAt(
+    input: Readonly<{ after: PageCursor | undefined; selection: string }>,
+  ): Result<Start, Fault> {
+    if (input.after === undefined) return ok({ first: 0, after: "" });
+    const cursor = decodeCursor({
+      token: input.after,
+      selection: input.selection,
+    });
+    if (!cursor.ok) return cursor;
+    const first = sections.findIndex(({ key }) => key === cursor.value.section);
+    return first < 0 ?
+        err({
           code: "invalid-parameter",
-          detail: "This scope is unversioned.",
-        });
+          detail: "Cursor names no section of this scope",
+        })
+      : ok({ first, after: cursor.value.after });
+  }
+
+  // The records matching `where` from the start onward, in section and id order.
+  // A section whose type the filter excludes is never read, and rows only the
+  // type filter selects are read no further than the `want` the page needs.
+  async function* scan(
+    input: Start & Readonly<{ where: Filter; want: number }>,
+  ): AsyncGenerator<Listed> {
+    const { first, where, want } = input;
+    const typeConditions = where.filter(({ kind }) => kind === "is-type");
+    const filtersRows = typeConditions.length < where.length;
+    let found = 0;
+    for (const [index, section] of sections.slice(first).entries()) {
+      if (
+        section.source !== "types" &&
+        !matchesFilter(section.probe, typeConditions)
+      )
+        continue;
+      let position = index === 0 ? input.after : "";
+      for (;;) {
+        const size =
+          filtersRows ? BATCH_SIZE : Math.min(BATCH_SIZE, want - found);
+        const batch = await rowsAfter(section, position, size);
+        for (const { position: at, resource } of batch) {
+          position = at;
+          // A cursor resumes after the last listed record, so a page re-reads and
+          // skips again any unaddressable record that followed it.
+          if (resource === undefined || !matchesFilter(resource, where))
+            continue;
+          found += 1;
+          yield { position: at, resource, section: section.key };
+        }
+        if (section.source === "types" || batch.length < size) break;
+      }
+    }
+  }
+
+  return {
+    async get({ id }) {
       const known = fixed.get(id);
       if (known !== undefined) return ok(known);
       const slash = id.indexOf("/");
@@ -439,62 +382,33 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
           : [readSection(section, { at })],
         ),
       );
-      const found = matches.flat()[0];
+      const found = matches
+        .flat()
+        .find((record) => record.resource !== undefined)?.resource;
       return found === undefined ?
           err({ code: "resource-not-found" })
-        : ok(found.resource);
+        : ok(found);
     },
 
     async list({ after, limit, where = [] }) {
-      const count = pageLimit(limit);
-      if (!count.ok) return count;
       const selection = createHash("sha256")
         .update(canonicalFilter(where))
         .digest("base64url");
-      const resume =
-        after === undefined ? undefined : decodeCursor(after, selection);
-      if (resume?.ok === false) return resume;
-      const first =
-        resume === undefined ? 0 : (
-          sections.findIndex(({ key }) => key === resume.value.section)
-        );
-      if (first < 0)
-        return err({
-          code: "invalid-parameter",
-          detail: "Cursor names no section of this scope",
-        });
-      const typeConditions = where.filter(({ kind }) => kind === "is-type");
-      // Rows that only the type filter selects need no more than the page asks for.
-      const filtersRows = typeConditions.length < where.length;
-      const rows: (Positioned & Readonly<{ section: string }>)[] = [];
-      for (const [index, section] of sections.slice(first).entries()) {
-        if (rows.length > count.value) break;
-        if (
-          section.source !== "types" &&
-          !matchesFilter(section.probe, typeConditions)
-        )
-          continue;
-        let position = index === 0 ? (resume?.value.after ?? "") : "";
-        let exhausted = false;
-        while (!exhausted && rows.length <= count.value) {
-          const size =
-            filtersRows ? BATCH_SIZE : (
-              Math.min(BATCH_SIZE, count.value + 1 - rows.length)
-            );
-          const batch = await rowsAfter(section, position, size);
-          for (const row of batch) {
-            position = row.position;
-            if (matchesFilter(row.resource, where))
-              rows.push({ ...row, section: section.key });
-            if (rows.length > count.value) break;
-          }
-          exhausted = section.source === "types" || batch.length < size;
-        }
+      const resume = resumeAt({ after, selection });
+      if (!resume.ok) return resume;
+      const rows: Listed[] = [];
+      for await (const row of scan({
+        ...resume.value,
+        where,
+        want: limit + 1,
+      })) {
+        rows.push(row);
+        if (rows.length > limit) break;
       }
       return ok(
         pageOf({
           rows,
-          limit: count.value,
+          limit,
           item: (row) => row.resource,
           encode: (last) =>
             encodeCursor({

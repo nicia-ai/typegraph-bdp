@@ -2,6 +2,7 @@ import { expect } from "vitest";
 import { z } from "zod";
 
 import { jsonValueSchema, resourceSchema } from "../../src/contracts.ts";
+import type { ConformanceScope } from "./conformance-harnesses.ts";
 import { readPin } from "./conformance-model.ts";
 import {
   advertises,
@@ -20,6 +21,7 @@ import {
 const pin = readPin();
 const MISSING_ID = "conformance/absent";
 const unsupported = { status: 405, code: "capability-not-supported" } as const;
+const notPullable = { status: 405, code: "channel-not-pullable" } as const;
 
 // Each primitive whose absence from `core` capabilities a request can witness,
 // with a request that would invoke it on the sample. Pull is discovered per
@@ -52,6 +54,16 @@ const primitives = {
 } as const satisfies Readonly<
   Record<string, (id: string) => readonly [string, RequestInit?]>
 >;
+
+// The reads a scope offers on the sample, beyond the point read itself.
+const offeredReads = (scope: ConformanceScope): ReadonlyArray<string> => [
+  scope.sample.id,
+  ...(advertises(scope, "core.list") ? ["-/list"] : []),
+  ...(advertises(scope, "core.revisions") ?
+    [`${scope.sample.id}/-/revisions`]
+  : []),
+  ...(advertises(scope, "core.pull") ? ["sys/changes"] : []),
+];
 
 const discovery: Case = async (scope) => {
   const { base, profile, send } = scope;
@@ -86,7 +98,10 @@ const discovery: Case = async (scope) => {
     isVersioned(scope) ? `"${String(capabilities.id.rev)}"` : null,
   );
   expect(await (await send("bdp/openapi")).text()).toBe(scope.openapi);
-  expect((await send(new URL("../outside", base).href)).status).toBe(404);
+  // A sibling path sharing the base's prefix lies outside the scope, even
+  // where its tail past that prefix names the sample.
+  const sibling = `${base.slice(0, -1)}-${scope.sample.id}`;
+  expect((await send(sibling)).status).toBe(404);
 };
 
 const pointRead: Case = async (scope) => {
@@ -100,12 +115,23 @@ const pointRead: Case = async (scope) => {
   const resource = await bodyOf(response, resourceSchema);
   expect(resource).toMatchObject({ id: { id: sample.id }, type: sample.type });
   const tag = response.headers.get("etag");
-  const head = await send(sample.id, { method: "HEAD" });
-  expect({ status: head.status, tag: head.headers.get("etag") }).toStrictEqual({
-    status: 200,
-    tag,
-  });
-  expect(await head.text()).toBe("");
+  for (const path of ["", "bdp/openapi", ...offeredReads(scope)]) {
+    const summary = (reply: Response) => ({
+      path,
+      status: reply.status,
+      etag: reply.headers.get("etag"),
+      type: reply.headers.get("content-type"),
+    });
+    const head = await send(path, { method: "HEAD" });
+    expect(summary(head)).toStrictEqual({
+      ...summary(await send(path)),
+      status: 200,
+    });
+    expect(await head.text()).toBe("");
+  }
+  const headRefused = await send("-/create", { method: "HEAD" });
+  expect(headRefused.status).toBe(405);
+  expect(await headRefused.text()).toBe("");
   await expectProblem(await send(MISSING_ID), {
     status: 404,
     code: "resource-not-found",
@@ -137,16 +163,8 @@ const unoffered: Case = async (scope) => {
 };
 
 const negotiation: Case = async (scope) => {
-  const { sample, send } = scope;
-  const paths = [
-    sample.id,
-    ...(advertises(scope, "core.list") ? ["-/list"] : []),
-    ...(advertises(scope, "core.revisions") ?
-      [`${sample.id}/-/revisions`]
-    : []),
-    ...(advertises(scope, "core.pull") ? ["sys/changes"] : []),
-  ];
-  for (const path of paths) {
+  const { send } = scope;
+  for (const path of offeredReads(scope)) {
     for (const accept of [
       "application/json, text/event-stream;q=0",
       "text/event-stream;q=0.3, application/json;q=0.8",
@@ -187,17 +205,20 @@ const pointSelector: Case = async (scope) => {
   const tag = full.headers.get("etag");
   const resource = await bodyOf(full, resourceSchema);
   const { body: _body, ...withoutBody } = resource;
-  const withBody = {
-    id: resource.id,
-    type: resource.type,
-    body: resource.body,
-  };
+  const envelope = { id: resource.id, type: resource.type };
+  const withBody = { ...envelope, body: resource.body };
+  const pinned =
+    isVersioned(scope) ? `revision=${String(resource.id.rev)}&` : "";
   for (const [selector, expected] of [
-    ["include=/type", { id: resource.id, type: resource.type }],
+    ["include=/type", envelope],
     ["include=/body", withBody],
     ["include=body", withBody],
+    ["include=/type,/body", withBody],
+    ["include=/body&omit=/body,/metadata", envelope],
     [query("select", { include: ["/body"] }), withBody],
+    [query("select", { include: ["/body"], omit: ["/body"] }), envelope],
     ["omit=/body", withoutBody],
+    [`${pinned}omit=/body`, withoutBody],
   ] as const) {
     const projected = await send(`${sample.id}?${selector}`);
     expect({ selector, status: projected.status }).toStrictEqual({
@@ -259,7 +280,10 @@ const pageSelector: Case = async (scope) => {
 
 const pages: Case = async (scope) => {
   const { sample, send, profile } = scope;
-  const first = await bodyOf(await send("-/list?limit=1"), pageSchema);
+  const first = await bodyOf(
+    await send("-/list?limit=1", { headers: { format: "page" } }),
+    pageSchema,
+  );
   expect(first.items).toHaveLength(1);
   const after = encodeURIComponent(String(first.cursor));
   const second = await bodyOf(
@@ -362,6 +386,85 @@ const conditionalGet: Case = async (scope) => {
   expect((await revalidate(MISSING_ID, "*")).status).toBe(404);
 };
 
+const allowed = (response: Response): ReadonlyArray<string> =>
+  (response.headers.get("allow") ?? "")
+    .split(",")
+    .map((method) => method.trim())
+    .filter((method) => method !== "")
+    .toSorted();
+
+// Every 405 names, in Allow, the methods its path serves: the reads and
+// writes the scope advertises there, and the CORS preflight every path answers.
+const methodAllow: Case = async (scope) => {
+  const { sample, send } = scope;
+  const reads = ["GET", "HEAD"];
+  const offered = (name: string, methods: ReadonlyArray<string>) =>
+    advertises(scope, `core.${name}`) ? methods : [];
+  const paths = [
+    ["", "DELETE", reads],
+    ["bdp/openapi", "POST", reads],
+    ["-/list", "POST", offered("list", reads)],
+    ["-/create", "GET", offered("create", ["POST"])],
+    [`${sample.id}/-/revisions`, "POST", offered("revisions", reads)],
+    ["-/export", "GET", []],
+    [
+      sample.id,
+      "POST",
+      [
+        ...reads,
+        ...offered("put", ["PUT"]),
+        ...offered("patch", ["PATCH"]),
+        ...offered("delete", ["DELETE"]),
+      ],
+    ],
+  ] as const;
+  for (const [path, method, methods] of paths) {
+    const refused = await send(path, { method });
+    expect({ path, method, status: refused.status }).toStrictEqual({
+      path,
+      method,
+      status: 405,
+    });
+    expect({ path, method, allow: allowed(refused) }).toStrictEqual({
+      path,
+      method,
+      allow: ["OPTIONS", ...methods].toSorted(),
+    });
+  }
+};
+
+// The `format` binding is a header; its query spelling selects the same
+// transport, so the two answer a read alike. A point read refuses a pull: as a
+// channel that is not pullable where the scope offers Pull, and as an
+// unsupported primitive where it does not.
+const transportQuery: Case = async (scope) => {
+  const { sample, send } = scope;
+  const refusal = advertises(scope, "core.pull") ? notPullable : unsupported;
+  const plain = await send(sample.id);
+  const reply = async (response: Response) => ({
+    status: response.status,
+    etag: response.headers.get("etag"),
+    body: await response.text(),
+  });
+  const expected = await reply(plain);
+  for (const format of ["page", "jsonl", "sse"]) {
+    const byHeader = await reply(
+      await send(sample.id, { headers: { format } }),
+    );
+    const byQuery = await reply(await send(`${sample.id}?format=${format}`));
+    expect({ format, byQuery }).toStrictEqual({ format, byQuery: byHeader });
+    if (format === "page")
+      expect({ format, byQuery }).toStrictEqual({ format, byQuery: expected });
+    else
+      await expectProblem(
+        await send(`${sample.id}?format=${format}`),
+        refusal,
+        format,
+      );
+  }
+  await expectProblem(await send(`${sample.id}?limit=1`), refusal);
+};
+
 export const readCases: Readonly<Record<string, Case>> = {
   "wire.discovery": discovery,
   "wire.read": pointRead,
@@ -372,4 +475,6 @@ export const readCases: Readonly<Record<string, Case>> = {
   "wire.pages": pages,
   "wire.sort-refusal": sortRefusal,
   "wire.conditional-get": conditionalGet,
+  "wire.method-allow": methodAllow,
+  "wire.transport-query": transportQuery,
 };

@@ -1,7 +1,18 @@
 import { z } from "zod";
 
 const pageMaximum = 200;
-export const LIMITS = { pageDefault: pageMaximum, pageMaximum } as const;
+// Identifier and type lengths count UTF-16 code units. Storage indexes an id's
+// order key at 4 bytes per unit beside a type key of the same width, which keeps
+// every index entry under PostgreSQL's 2704-byte B-tree limit.
+export const LIMITS = {
+  pageDefault: pageMaximum,
+  pageMaximum,
+  requestBodyBytes: 1024 * 1024,
+  requestContextBytes: 16_384,
+  jsonDepth: 128,
+  idLength: 256,
+  typeLength: 256,
+} as const;
 
 export const HTTP_STATUS = {
   OK: 200,
@@ -22,6 +33,7 @@ export const HTTP_STATUS = {
   TOO_MANY_REQUESTS: 429,
   INTERNAL_SERVER_ERROR: 500,
   BAD_GATEWAY: 502,
+  SERVICE_UNAVAILABLE: 503,
 } as const;
 
 export type JsonValue =
@@ -53,6 +65,7 @@ export const metadataSchema: z.ZodType<Metadata> = z
   .transform((entries) => Object.freeze(Object.fromEntries(entries)));
 
 const tokenSchema = z.string().min(1);
+const typeSchema = tokenSchema.max(LIMITS.typeLength);
 const absoluteUriSchema = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/u)
@@ -62,6 +75,7 @@ const timestampSchema = z.iso.datetime();
 export const resourceIdSchema = z
   .string()
   .min(1)
+  .max(LIMITS.idLength)
   .refine(
     (value) =>
       value.isWellFormed() &&
@@ -77,6 +91,31 @@ export const resourceIdSchema = z
   )
   .brand<"ResourceId">();
 export type ResourceId = z.infer<typeof resourceIdSchema>;
+
+// A revision a caller names, to pin a read or guard a write.
+export const revisionSchema = tokenSchema.brand<"Revision">();
+export type Revision = z.infer<typeof revisionSchema>;
+
+// Where a paged read resumes, as the store that served the page minted it.
+export const pageCursorSchema = tokenSchema.brand<"PageCursor">();
+export type PageCursor = z.infer<typeof pageCursorSchema>;
+
+export const pageLimitSchema = z
+  .int()
+  .min(1)
+  .max(LIMITS.pageMaximum)
+  .brand<"PageLimit">();
+export type PageLimit = z.infer<typeof pageLimitSchema>;
+export const defaultPageLimit: PageLimit = pageLimitSchema.parse(
+  LIMITS.pageDefault,
+);
+
+// The key a create names so a retry replays the first create's outcome.
+export const idempotencyKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,256}$/u)
+  .brand<"IdempotencyKey">();
+export type IdempotencyKey = z.infer<typeof idempotencyKeySchema>;
 
 export const resourceRefSchema = z
   .strictObject({
@@ -131,13 +170,17 @@ const liveBodySchema = jsonValueSchema.refine(
 );
 
 const writableResourceObject = z.strictObject({
-  type: tokenSchema,
+  type: typeSchema,
   authority: resourceRefSchema.optional(),
   body: liveBodySchema,
   metadata: metadataSchema.optional(),
 });
 
 export const writableResourceSchema = writableResourceObject.readonly();
+// The members a write may set; every other resource member is service-managed.
+export const WRITABLE_MEMBERS: ReadonlySet<string> = new Set(
+  Object.keys(writableResourceObject.shape),
+);
 export type WritableResource = z.infer<typeof writableResourceSchema>;
 
 export const requestedIdSchema = z
@@ -172,7 +215,6 @@ export const deleteResultSchema = z
     dryRun: z.boolean(),
   })
   .readonly();
-export type DeleteResult = z.infer<typeof deleteResultSchema>;
 
 const jsonPointerSchema = z.string().regex(/^(?:\/(?:[^~]|~[01])*)?$/u);
 const localNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/u);
@@ -313,7 +355,7 @@ const changeObject = z.strictObject({
   transaction: tokenSchema,
   cause: tokenSchema.optional(),
   subject: resourceRefSchema,
-  subjectType: tokenSchema,
+  subjectType: typeSchema,
   subjectAuthority: resourceRefSchema.optional(),
 });
 

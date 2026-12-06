@@ -32,7 +32,7 @@ boundaries, ESLint guardrails, and `everystate` TLA+ model checking, trace confo
   - `src/parsing.ts`: Single owner of `JSON.parse` across the entire repo.
 - **File size ceiling**: Keep every source file at or below 500 code lines (enforced by ESLint `max-lines`).
 - **Determinism**: Never call `localeCompare`, `toLocale*`, or `Intl` in core logic (enforced by ESLint). Use
-  `compareCodePoints` from `src/domain/compare.ts` and `toSorted()` for host-independent ordering.
+  `compareCodeUnits` from `src/domain/compare.ts` and `toSorted()` for host-independent ordering.
 - **No classes (except `*Error` subclasses)**: Use factory functions returning `Readonly<...>` objects. Named exports
   only — no default exports.
 
@@ -88,7 +88,7 @@ Register every state machine in `docs/state-machines.md` and keep that table in 
   3. Compile-time `Readonly<Record<keyof ApiOrPort, ReadonlyArray<string>>>` exhaustiveness guards over public APIs and
      storage/I/O port interfaces, verifying every named action is defined in the `.tla` module.
   4. Non-trivia TypeScript AST leaf-token lock (`specs/spec-lock.json`, computed via `ts.createSourceFile` with
-     `compareCodePoints` ordering); after reviewing spec + tests for a protocol edit, refresh it with `pnpm spec:lock`.
+     `compareCodeUnits` ordering); after reviewing spec + tests for a protocol edit, refresh it with `pnpm spec:lock`.
   5. Real-code trace conformance (`conform()` at `hidden: 0`) over scripted happy paths, injected faults across every
      protocol phase, and `fast-check` randomized command sequences, plus a negative mismatch test.
 - **Property tests (`fast-check`)**: Turn every bug fix in pure domain logic, parsers, comparators, or state machines

@@ -12,19 +12,21 @@ import { projectResource } from "../../src/domain/selector.ts";
 import { parseJson } from "../../src/parsing.ts";
 import { propertyRuns } from "./property-budget.ts";
 
+const sampleBody = {
+  title: "Check the wire",
+  tags: ["t0", "t1", "t2", "t3"],
+  nested: { a: 1, b: { c: true } },
+  "a/b": "slash",
+  "m~n": "tilde",
+} as const;
 const resource: Resource = {
   id: { id: "item", rev: "r1" },
   type: "note",
-  body: {
-    title: "Check the wire",
-    tags: ["t0", "t1", "t2", "t3"],
-    nested: { a: 1, b: { c: true } },
-    "a/b": "slash",
-    "m~n": "tilde",
-  },
+  body: sampleBody,
   metadata: { owner: "me" },
   storageClass: "durable",
 };
+const envelope = { id: resource.id, type: "note" } as const;
 
 type Path = ReadonlyArray<string>;
 
@@ -99,82 +101,74 @@ function withPaths(
 }
 
 describe("resource projection", () => {
-  it("keeps only included subtrees and always keeps id and type", () => {
-    expect(
-      projectResource(resource, { include: ["/body/title", "/body/nope"] }),
-    ).toStrictEqual({
-      id: resource.id,
-      type: "note",
-      body: { title: "Check the wire" },
-    });
-    expect(
-      projectResource(resource, { include: ["/metadata/owner"] }),
-    ).toStrictEqual({
-      id: resource.id,
-      type: "note",
-      metadata: { owner: "me" },
-    });
-  });
-
-  it("applies omit after include and never drops id or type", () => {
-    expect(
-      projectResource(resource, {
+  it.each([
+    {
+      title: "keeps only included subtrees, and id and type",
+      selector: { include: ["/body/title", "/body/nope"] },
+      expected: { ...envelope, body: { title: "Check the wire" } },
+    },
+    {
+      title: "includes a metadata subtree",
+      selector: { include: ["/metadata/owner"] },
+      expected: { ...envelope, metadata: { owner: "me" } },
+    },
+    {
+      title: "applies omit after include and never drops id or type",
+      selector: {
         include: ["/body/nested"],
         omit: ["/body/nested/b", "/id", "/type"],
-      }),
-    ).toStrictEqual({
-      id: resource.id,
-      type: "note",
-      body: { nested: { a: 1 } },
-    });
-    expect(projectResource(resource, { omit: [""] })).toStrictEqual({
-      id: resource.id,
-      type: "note",
-    });
-  });
-
-  it("treats the root pointer and an empty projection as the whole representation", () => {
-    expect(projectResource(resource, { include: [""] })).toStrictEqual(
-      resource,
-    );
-    expect(projectResource(resource, {})).toStrictEqual(resource);
-    expect(projectResource(resource, { omit: [] })).toStrictEqual(resource);
-  });
-
-  it("lets a shallower include win over a deeper one", () => {
-    expect(
-      projectResource(resource, {
-        include: ["/body/nested/b", "/body/nested"],
-      }),
-    ).toStrictEqual({
-      id: resource.id,
-      type: "note",
-      body: { nested: { a: 1, b: { c: true } } },
-    });
-  });
-
-  it("selects array elements by their original index", () => {
-    const include = projectResource(resource, {
-      include: [
-        "/body/tags/2",
-        "/body/tags/0",
-        "/body/tags/-",
-        "/body/tags/01",
-      ],
-    });
-    expect(include["body"]).toStrictEqual({ tags: ["t0", "t2"] });
-    const omit = projectResource(resource, {
-      omit: ["/body/tags/0", "/body/tags/2"],
-    });
-    expect(resolve(omit, ["body", "tags"])).toStrictEqual(["t1", "t3"]);
-  });
-
-  it("decodes escaped pointer segments", () => {
-    expect(
-      projectResource(resource, { include: ["/body/a~1b", "/body/m~0n"] })[
-        "body"
-      ],
-    ).toStrictEqual({ "a/b": "slash", "m~n": "tilde" });
+      },
+      expected: { ...envelope, body: { nested: { a: 1 } } },
+    },
+    {
+      title: "omits everything but id and type at the root pointer",
+      selector: { omit: [""] },
+      expected: envelope,
+    },
+    {
+      title: "includes the whole representation at the root pointer",
+      selector: { include: [""] },
+      expected: resource,
+    },
+    {
+      title: "keeps all under an empty selector",
+      selector: {},
+      expected: resource,
+    },
+    {
+      title: "keeps all under an empty omit",
+      selector: { omit: [] },
+      expected: resource,
+    },
+    {
+      title: "lets a shallower include win over a deeper one",
+      selector: { include: ["/body/nested/b", "/body/nested"] },
+      expected: { ...envelope, body: { nested: sampleBody.nested } },
+    },
+    {
+      title: "includes array elements by original index, ignoring - and 01",
+      selector: {
+        include: [
+          "/body/tags/2",
+          "/body/tags/0",
+          "/body/tags/-",
+          "/body/tags/01",
+        ],
+      },
+      expected: { ...envelope, body: { tags: ["t0", "t2"] } },
+    },
+    {
+      title: "omits array elements by original index",
+      selector: { omit: ["/body/tags/0", "/body/tags/2"] },
+      expected: { ...resource, body: { ...sampleBody, tags: ["t1", "t3"] } },
+    },
+    {
+      title: "decodes escaped pointer segments",
+      selector: { include: ["/body/a~1b", "/body/m~0n"] },
+      expected: { ...envelope, body: { "a/b": "slash", "m~n": "tilde" } },
+    },
+  ])("$title", ({ selector, expected }) => {
+    expect(projectResource(resource, selector)).toStrictEqual(expected);
   });
 
   it("keeps a member named __proto__ as data", () => {

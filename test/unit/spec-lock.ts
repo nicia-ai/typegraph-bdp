@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import ts from "typescript";
 import { z } from "zod";
 
-import { compareCodePoints } from "../../src/domain/compare.ts";
+import { compareCodeUnits } from "../../src/domain/compare.ts";
 
 const storeSources = [
   "src/adapters/typegraph.ts",
@@ -34,16 +34,28 @@ const pageSources = [
 export const SPEC_SOURCES = {
   ResourceLifecycle: [...storeSources, ...pageSources],
   CommitRace: [...storeSources, ...pageSources],
+  DataDirLock: [
+    "src/adapters/typegraph/data-dir-lock.ts",
+    "src/adapters/typegraph/pglite.ts",
+    "src/parsing.ts",
+  ],
   Pagination: [
     ...storeSources,
     ...pageSources,
     "src/http/discovery.ts",
     "src/http/handler.ts",
     "src/http/input.ts",
+    "src/http/intrinsics.ts",
+    "src/http/read.ts",
     "src/http/representation.ts",
     "src/http/responses.ts",
     "src/http/route.ts",
     "src/http/transport.ts",
+  ],
+  StoreLifecycle: [
+    "src/control-plane/store-shell.ts",
+    "src/control-plane/store.ts",
+    "src/domain/store-lifecycle.ts",
   ],
 } as const satisfies Readonly<Record<string, ReadonlyArray<string>>>;
 
@@ -110,12 +122,12 @@ export function hashTypeScriptTokens(source: string): string {
 export function computeSpecLock(repoRoot: string): SpecLock {
   const specs: Record<string, Readonly<{ files: Record<string, string> }>> = {};
   const sortedEntries = Object.entries(SPEC_SOURCES).toSorted(
-    ([left], [right]) => compareCodePoints(left, right),
+    ([left], [right]) => compareCodeUnits(left, right),
   );
   for (const [specName, filePaths] of sortedEntries) {
     const files: Record<string, string> = {};
     const sortedPaths = filePaths.toSorted((left, right) =>
-      compareCodePoints(left, right),
+      compareCodeUnits(left, right),
     );
     for (const relativePath of sortedPaths) {
       const source = readFileSync(resolve(repoRoot, relativePath), "utf8");

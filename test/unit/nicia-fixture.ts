@@ -4,8 +4,28 @@ const apiOrigin = "https://api.example.test";
 export const brainKey = "nbk_test_acme_key";
 export const id = resourceIdSchema.parse("discount-policy");
 export const timestamp = "2026-12-02T12:30:00.000Z";
-export const pointUrl = `${apiOrigin}/v1/brains/tenant%3Aacme/records/discount-policy`;
-export const options = { apiOrigin, brain: "tenant:acme", brainKey };
+export const brainUrl = `${apiOrigin}/v1/brains/tenant%3Aacme`;
+export const pointUrl = `${brainUrl}/records/discount-policy`;
+const brainId = "immutable-brain-id";
+export const options = { apiOrigin, brain: "tenant:acme", brainId, brainKey };
+
+// The Brain identity the configured address resolves to.
+export function identityReply(resolved = brainId): Response {
+  return Response.json({
+    data: {
+      brain: {
+        id: resolved,
+        generation: "immutable-generation",
+        handle: options.brain,
+        name: "Acme",
+        schema: "nicia-base",
+        mode: "reviewed",
+        metadata: {},
+        createdAt: timestamp,
+      },
+    },
+  });
+}
 
 type PolicyRead = Readonly<{
   record: Readonly<{

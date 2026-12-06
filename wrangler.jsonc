@@ -1,0 +1,27 @@
+// One BDP scope in one Durable Object, with no control plane. Set
+// BDP_SERVICE_URL to the URL the Worker is served at before deploying; the
+// placeholder below is refused, so an unset URL fails loudly. For a scope
+// open to any client, set BDP_AUTHENTICATION to "unauthenticated" and remove
+// the secrets block.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "typegraph-bdp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [
+    { "type": "Text", "globs": ["**/*.openapi.json"], "fallthrough": false },
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": {
+    "BDP_SERVICE_URL": "https://typegraph-bdp.<your-subdomain>.workers.dev/",
+    "BDP_AUTHENTICATION": "bearer-token",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "BDP_SCOPE", "class_name": "BdpScope" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BdpScope"] }],
+  "secrets": { "required": ["BDP_TOKEN"] },
+}

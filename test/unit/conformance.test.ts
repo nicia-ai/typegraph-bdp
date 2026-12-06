@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
-import { compareCodePoints } from "../../src/domain/compare.ts";
+import { compareCodeUnits } from "../../src/domain/compare.ts";
 import { type Harness, harnesses } from "./conformance-harnesses.ts";
 import {
   applicability,
@@ -13,8 +13,6 @@ import { readCases } from "./conformance-read-cases.ts";
 import type { Case } from "./conformance-wire.ts";
 import { writeCases } from "./conformance-write-cases.ts";
 
-// Opening a PGlite or PostgreSQL scope takes about a second before a case starts.
-const CASE_TIMEOUT_MS = 30_000;
 const profiles = readProfiles();
 const cases: Readonly<Record<string, Case>> = { ...readCases, ...writeCases };
 const suite = Object.entries(readRegistry()).flatMap(([id, entry]) =>
@@ -32,15 +30,16 @@ function runnableOn({ implementation }: Harness) {
 
 describe("the BDP conformance suite", () => {
   it("implements exactly the cases the evidence registry names", () => {
-    expect(Object.keys(cases).toSorted(compareCodePoints)).toStrictEqual(
-      suite.map(({ id }) => id).toSorted(compareCodePoints),
+    expect(Object.keys(cases).toSorted(compareCodeUnits)).toStrictEqual(
+      suite.map(({ id }) => id).toSorted(compareCodeUnits),
     );
   });
 });
 
 for (const harness of harnesses) {
   const title = suiteName(profiles[harness.implementation]);
-  describe(title, { timeout: CASE_TIMEOUT_MS }, () => {
+  describe(title, () => {
+    afterAll(harness.shutdown);
     for (const { title: name, run } of runnableOn(harness)) {
       it(name, async () => {
         expect.hasAssertions();

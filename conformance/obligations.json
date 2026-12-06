@@ -32,7 +32,7 @@
       "sha256": "bf4b31edbbf98e94c1835b2ad603b4b5790ca939885e204feadd35363a065720",
       "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.reopen"],
+      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
       "reason": "Local revision lookups are tested. No test supplies an external digest as a Rev."
     },
     {
@@ -63,7 +63,7 @@
       "sha256": "0f866221a04a31c78ec608436cddf3f1a843f8a1d6e0fa4e94cbed423c211fd6",
       "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.reopen"],
+      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
       "reason": "Local revision lookups are tested. No test supplies an external digest as a Rev."
     },
     {
@@ -88,7 +88,8 @@
       "status": "partial",
       "evidence": [
         "wire.lifecycle",
-        "storage.reopen",
+        "storage.trace",
+        "durable-object.reopen",
         "wire.create-input",
         "wire.put",
         "storage.patch"
@@ -153,7 +154,7 @@
       "sha256": "33bab4f1233aa31bdc6aa961da086579bd3f53b50572a123f59eddf1a9374bfd",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
-      "evidence": ["storage.reopen"],
+      "evidence": ["storage.trace", "durable-object.reopen"],
       "reason": "The delete event links the previous revision. No test covers immutable inception and every provenance principal rule."
     },
     {
@@ -354,7 +355,8 @@
         "storage.snapshot",
         "wire.list-limit",
         "wire.pagination-trace",
-        "wire.pagination-property"
+        "wire.pagination-property",
+        "wire.transport-query"
       ],
       "reason": "Tests cover page controls and cursor misuse on selected reads. They do not cover every malformed control of every read."
     },
@@ -538,7 +540,8 @@
       "status": "covered",
       "evidence": [
         "wire.create",
-        "storage.reopen",
+        "storage.trace",
+        "durable-object.reopen",
         "storage.race-property",
         "pglite.single-instance"
       ]
@@ -607,7 +610,7 @@
       "sha256": "2c7a97708588b7e1925cc5c969002bf35d2b22bdedecab0299b57e08989b6d34",
       "requires": ["core.delete"],
       "status": "partial",
-      "evidence": ["storage.reopen", "storage.trace"],
+      "evidence": ["storage.trace", "durable-object.reopen"],
       "reason": "Retirement keeps ID and immutable tombstone history, and connects previousRevision. Cascade is unadvertised."
     },
     {
@@ -625,7 +628,7 @@
       "sha256": "f03bb8390cfb1e01f21c54d2205a610c0033e7f48f26d2f88d73e8d38343eea1",
       "requires": ["core.delete"],
       "status": "covered",
-      "evidence": ["storage.reopen", "storage.trace"]
+      "evidence": ["storage.trace", "durable-object.reopen"]
     },
     {
       "id": "lumen:delete:5",
@@ -649,7 +652,7 @@
       "sha256": "d55096fb3f4ef67b7f2f48a499a1f18eba8ae0dd1016d63566f7cdfdd886b626",
       "requires": ["core.delete"],
       "status": "partial",
-      "evidence": ["storage.reopen"],
+      "evidence": ["storage.trace", "durable-object.reopen"],
       "reason": "A directly pinned prior revision is still resolvable. There is no explicit structural dependency test."
     },
     {
@@ -736,7 +739,7 @@
       "lines": [1401, 1401],
       "sha256": "242fb06fc97a7800d865ac26843511ebce0aa098ab38bccf5357c5ce07d6160a",
       "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.reopen", "storage.trace"],
+      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
       "reason": "Ordinary local commits are evidenced. The scope does not expose replication.",
       "exceptions": {
         "nicia": {
@@ -930,7 +933,8 @@
         "wire.discovery",
         "wire.read",
         "wire.lifecycle",
-        "storage.reopen",
+        "storage.trace",
+        "durable-object.reopen",
         "nicia.pinned-refusal"
       ]
     },
@@ -1032,8 +1036,14 @@
       "lines": [2136, 2145],
       "sha256": "5dcfce341b9e008683a8264d657e48119a1b8bad0a37a8b81b6b3b0073daf01b",
       "status": "partial",
-      "evidence": ["wire.create", "wire.read", "storage.reopen"],
-      "reason": "Header mapping, cause echo and replay are covered. The 4096-byte acceptance floor is measured only by the standalone probe."
+      "evidence": [
+        "wire.create",
+        "wire.read",
+        "storage.trace",
+        "durable-object.reopen",
+        "wire.request-size"
+      ],
+      "reason": "Header mapping, cause echo, replay, the 4096-byte acceptance floor and the refusal past the provider's maximum are covered. No capability field carries that maximum, so it is not advertised."
     },
     {
       "id": "http:D.6",
@@ -1114,7 +1124,9 @@
         "wire.pages",
         "wire.patch",
         "wire.create-input",
-        "wire.numbers"
+        "wire.numbers",
+        "wire.json-depth",
+        "wire.id-length"
       ],
       "reason": "Only selected bodies, sub-options and guard faults are covered."
     },
@@ -1133,14 +1145,15 @@
       "sha256": "76085c71389eb0e9a30bc9b8efce7563c4314903da19fbed6c9af49417c4cfad",
       "requires": ["core.put|core.patch|core.delete"],
       "status": "covered",
-      "evidence": ["wire.put", "storage.guards", "storage.trace"]
+      "evidence": ["wire.put", "storage.race-property", "storage.trace"]
     },
     {
       "id": "http:D.8:413",
       "lines": [2220, 2225],
       "sha256": "31344861b8ea68a359b19ab841ffa9276ed4b2bda3f13f3a60b8d93916701010",
-      "status": "gap",
-      "reason": "No test crosses the request-context limit and verifies a reactive size refusal."
+      "requires": ["core.put|core.create|core.patch"],
+      "status": "covered",
+      "evidence": ["wire.request-size"]
     },
     {
       "id": "http:D.8:414",
@@ -1170,7 +1183,7 @@
       "lines": [2236, 2239],
       "sha256": "91ce5b061c29a883683b0b1d1d06d2bfabb5c10b45d1855b133084fc24d9c9a0",
       "status": "partial",
-      "evidence": ["wire.unoffered"],
+      "evidence": ["wire.unoffered", "wire.method-allow"],
       "reason": "Every unoffered primitive is refused with capability-not-supported. No scope offers push, so the wrong-direction channel codes are not exercised."
     },
     {
@@ -1217,7 +1230,9 @@
         "wire.pages",
         "wire.patch",
         "wire.create-input",
-        "wire.numbers"
+        "wire.numbers",
+        "wire.json-depth",
+        "wire.id-length"
       ],
       "reason": "Only selected bodies, sub-options and guard faults are covered."
     },
@@ -1239,7 +1254,9 @@
         "wire.pages",
         "wire.patch",
         "wire.create-input",
-        "wire.numbers"
+        "wire.numbers",
+        "wire.json-depth",
+        "wire.id-length"
       ],
       "reason": "Only selected bodies, sub-options and guard faults are covered."
     },
@@ -1278,7 +1295,7 @@
       "lines": [2236, 2239],
       "sha256": "91ce5b061c29a883683b0b1d1d06d2bfabb5c10b45d1855b133084fc24d9c9a0",
       "status": "partial",
-      "evidence": ["wire.unoffered"],
+      "evidence": ["wire.unoffered", "wire.method-allow"],
       "reason": "Every unoffered primitive is refused with capability-not-supported. No scope offers push, so the wrong-direction channel codes are not exercised."
     },
     {
@@ -1366,7 +1383,8 @@
       "evidence": [
         "wire.discovery",
         "wire.lifecycle",
-        "storage.reopen",
+        "storage.trace",
+        "durable-object.reopen",
         "wire.intrinsics"
       ]
     },
@@ -1376,7 +1394,12 @@
       "sha256": "8fe7756448312a1fc31b1ca4a6bb8a1bffc21a347ef1791dbf97d8f7704a800f",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
-      "evidence": ["wire.create", "storage.reopen", "storage.race-property"],
+      "evidence": [
+        "wire.create",
+        "storage.trace",
+        "durable-object.reopen",
+        "storage.race-property"
+      ],
       "reason": "Single-commit writes carry a transaction marker shared with the feed. No multi-resource commit exists in this scope."
     },
     {
@@ -1384,7 +1407,12 @@
       "lines": [2321, 2321],
       "sha256": "1b93e64a965dacd7a79bddeb48319f81ce310ede281b8633aa953f4a2eb03d0b",
       "status": "partial",
-      "evidence": ["wire.create", "wire.read", "storage.reopen"],
+      "evidence": [
+        "wire.create",
+        "wire.read",
+        "storage.trace",
+        "durable-object.reopen"
+      ],
       "reason": "A caller's cause is echoed and saved for each change. No multi-effect request is exercised."
     },
     {
@@ -1392,7 +1420,7 @@
       "lines": [2322, 2322],
       "sha256": "c1699a7037dffe225bd916573330242392b7f8d6967347c5f6c09e833d4b23fa",
       "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.reopen", "storage.trace"],
+      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
       "reason": "Ordinary local commits are evidenced. The scope does not expose replication.",
       "exceptions": {
         "nicia": {
@@ -1411,7 +1439,7 @@
       "sha256": "2bd597bc9a8b7440ae5b59c5a1fabf0737d1d5ee00e6bc47059a61f624cb3e58",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
-      "evidence": ["storage.reopen"],
+      "evidence": ["storage.trace", "durable-object.reopen"],
       "reason": "The delete event links the previous revision. No test covers immutable inception and every provenance principal rule."
     },
     {
@@ -1419,7 +1447,7 @@
       "lines": [2324, 2324],
       "sha256": "bc46229c1960a92ebf260ec6519a32e9fc271dc779e39ae5e9bfa8d9ae26bfe6",
       "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.reopen", "storage.trace"],
+      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
       "reason": "Ordinary local commits are evidenced. The scope does not expose replication.",
       "exceptions": {
         "nicia": {
@@ -1455,7 +1483,7 @@
       "sha256": "aa1028dbcb88a0366dc55b820414ca8e3c76f66568b0a99ea88b869ef95f5cab",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "covered",
-      "evidence": ["wire.lifecycle", "storage.reopen", "storage.trace"]
+      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"]
     },
     {
       "id": "guarantee:E.discovery",

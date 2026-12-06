@@ -3,31 +3,31 @@ import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import {
-  AppError,
-  errorMessage,
-  type FaultReporter,
-  reportToConsole,
-} from "./errors.ts";
-import { withCrossOriginHeaders } from "./http/cors.ts";
+import { AppError, type FaultReporter, reportToConsole } from "./errors.ts";
+import { withReplyHeaders } from "./http/cors.ts";
 import { readCause } from "./http/input.ts";
-import { malformed, problem, serverFailure } from "./http/responses.ts";
+import { malformed, serverFailure } from "./http/responses.ts";
 
-const maxBodyBytes = 1024 * 1024;
-
-async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
+// The body streams to the handler, which owns the body limit and stops reading
+// past it. Stopping leaves the socket open so the refusal can still be sent.
+function bodyOf(
+  request: IncomingMessage,
+): ReadableStream<Uint8Array> | undefined {
   if (request.method === "GET" || request.method === "HEAD") return undefined;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    if (!Buffer.isBuffer(chunk))
-      throw new AppError("internal", "Invalid HTTP input stream");
-    size += chunk.length;
-    if (size > maxBodyBytes)
-      throw new AppError("too_large", "Request body exceeds 1 MiB");
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
+  const chunks = request.iterator({ destroyOnReturn: false });
+  return new ReadableStream({
+    async pull(controller) {
+      const chunk: IteratorResult<unknown> = await chunks.next();
+      if (chunk.done === true) controller.close();
+      else if (chunk.value instanceof Uint8Array)
+        controller.enqueue(chunk.value);
+      else
+        controller.error(new AppError("internal", "Invalid HTTP input stream"));
+    },
+    async cancel() {
+      await chunks.return?.();
+    },
+  });
 }
 
 function toHeaders(incoming: IncomingMessage): Headers {
@@ -39,40 +39,46 @@ function toHeaders(incoming: IncomingMessage): Headers {
   return headers;
 }
 
+// An origin-form target with no fragment, backslash, or dot segment, so the
+// handler routes exactly the path the client sent.
+function isOriginFormTarget(target: string): boolean {
+  return (
+    target.startsWith("/") &&
+    !target.startsWith("//") &&
+    !target.includes("\\") &&
+    !target.includes("#") &&
+    !/(?:^|\/)(?:\.|%2e){1,2}(?=\/|\?|$)/i.test(target.split("?")[0] ?? "")
+  );
+}
+
 async function forward(
   options: Readonly<{
     incoming: IncomingMessage;
     outgoing: ServerResponse;
+    target: string;
     origin: string;
     headers: Headers;
     handle: (request: Request) => Promise<Response>;
   }>,
 ): Promise<void> {
-  const { incoming, outgoing, origin, headers, handle } = options;
-  const target = incoming.url ?? "";
-  if (
-    !target.startsWith("/") ||
-    target.startsWith("//") ||
-    target.includes("\\") ||
-    target.includes("#") ||
-    /(?:^|\/)(?:\.|%2e){1,2}(?=\/|\?|$)/i.test(target.split("?")[0] ?? "")
-  ) {
-    throw new AppError("validation", "Invalid HTTP request target");
-  }
-
+  const { incoming, outgoing, target, origin, headers, handle } = options;
   const controller = new AbortController();
   outgoing.once("close", () => {
     controller.abort();
   });
-  const body = await readBody(incoming);
+  const body = bodyOf(incoming);
   const response = await handle(
     new Request(origin + target, {
       method: incoming.method ?? "GET",
       headers,
-      ...(body === undefined ? {} : { body }),
+      ...(body === undefined ? {} : { body, duplex: "half" }),
       signal: controller.signal,
     }),
   );
+  // Discard a body the handler left unread rather than close on it: a client
+  // still uploading would meet a reset before it could read the reply. The
+  // request timeout bounds how long it may keep sending.
+  if (!incoming.complete) incoming.resume();
   await send(outgoing, response, incoming.method);
 }
 
@@ -89,28 +95,51 @@ async function send(
   await pipeline(Readable.from(response.body), outgoing);
 }
 
-function transportFailure(
-  options: Readonly<{
-    error: unknown;
-    headers: Headers;
-    reportFault: FaultReporter;
-  }>,
-): Response {
-  const { error, headers, reportFault } = options;
-  const causeId = readCause(headers, crypto.randomUUID()).id;
-  const kind = error instanceof AppError ? error.kind : undefined;
-  if (kind !== "too_large" && kind !== "validation")
-    reportFault({ error, cause: causeId });
-  const response =
-    kind === "too_large" ?
-      problem({ code: "request-too-large", detail: errorMessage(error) })
-    : kind === "validation" ? malformed(errorMessage(error))
-    : serverFailure(error);
-  withCrossOriginHeaders(response.headers);
-  response.headers.set("bdp-cause", causeId);
+// A reply the transport makes itself carries the headers every reply does, is
+// never cached, and ends the connection.
+function transportReply(response: Response, cause: string): Response {
+  withReplyHeaders(response.headers, cause);
   response.headers.set("cache-control", "no-store");
   response.headers.set("connection", "close");
   return response;
+}
+
+// An invalid target is refused before the handler runs. A fault escaping the
+// handler is reported and answered 500, unless its reply has already begun.
+async function answer(
+  options: Readonly<{
+    incoming: IncomingMessage;
+    outgoing: ServerResponse;
+    origin: string;
+    handle: (request: Request) => Promise<Response>;
+    reportFault: FaultReporter;
+  }>,
+): Promise<void> {
+  const { incoming, outgoing, reportFault } = options;
+  const headers = toHeaders(incoming);
+  const target = incoming.url ?? "";
+  const cause = (): string => readCause(headers, crypto.randomUUID()).id;
+  if (!isOriginFormTarget(target)) {
+    const refusal = malformed("Invalid HTTP request target");
+    await send(outgoing, transportReply(refusal, cause()), incoming.method);
+    return;
+  }
+  try {
+    await forward({ ...options, target, headers });
+  } catch (error) {
+    if (outgoing.destroyed) return;
+    if (outgoing.headersSent) {
+      outgoing.destroy();
+      return;
+    }
+    const id = cause();
+    reportFault({ error, cause: id });
+    await send(
+      outgoing,
+      transportReply(serverFailure(error), id),
+      incoming.method,
+    );
+  }
 }
 
 export function createNodeServer(
@@ -125,27 +154,13 @@ export function createNodeServer(
   return createServer(
     { requestTimeout: 30_000, headersTimeout: 10_000 },
     (incoming, outgoing) => {
-      const headers = toHeaders(incoming);
-      void forward({
+      void answer({
         incoming,
         outgoing,
         origin,
-        headers,
         handle: options.handle,
-      })
-        .catch(async (error: unknown) => {
-          if (outgoing.destroyed) return;
-          if (outgoing.headersSent) {
-            outgoing.destroy();
-            return;
-          }
-          await send(
-            outgoing,
-            transportFailure({ error, headers, reportFault }),
-            incoming.method,
-          );
-        })
-        .catch(() => outgoing.destroy());
+        reportFault,
+      }).catch(() => outgoing.destroy());
     },
   );
 }

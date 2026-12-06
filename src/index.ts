@@ -1,12 +1,14 @@
 export {
   type ChangeEvent,
   changeEventSchema,
-  type DeleteResult,
+  defaultPageLimit,
   deleteResultSchema,
   type Fault,
   faultSchema,
   type Filter,
   filterSchema,
+  type IdempotencyKey,
+  idempotencyKeySchema,
   type JsonPatch,
   jsonPatchSchema,
   type JsonValue,
@@ -14,6 +16,10 @@ export {
   LIMITS,
   type Metadata,
   metadataSchema,
+  type PageCursor,
+  pageCursorSchema,
+  type PageLimit,
+  pageLimitSchema,
   type Provenance,
   type ProvenanceInput,
   provenanceInputSchema,
@@ -25,6 +31,8 @@ export {
   type ResourceRef,
   resourceRefSchema,
   resourceSchema,
+  type Revision,
+  revisionSchema,
   type WritableResource,
   writableResourceSchema,
 } from "./contracts.ts";
@@ -36,20 +44,31 @@ export {
   UpstreamError,
   ValidationError,
 } from "./errors.ts";
-export { type BdpHandlerOptions, createBdpHandler } from "./http/handler.ts";
+export {
+  type Authorize,
+  type BdpHandler,
+  type BdpHandlerOptions,
+  openBdpHandler,
+  type ScopeModel,
+} from "./http/handler.ts";
 export { createNodeServer } from "./node-server.ts";
 export { parseJsonWith } from "./parsing.ts";
 export { err, ok, type Result } from "./result.ts";
 export type {
   BdpStore,
+  ChangePage,
   CreateContext,
   DeleteMode,
+  DeleteOutcome,
   ExpectAbsent,
   ExpectRevision,
-  Mutation,
-  Page,
-  PageRequest,
+  FeedStart,
   PutGuards,
+  SnapshotPage,
+  SnapshotRequest,
+  UnversionedStore,
   WriteContext,
   WriteGuards,
+  WriteOutcome,
+  WrittenRef,
 } from "./store.ts";

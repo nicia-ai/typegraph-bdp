@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "include": [
+    "worker-configuration.control-plane.d.ts",
+    "src/control-plane/**/*.ts",
+    "src/durable-scope.ts",
+    "src/adapters/typegraph/durable-object.ts"
+  ],
+  "exclude": []
+}

@@ -61,12 +61,42 @@ export function malformed(detail: string): Response {
   return problem({ code: "malformed-request", detail });
 }
 
-export function unsupported(detail: string): Response {
-  return problem({ code: "capability-not-supported", detail });
+// RFC 9110 §15.5.6: a 405 names the methods its target does allow.
+export function unsupported(
+  detail: string,
+  allow?: ReadonlyArray<string>,
+): Response {
+  const response = problem({ code: "capability-not-supported", detail });
+  if (allow !== undefined) response.headers.set("Allow", allow.join(", "));
+  return response;
 }
 
 export function missing(): Response {
   return problem({ code: "resource-not-found" });
+}
+
+// The 5xx band is off-surface in BDP (D.8), but `temporarily-unavailable` is its
+// blessed convention shape for a deliberate "up but declining, retry later".
+const RETRY_AFTER_SECONDS = 5;
+export function unavailable(): Response {
+  const code = "temporarily-unavailable";
+  const status = HTTP_STATUS.SERVICE_UNAVAILABLE;
+  return Response.json(
+    {
+      type: `tag:bdp.dev,2026:problem/${code}`,
+      code,
+      title: code.replaceAll("-", " "),
+      status,
+      retry: "after-delay",
+    },
+    {
+      status,
+      headers: {
+        "content-type": PROBLEM_MEDIA_TYPE,
+        "retry-after": String(RETRY_AFTER_SECONDS),
+      },
+    },
+  );
 }
 
 // BDP defines no problem code for a server fault, so the reply is a plain RFC 9457

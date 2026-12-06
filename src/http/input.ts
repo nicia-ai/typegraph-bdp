@@ -2,50 +2,62 @@ import { z } from "zod";
 
 import type {
   Filter,
+  IdempotencyKey,
   JsonPatch,
+  PageCursor,
+  PageLimit,
   RequestedId,
+  Revision,
   WritableResource,
 } from "../contracts.ts";
 import {
   filterSchema,
   HTTP_STATUS,
+  idempotencyKeySchema,
   jsonPatchSchema,
+  LIMITS,
   metadataSchema,
+  pageCursorSchema,
+  pageLimitSchema,
   provenanceInputSchema,
   requestedIdSchema,
   resourceIdSchema,
+  revisionSchema,
   selectorSchema,
+  WRITABLE_MEMBERS,
   writableResourceSchema,
 } from "../contracts.ts";
 import type { ResourceProjection } from "../domain/selector.ts";
-import { describeIssues, parseJson, parseJsonWith } from "../parsing.ts";
+import { parseJson, parseJsonWith, parseWith } from "../parsing.ts";
 import type { Result } from "../result.ts";
 import { err, ok } from "../result.ts";
 import type {
   DeleteMode,
   ExpectRevision,
+  FeedStart,
   PutGuards,
+  SnapshotRequest,
   WriteContext,
   WriteGuards,
 } from "../store.ts";
+import { readBodyText } from "./body.ts";
 import { invalid, malformed, problem } from "./responses.ts";
-import { readTransport } from "./transport.ts";
+import { readTransport, type Transport } from "./transport.ts";
 
 export type Input<T> = Result<T, Response>;
 
 const contextHeaders = ["BDP-Cause", "BDP-Provenance", "BDP-Metadata"] as const;
 const projections = ["select", "include", "omit", "expand"] as const;
 const readControls = ["after", "limit", "format"] as const;
-const managedFields = [
+const managedFields: ReadonlyArray<string> = [
   "id",
   "provenance",
   "createdAt",
   "storageClass",
   "retired",
-] as const;
+];
 const tokenPattern = /^[!-~]+$/u;
 const entityTagPattern = /^"([!#-~\x80-\xFF]+)"$/u;
-const idempotencyKeyPattern = /^[A-Za-z0-9_-]{1,256}$/u;
 const unsignedIntegerPattern = /^[0-9]+$/u;
 
 export function validateQuery(
@@ -87,18 +99,14 @@ export function readSelector(url: URL): Input<ResourceProjection | undefined> {
   if (select === null && baseline.length === 0) return ok(undefined);
   if (baseline.some((name) => url.searchParams.get(name) === ""))
     return err(invalid("A selector parameter needs at least one value"));
-  const parsed =
+  const selector =
     select === null ?
-      selectorSchema.safeParse({
+      parseWith(selectorSchema, {
         include: baselineList(url, "include"),
         omit: baselineList(url, "omit"),
         expand: baselineList(url, "expand"),
       })
-    : undefined;
-  const selector =
-    parsed === undefined ? parseJsonWith(select ?? "", selectorSchema)
-    : parsed.success ? ok(parsed.data)
-    : err(describeIssues(parsed.error));
+    : parseJsonWith(select, selectorSchema);
   if (!selector.ok) return err(invalid(selector.error));
   const [expansion] = selector.value.expand ?? [];
   if (expansion !== undefined)
@@ -107,31 +115,32 @@ export function readSelector(url: URL): Input<ResourceProjection | undefined> {
   return ok({ include, omit });
 }
 
-export function readGetOptions(
-  url: URL,
-  revisionModel: "versioned" | "unversioned",
-): Input<{ revision?: string }> {
-  const query = validateQuery(url, ["revision", ...projections]);
+// The revision a resource read pins, if any. The handler has already read the
+// `format` transport selector.
+export function readPin(url: URL): Input<Revision | undefined> {
+  const query = validateQuery(url, ["revision", "format", ...projections]);
   if (!query.ok) return query;
-  const revision = url.searchParams.get("revision");
-  if (revision === null) return ok({});
-  if (revision.length === 0 || revisionModel === "unversioned") {
-    return err(
-      invalid(
-        "Pinned revisions require a versioned scope and a nonempty revision",
-      ),
-    );
-  }
-  return ok({ revision });
+  const raw = url.searchParams.get("revision");
+  if (raw === null) return ok(undefined);
+  const revision = revisionSchema.safeParse(raw);
+  return revision.success ? ok(revision.data) : err(unpinnable());
 }
 
-type PageControls = Readonly<{ after?: string; from?: number; limit?: number }>;
-export function readPageControls(options: {
+export const unpinnable = (): Response =>
+  invalid("Pinned revisions require a versioned scope and a nonempty revision");
+
+type PageControls = Readonly<{
+  after?: string;
+  from?: number;
+  limit: PageLimit;
+}>;
+
+function readPageControls(options: {
   request: Request;
   url: URL;
   mode: "list" | "revisions" | "pull";
-  transport?: ReturnType<typeof readTransport>;
-  maxLimit?: number;
+  transport?: Transport;
+  maxLimit: PageLimit;
 }): Input<PageControls> {
   const { request, url, mode, maxLimit } = options;
   const query = validateQuery(url, [
@@ -155,37 +164,83 @@ export function readPageControls(options: {
   ) {
     return err(invalid("This read option is unsupported"));
   }
-  const transport = options.transport ?? readTransport(request, url);
+  const transport =
+    options.transport === undefined ?
+      readTransport(request, url)
+    : ok(options.transport);
   if (!transport.ok) return transport;
   if (transport.value !== "page")
     return err(invalid("Only page format is supported"));
   const after = url.searchParams.get("after");
-  if (after === "") return err(invalid("after must be a nonempty cursor"));
   const from = url.searchParams.get("from");
   const ordinal = from === null ? undefined : unsignedInteger(from);
   if (from !== null && (mode !== "pull" || ordinal === undefined)) {
     return err(invalid("from requires a nonnegative integer on a changefeed"));
   }
-  const rawLimit = url.searchParams.get("limit");
-  const limit = rawLimit === null ? undefined : unsignedInteger(rawLimit);
-  if (rawLimit !== null) {
-    if (limit === undefined || limit < 1) {
-      return err(invalid("limit must be a positive integer"));
-    }
-    if (maxLimit !== undefined && limit > maxLimit) {
-      return err(
-        problem({
-          code: "limit-exceeded",
-          detail: `limit must be at most ${maxLimit}`,
-        }),
-      );
-    }
-  }
+  const limit = readLimit(url, maxLimit);
+  if (!limit.ok) return limit;
   return ok({
     ...(after === null ? {} : { after }),
     ...(ordinal === undefined ? {} : { from: ordinal }),
-    ...(limit === undefined ? {} : { limit }),
+    limit: limit.value,
   });
+}
+
+// An omitted limit fills the page to the most the read allows.
+function readLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
+  const raw = url.searchParams.get("limit");
+  if (raw === null) return ok(maxLimit);
+  const count = unsignedInteger(raw);
+  if (count === undefined || count < 1)
+    return err(invalid("limit must be a positive integer"));
+  const limit = pageLimitSchema.safeParse(count);
+  return limit.success && limit.data <= maxLimit ?
+      ok(limit.data)
+    : err(
+        problem({
+          code: "limit-exceeded",
+          detail: `limit must be at most ${String(maxLimit)}`,
+        }),
+      );
+}
+
+function readCursor(after: string): Input<PageCursor> {
+  const cursor = pageCursorSchema.safeParse(after);
+  return cursor.success ?
+      ok(cursor.data)
+    : err(invalid("after must be a nonempty cursor"));
+}
+
+export function readSnapshotControls(options: {
+  request: Request;
+  url: URL;
+  mode: "list" | "revisions";
+  maxLimit: PageLimit;
+}): Input<SnapshotRequest> {
+  const controls = readPageControls(options);
+  if (!controls.ok) return controls;
+  const { after, limit } = controls.value;
+  if (after === undefined) return ok({ limit });
+  const cursor = readCursor(after);
+  return cursor.ok ? ok({ after: cursor.value, limit }) : cursor;
+}
+
+// A changefeed read with neither cursor nor ordinal starts at the first commit.
+export function readFeedControls(options: {
+  request: Request;
+  url: URL;
+  transport: Transport;
+  maxLimit: PageLimit;
+}): Input<Readonly<{ start: FeedStart; limit: PageLimit }>> {
+  const controls = readPageControls({ ...options, mode: "pull" });
+  if (!controls.ok) return controls;
+  const { after, from = 0, limit } = controls.value;
+  if (after === undefined)
+    return ok({ start: { kind: "ordinal", from }, limit });
+  const cursor = readCursor(after);
+  return cursor.ok ?
+      ok({ start: { kind: "cursor", after: cursor.value }, limit })
+    : cursor;
 }
 
 function unsignedInteger(raw: string): number | undefined {
@@ -201,10 +256,10 @@ export const readFilter = (raw: string | null): Input<Filter | undefined> =>
 function readIfMatch(request: Request): Input<ExpectRevision | undefined> {
   const match = request.headers.get("If-Match");
   if (match === null) return ok(undefined);
-  const revision = entityTagPattern.exec(match)?.[1];
-  return revision === undefined ?
-      err(invalid("If-Match requires one strong ETag"))
-    : ok({ kind: "revision", revision });
+  const revision = revisionSchema.safeParse(entityTagPattern.exec(match)?.[1]);
+  return revision.success ?
+      ok({ kind: "revision", revision: revision.data })
+    : err(invalid("If-Match requires one strong ETag"));
 }
 
 function readGuards(request: Request, url: URL): Input<WriteGuards> {
@@ -270,11 +325,11 @@ export function readWriteContext(
   const context = contextHeaders
     .map((header) => request.headers.get(header) ?? "")
     .join("");
-  if (new TextEncoder().encode(context).length > 16_384) {
+  if (new TextEncoder().encode(context).length > LIMITS.requestContextBytes) {
     return err(
       problem({
         code: "request-too-large",
-        detail: "Request context exceeds 16384 bytes",
+        detail: `Request context exceeds ${String(LIMITS.requestContextBytes)} bytes`,
       }),
     );
   }
@@ -297,11 +352,12 @@ export function readWriteContext(
 
 export function readIdempotencyKey(
   request: Request,
-): Input<string | undefined> {
-  const key = request.headers.get("Idempotency-Key");
-  if (key === null) return ok(undefined);
-  return idempotencyKeyPattern.test(key) ?
-      ok(key)
+): Input<IdempotencyKey | undefined> {
+  const raw = request.headers.get("Idempotency-Key");
+  if (raw === null) return ok(undefined);
+  const key = idempotencyKeySchema.safeParse(raw);
+  return key.success ?
+      ok(key.data)
     : err(
         invalid(
           "Idempotency-Key must contain 1–256 ASCII letters, digits, underscores, or hyphens",
@@ -319,31 +375,39 @@ function readContextJson<S extends z.ZodType>(
 }
 
 // The cause a reply carries: the caller's when it is a single bare token, and
-// otherwise the minted one, with the refusal of a malformed caller cause.
-export type Cause = Readonly<{ id: string; refusal?: Response }>;
+// otherwise a minted one. A malformed caller cause is refused, and the refusal
+// carries the minted cause.
+export type Cause =
+  | Readonly<{ kind: "supplied"; id: string }>
+  | Readonly<{ kind: "minted"; id: string }>
+  | Readonly<{ kind: "refused"; id: string; refusal: Response }>;
 export function readCause(headers: Headers, mintedCause: string): Cause {
   const cause = headers.get("BDP-Cause");
-  if (cause === null) return { id: mintedCause };
+  if (cause === null) return { kind: "minted", id: mintedCause };
   if (!tokenPattern.test(cause) || cause.includes(","))
     return {
+      kind: "refused",
       id: mintedCause,
       refusal: invalid("BDP-Cause requires a single bare token"),
     };
-  return { id: cause };
+  return { kind: "supplied", id: cause };
 }
 
-// A number the provider cannot hold is a validation failure, not a malformed body.
-async function readJsonBody(
+// A well-formed body the provider cannot hold, a number it would round or
+// nesting it will not walk, is a validation failure, not a malformed body.
+export async function readJsonBody(
   request: Request,
   malformedDetail?: string,
 ): Promise<Input<unknown>> {
-  const raw = parseJson(await request.text());
+  const text = await readBodyText(request);
+  if (!text.ok) return text;
+  const raw = parseJson(text.value);
   if (raw.ok) return raw;
   const { kind, message } = raw.error;
   return err(
-    kind === "precision" ?
-      problem({ code: "validation-failed", detail: message })
-    : malformed(malformedDetail ?? message),
+    kind === "syntax" ?
+      malformed(malformedDetail ?? message)
+    : problem({ code: "validation-failed", detail: message }),
   );
 }
 
@@ -364,10 +428,6 @@ export async function readWriteBody(options: {
   const input = writeBodySchema.safeParse(raw.value);
   if (!input.success) return err(malformed("Expected a JSON write object"));
   const { requestedId, ...resource } = input.data;
-  const knownManaged: ReadonlyArray<string> = managedFields;
-  const writableFields = Object.entries(resource).filter(
-    ([field]) => !knownManaged.includes(field),
-  );
   if (operation === "create") {
     const supplied = managedFields.find((field) =>
       Object.hasOwn(resource, field),
@@ -375,28 +435,25 @@ export async function readWriteBody(options: {
     if (supplied !== undefined)
       return err(invalid(`${supplied} is managed by the service`));
   }
-  for (const [field] of writableFields) {
-    if (!["type", "authority", "body", "metadata"].includes(field)) {
+  const writableFields: [string, unknown][] = [];
+  for (const [field, value] of Object.entries(resource)) {
+    if (managedFields.includes(field)) continue;
+    if (!WRITABLE_MEMBERS.has(field))
       return err(invalid(`Unknown write body member: ${field}`));
-    }
+    writableFields.push([field, value]);
   }
-  const writable = writableResourceSchema.safeParse(
+  const writable = parseWith(
+    writableResourceSchema,
     Object.fromEntries(writableFields),
   );
-  if (!writable.success) {
-    return err(
-      problem({
-        code: "validation-failed",
-        detail: describeIssues(writable.error),
-      }),
-    );
-  }
-  if (requestedId === undefined) return ok({ resource: writable.data });
+  if (!writable.ok)
+    return err(problem({ code: "validation-failed", detail: writable.error }));
+  if (requestedId === undefined) return ok({ resource: writable.value });
   if (operation === "put")
     return err(invalid("requestedId applies only to create"));
-  const proposal = requestedIdSchema.safeParse(requestedId);
-  if (!proposal.success) return err(invalid(describeIssues(proposal.error)));
-  const segments = proposal.data.value.split("/");
+  const proposal = parseWith(requestedIdSchema, requestedId);
+  if (!proposal.ok) return err(invalid(proposal.error));
+  const segments = proposal.value.value.split("/");
   if (segments.includes("-"))
     return err(invalid("A literal hyphen identity segment requires %2D"));
   const identity = resourceIdSchema.parse(
@@ -405,8 +462,8 @@ export async function readWriteBody(options: {
       .join("/"),
   );
   return ok({
-    resource: writable.data,
-    requestedId: { kind: proposal.data.kind, value: identity },
+    resource: writable.value,
+    requestedId: { kind: proposal.value.kind, value: identity },
   });
 }
 
@@ -429,8 +486,6 @@ export async function readPatch(request: Request): Promise<Input<JsonPatch>> {
   }
   const raw = await readJsonBody(request);
   if (!raw.ok) return raw;
-  const parsed = jsonPatchSchema.safeParse(raw.value);
-  return parsed.success ?
-      ok(parsed.data)
-    : err(malformed(describeIssues(parsed.error)));
+  const parsed = parseWith(jsonPatchSchema, raw.value);
+  return parsed.ok ? parsed : err(malformed(parsed.error));
 }

@@ -158,6 +158,60 @@
     "limits": {},
     "gate": "BDP_TEST_POSTGRES_URL"
   },
+  "durable-object": {
+    "name": "Durable Object",
+    "capabilities": {
+      "core": {
+        "get": {
+          "selector": true
+        },
+        "list": {
+          "conditions": ["compare", "has", "missing", "isType"],
+          "selector": true,
+          "sort": false,
+          "compactFilter": false,
+          "maxLimit": 200
+        },
+        "pull": {
+          "sse": false,
+          "jsonl": false,
+          "filter": false,
+          "selector": false
+        },
+        "create": {
+          "serverAllocatesId": true,
+          "clientProposedId": true,
+          "idempotencyKey": true
+        },
+        "put": {
+          "ifRevision": true,
+          "precondition": true,
+          "ifAbsent": true
+        },
+        "patch": {
+          "ifRevision": true,
+          "precondition": true
+        },
+        "delete": {
+          "ifRevision": true,
+          "precondition": true,
+          "dryRun": true
+        },
+        "revisions": {
+          "selector": true
+        }
+      },
+      "scope": {
+        "storageClasses": ["durable"],
+        "revisionModel": "versioned",
+        "idModel": "permanent"
+      }
+    },
+    "features": ["provenance-principals"],
+    "limits": {
+      "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope."
+    }
+  },
   "nicia": {
     "name": "Nicia",
     "capabilities": {

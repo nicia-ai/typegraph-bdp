@@ -7,6 +7,7 @@ import {
   resourceSchema,
 } from "../../src/contracts.ts";
 import { requireDefined } from "../../src/result.ts";
+import { limitCases } from "./conformance-limit-cases.ts";
 import {
   advertises,
   bodyOf,
@@ -26,6 +27,11 @@ const PATCH_MEDIA_TYPE = "application/json-patch+json";
 const escapedId = "folder/%2D/example:one";
 const decodedId = "folder/-/example:one";
 const malformedRequest = { status: 400, code: "malformed-request" } as const;
+const notAnObject = {
+  status: 400,
+  code: "validation-failed",
+  detail: "metadata: Invalid input: expected object",
+} as const;
 const changePageSchema = pageOf(changeEventSchema).required({ cursor: true });
 const note = (body: unknown) => ({
   method: "PUT",
@@ -81,6 +87,7 @@ const create: Case = async (scope) => {
   expect(await read(scope, escapedId)).toMatchObject({
     type: payload.type,
     body: payload.body,
+    provenance: { message: "seed" },
   });
   await expectProblem(
     await send("-/create", {
@@ -173,6 +180,39 @@ const put: Case = async (scope) => {
       { status: 412, code: "revision-mismatch" },
     );
   }
+  await expectProblem(
+    await send("guarded", {
+      method: "PUT",
+      headers: { "If-Match": '"r1"', "If-None-Match": "*" },
+      body: '{"type":"note","body":{}}',
+    }),
+    invalidParameter,
+    "contradictory revision guards",
+  );
+  for (const method of ["PUT", "PATCH", "DELETE"].filter((name) =>
+    advertises(scope, `core.${name.toLowerCase()}`),
+  ))
+    await expectProblem(
+      await send("guarded", { method, headers: { "Idempotency-Key": "k" } }),
+      malformedRequest,
+      `a replay key on ${method}`,
+    );
+  for (const metadata of ['"x"', "[]", "null", "3"]) {
+    const refused = await send("guarded", {
+      method: "PUT",
+      body: `{"type":"note","body":{},"metadata":${metadata}}`,
+    });
+    await expectProblem(refused, notAnObject, metadata);
+  }
+  await expectProblem(
+    await send("guarded", {
+      method: "PUT",
+      headers: { "BDP-Metadata": "[1]" },
+      body: '{"type":"note","body":{}}',
+    }),
+    invalidParameter,
+    "BDP-Metadata that is not an object",
+  );
   expect(await read(scope, "guarded")).toStrictEqual(after);
 };
 
@@ -230,6 +270,11 @@ const deletion: Case = async (scope) => {
   expect(result.headers.get("etag")).toBe(
     isVersioned(scope) ? `"${String(outcome.rev)}"` : null,
   );
+  const repeated = await send("doomed", { method: "DELETE" });
+  expect(repeated.status).toBe(200);
+  expect(repeated.headers.get("etag")).toBe(result.headers.get("etag"));
+  expect(repeated.headers.get("BDP-Transaction")).toBeNull();
+  expect(await bodyOf(repeated, deleteResultSchema)).toStrictEqual(outcome);
   const permanent = advertises(scope, "scope.idModel=permanent");
   await expectProblem(
     await send("doomed"),
@@ -386,4 +431,5 @@ export const writeCases: Readonly<Record<string, Case>> = {
   "wire.numbers": numbers,
   "wire.authority": authority,
   "wire.lifecycle": lifecycle,
+  ...limitCases,
 };

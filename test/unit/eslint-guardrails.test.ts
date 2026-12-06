@@ -4,9 +4,6 @@ import { ESLint } from "eslint";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
-// Type-aware linting builds a TypeScript program before its first result.
-const PROGRAM_BUILD_TIMEOUT_MS = 60_000;
-
 // Self-testing ESLint config: proves every custom AST, determinism, and
 // architectural guardrail actually fires and was not silently dropped by a
 // later flat-config block.
@@ -30,91 +27,57 @@ describe("ESLint architectural guardrails", () => {
   // Charge the program build to setup rather than to whichever test runs first.
   beforeAll(async () => {
     await lintSnippet("export {};\n", "src/domain/compare.ts");
-  }, PROGRAM_BUILD_TIMEOUT_MS);
+  });
 
-  it("bans TypeScript enums", async () => {
-    const errors = await lintSnippet(
+  // Each snippet breaks exactly one guardrail in a pure domain module.
+  it.each([
+    [
+      "TypeScript enums",
       "export enum Status { Open = 'open' }\n",
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("no-restricted-syntax"))).toBe(
-      true,
-    );
-  });
-
-  it("bans non-Error classes", async () => {
-    const errors = await lintSnippet(
+      "no-restricted-syntax",
+    ],
+    [
+      "non-Error classes",
       "export class Service { run(): number { return 1; } }\n",
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("no-restricted-syntax"))).toBe(
-      true,
-    );
-  });
-
-  it("bans default exports", async () => {
-    const errors = await lintSnippet(
+      "no-restricted-syntax",
+    ],
+    [
+      "default exports",
       "export default function answer(): number { return 42; }\n",
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("no-restricted-syntax"))).toBe(
-      true,
-    );
-  });
-
-  it("bans raw JSON.parse outside src/parsing.ts", async () => {
-    const errors = await lintSnippet(
+      "no-restricted-syntax",
+    ],
+    [
+      "raw JSON.parse outside src/parsing.ts",
       "export function bad(raw: string): unknown { return JSON.parse(raw); }\n",
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("parseJson"))).toBe(true);
-  });
-
-  it("bans bare throw new Error(...) in src/", async () => {
-    const errors = await lintSnippet(
+      "parseJson",
+    ],
+    [
+      "bare throw new Error(...) in src/",
       "export function fail(): never { throw new Error('boom'); }\n",
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("AppError"))).toBe(true);
-  });
-
-  it("bans type assertions (as T) and non-null assertions (!)", async () => {
-    const assertionErrors = await lintSnippet(
+      "AppError",
+    ],
+    [
+      "type assertions (as T)",
       "export function cast(x: unknown): string { return x as string; }\n",
-      "src/domain/compare.ts",
-    );
-    expect(
-      assertionErrors.some((msg) =>
-        msg.includes("@typescript-eslint/consistent-type-assertions"),
-      ),
-    ).toBe(true);
-
-    const nonNullErrors = await lintSnippet(
+      "@typescript-eslint/consistent-type-assertions",
+    ],
+    [
+      "non-null assertions (!)",
       "export function unwrap(x: string | undefined): string { return x!; }\n",
-      "src/domain/compare.ts",
-    );
-    expect(
-      nonNullErrors.some((msg) =>
-        msg.includes("@typescript-eslint/no-non-null-assertion"),
-      ),
-    ).toBe(true);
-  });
-
-  it("bans locale-dependent APIs in deterministic source files", async () => {
-    const errors = await lintSnippet(
+      "@typescript-eslint/no-non-null-assertion",
+    ],
+    [
+      "locale-dependent APIs in deterministic source files",
       "export function cmp(a: string, b: string): number { return a.localeCompare(b); }\n",
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("compareCodePoints"))).toBe(true);
-  });
-
-  it("prevents src/domain/ from importing node:* or adapters", async () => {
-    const errors = await lintSnippet(
+      "compareCodeUnits",
+    ],
+    [
+      "node:* imports in src/domain/",
       'import { readFileSync } from "node:fs";\nexport function read(p: string): string { return readFileSync(p, "utf8"); }\n',
-      "src/domain/compare.ts",
-    );
-    expect(errors.some((msg) => msg.includes("no-restricted-imports"))).toBe(
-      true,
-    );
+      "no-restricted-imports",
+    ],
+  ])("bans %s", async (_case, code, expected) => {
+    const errors = await lintSnippet(code, "src/domain/compare.ts");
+    expect(errors).toContainEqual(expect.stringContaining(expected));
   });
 });

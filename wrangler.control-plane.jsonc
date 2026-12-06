@@ -1,0 +1,24 @@
+// The Nicia AI deployment of the control plane: any number of stores, each a
+// BDP scope in its own Durable Object, created and deleted through the service.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "typegraph-bdp-control-plane",
+  "account_id": "42de207988eb23793aa308feb01dc9c7",
+  "main": "src/control-plane/worker.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [
+    { "type": "Text", "globs": ["**/*.openapi.json"], "fallthrough": false },
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": {
+    "BDP_SERVICE_URL": "https://typegraph-bdp-control-plane.nicia-ai.workers.dev/",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "BDP_STORES", "class_name": "BdpStoreObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BdpStoreObject"] }],
+  "secrets": { "required": ["BDP_TOKEN"] },
+}

@@ -1,4 +1,10 @@
 {
+  "durable-object.reopen": {
+    "file": "test/unit/worker.test.ts",
+    "test": "standalone Worker > with bearer-token authentication > resumes a feed and create replay after its object is evicted, retaining every pinned revision",
+    "implementations": ["durable-object"],
+    "observation": "The standalone Worker routes to its scope's object, which is evicted and reopened from its own SQLite storage through the scope opener the control plane's stores share; over HTTP the test verifies original create replay, idempotent retirement, immutable get and history by revision, and a resumed delete event with linked provenance."
+  },
   "graph.pages": {
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
@@ -25,9 +31,9 @@
   },
   "nicia.pinned-refusal": {
     "file": "test/unit/nicia.test.ts",
-    "test": "the Nicia Brain adapter > refuses a pinned lookup without performing another Brain read",
+    "test": "the Nicia Brain adapter > refuses a pinned read at its unversioned scope without another Brain read",
     "implementations": ["nicia"],
-    "observation": "Actual Brain adapter refuses a pinned lookup locally without calling upstream."
+    "observation": "The unversioned Brain scope refuses a pinned read before the adapter, without calling upstream."
   },
   "nicia.point-read": {
     "file": "test/unit/nicia.test.ts",
@@ -36,17 +42,17 @@
     "observation": "Actual Brain adapter driven by upstream response fixtures. Asserts latest resource and receipt, a stable unpinned local ID and complete projected record fields."
   },
   "pglite.single-instance": {
-    "file": "test/unit/storage.test.ts",
+    "file": "test/unit/data-dir-lock.test.ts",
     "test": "PGlite data directory > admits one store at a time and reclaims a lock left by a dead process",
     "implementations": ["pglite"],
-    "observation": "A second PGlite store on an open data directory is refused, the lock is released on close, and a lock left by an exited process is reclaimed without losing data."
+    "observation": "A second PGlite store on an open data directory is refused, the lock is released on close, and a lock left by an exited process is reclaimed without losing data or leaving succession files. The lock protocol itself is model-checked in specs/DataDirLock.tla and traced at hidden: 0 in test/unit/data-dir-lock-conformance.ts."
   },
   "storage.guards": {
     "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > serializes create-if-absent and revision guards across separate connections",
+    "test": "TypeGraph {name} BDP storage > opens several stores at once on fresh storage and lets one of them claim an identity",
     "implementations": ["sqlite", "pglite", "postgres"],
     "limits": ["concurrent-stores"],
-    "observation": "Two stores on one scope race on identity and revision guards; only the single winning write per race appears in the feed."
+    "observation": "Several stores open at once on fresh storage of one scope and race to create one identity if absent; one claim commits and appears in the feed, every other is refused identity-taken, and each store reads the winner. Racing revision guards are traced by storage.race-property."
   },
   "storage.patch": {
     "file": "test/unit/storage.test.ts",
@@ -61,23 +67,17 @@
     "limits": ["concurrent-stores"],
     "observation": "Fast-check varies arrival order and response loss or rollback for two actual callers and checks one durable winner and an order the CommitRace model allows."
   },
-  "storage.reopen": {
-    "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > resumes a feed and create replay across reopen while retaining every pinned revision",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "The port reopens its storage and verifies original create replay, idempotent retirement, immutable get and history by revision, and a resumed delete event with linked provenance."
-  },
   "storage.snapshot": {
     "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > pins snapshot pages and binds signed cursors to their scope, stream and selection",
+    "test": "TypeGraph {name} BDP storage > binds signed cursors to their scope, stream and selection",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "The port keeps the original filtered snapshot across intervening writes and rejects corrupt or misbound cursor tokens."
+    "observation": "The port resumes a list filtered on a body path by its signed cursor and refuses that cursor under another selection, on another stream, in another scope, or once altered. Snapshots kept across intervening writes are traced by wire.pagination-trace."
   },
   "storage.trace": {
     "file": "test/unit/tla-conformance.test.ts",
     "test": "ResourceLifecycle {name} trace conformance > matches all observed outcomes, including four staged rollbacks and durable reopen",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "A scripted real-store trace conforms through missing, retired and claimed targets, revision and Filter guards, injected failures, no-ops and reopen boundaries."
+    "observation": "A scripted real-store trace conforms through missing, retired and claimed targets, revision and Filter guards, injected failures and no-ops, and reopens the storage four times: every revision and change event survives each reopen, and after the last the original create replays under a different id and body."
   },
   "storage.trace-property": {
     "file": "test/unit/tla-conformance.test.ts",
@@ -97,9 +97,16 @@
   },
   "wire.authorization": {
     "file": "test/unit/http.test.ts",
-    "test": "BDP HTTP wire > offers only point reads for an unversioned read-only service and runs authorization before dispatch",
-    "implementations": ["sqlite", "pglite", "postgres", "nicia", "graph"],
-    "observation": "The shared Fetch handler with a stubbed point-read port refuses an unauthorized request before dispatch with the 401 the authorizer returns."
+    "test": "the BDP handler over a stubbed store > runs authorization before dispatch",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "nicia",
+      "graph"
+    ],
+    "observation": "The shared Fetch handler with a stubbed store answers an unauthorized request with the 401 the authorizer returns without calling the store, and serves the authorized read."
   },
   "wire.conditional-get": {
     "case": "revalidates point reads against the selected representation",
@@ -112,7 +119,7 @@
       "core.create.clientProposedId=true",
       "core.create.idempotencyKey=true"
     ],
-    "observation": "Creates at an exact requested identity with cause, provenance, metadata and an idempotency key; checks 201, Location, ETag, transaction, keyed replay of the same ref, the stored body, and refusal of a bare fence segment."
+    "observation": "Creates at an exact requested identity with cause, provenance, metadata and an idempotency key; checks 201, Location, ETag, transaction, keyed replay of the same ref, the stored body and provenance message, and refusal of a bare fence segment."
   },
   "wire.create-input": {
     "case": "refuses unknown and service-managed members on the closed create envelope",
@@ -122,23 +129,33 @@
   "wire.delete": {
     "case": "previews and commits retirement with a tombstone revision",
     "requires": ["core.delete.dryRun=true"],
-    "observation": "A dry run returns its preview without ETag or transaction and keeps the resource; the delete returns its result, transaction and tombstone ETag, and a later read answers by the ID model."
+    "observation": "A dry run returns its preview without ETag or transaction and keeps the resource; the delete returns its result, transaction and tombstone ETag, a repeated delete returns the same result and ETag without a transaction, and a later read answers by the ID model."
   },
   "wire.discovery": {
     "case": "serves the descriptor, the capabilities its profile declares, and the catalog bytes below the scope base",
     "requires": [],
-    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile, checks the capabilities ETag against the revision model, and reads the exact OpenAPI bytes."
+    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile, checks the capabilities ETag against the revision model, reads the exact OpenAPI bytes, and answers a sibling path sharing the base prefix as missing."
   },
   "wire.fence": {
     "case": "separates escaped resource segments from the last raw action fence",
     "requires": ["core.put"],
     "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered."
   },
+  "wire.id-length": {
+    "case": "stores the longest identifier and type and refuses longer ones with 400",
+    "requires": ["core.put"],
+    "observation": "An id and a type of 256 three-byte UTF-16 code units are written, read and listed by exact and prefix is-type; one unit more is refused 400 invalid-parameter for an id on read, write and create, and validation-failed for a type. A requested prefix with no room for an allocated segment is refused 400 and a short one allocates beneath it."
+  },
   "wire.intrinsics": {
     "file": "test/unit/wire-regressions.test.ts",
     "test": "TypeGraph {name} BDP wire > includes readable intrinsics in inventory and immutable history",
     "implementations": ["sqlite", "pglite", "postgres"],
     "observation": "Fetch handler and actual store list both built-in resources, validate the change channel descriptor and pin old capabilities across configuration changes."
+  },
+  "wire.json-depth": {
+    "case": "refuses JSON nested past its depth limit as a validation failure",
+    "requires": ["core.put"],
+    "observation": "A write nesting 128 containers is stored and read back; one more level, and a 5000-level body that would exhaust a recursive validator, are refused 400 validation-failed, as is a patch whose result would nest too deep, each with no transaction and the resource unchanged."
   },
   "wire.lifecycle": {
     "case": "preserves revision history and resumes changes without replaying no-op writes",
@@ -158,10 +175,21 @@
     "implementations": ["sqlite", "pglite", "postgres"],
     "observation": "Fetch handler and actual store omit List limit under a cap of one and verify exactly one item plus a continuation cursor."
   },
+  "wire.method-allow": {
+    "case": "names the methods a path serves in the Allow header of every 405",
+    "requires": [],
+    "observation": "Sends an unserved method to the root, the catalog, each scope and resource action and the sample; each 405 carries an Allow header listing OPTIONS, GET and HEAD where reads are served, and exactly the write methods the profile advertises at that path."
+  },
   "wire.number-property": {
     "file": "test/unit/wire-regressions.test.ts",
     "test": "BDP wire number tokens > preserves the value of accepted decimal wire tokens",
-    "implementations": ["sqlite", "pglite", "postgres", "nicia"],
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "nicia"
+    ],
     "observation": "Fast-check exercises the shared parser and checks decimal exponent spellings and exactness of accepted numeric values."
   },
   "wire.numbers": {
@@ -172,7 +200,7 @@
   "wire.pages": {
     "case": "honors page controls and refuses controls and transports it does not advertise",
     "requires": ["core.list"],
-    "observation": "Pages List with a cursor, an is-type filter and a root-addressed compare to their end, refuses a non-envelope root and an over-cap limit, refuses from, after with from, and JSONL or SSE in either encoding on every snapshot read, and refuses the Pull selector, cursor and SSE options the profile declines."
+    "observation": "Pages List with a cursor, an is-type filter and a root-addressed compare to their end, refuses a non-envelope root and an over-cap limit, accepts the page format header, refuses from, after with from, and JSONL or SSE in either encoding on every snapshot read, and refuses the Pull selector, cursor and SSE options the profile declines."
   },
   "wire.pagination-property": {
     "file": "test/unit/tla-conformance.test.ts",
@@ -194,17 +222,22 @@
   "wire.put": {
     "case": "applies write guards and ignores service-managed put members",
     "requires": ["core.put.ifAbsent=true", "core.put.precondition=true"],
-    "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT."
+    "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT; refuses If-Match with If-None-Match, an Idempotency-Key on each targeted write, and non-object metadata in the body (naming the member) or the BDP-Metadata header, leaving the resource unchanged."
   },
   "wire.read": {
     "case": "answers point reads, HEAD and missing resources under the revision model it advertises",
     "requires": [],
-    "observation": "Reads the sample resource and its HEAD, checks content type, the minted and caller-supplied cause, and the ETag against the revision model; the Problem for a missing resource and an unknown action; and a pinned read or its refusal."
+    "observation": "Reads the sample resource, answers HEAD on the root, catalog and every offered read like GET without a body and refuses it on create, checks content type, the minted and caller-supplied cause, and the ETag against the revision model; the Problem for a missing resource and an unknown action; and a pinned read or its refusal."
+  },
+  "wire.request-size": {
+    "case": "refuses an oversized body or request context without committing",
+    "requires": ["core.put"],
+    "observation": "A write body of exactly the provider's 1 MiB limit and 4096 bytes of request context are accepted; one byte more of body, or context past 16384 bytes, is refused 413 request-too-large with no transaction and the resource unchanged. The in-process harnesses send no Content-Length, so the handler counts the streamed bytes; the Durable Object harness sends one."
   },
   "wire.selector": {
     "case": "projects point reads through each selector encoding and refuses malformed selectors",
     "requires": ["core.get.selector=true"],
-    "observation": "Projects the sample through include, unrooted include, select and omit with the unprojected ETag, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
+    "observation": "Projects the sample, pinned where the scope is versioned, through include, unrooted and comma-separated include, include with omit, select and omit with the unprojected ETag, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
   },
   "wire.selector-pages": {
     "case": "projects every page item and refuses selectors it does not honor",
@@ -215,6 +248,11 @@
     "case": "declines a SortKey when sorting is unadvertised",
     "requires": ["core.list.sort=false"],
     "observation": "A List sort parameter using the current direction field is refused with invalid-parameter."
+  },
+  "wire.transport-query": {
+    "case": "selects the same transport from the format query parameter as from the header",
+    "requires": [],
+    "observation": "A point read of the sample with format page, jsonl or sse answers identically whether format rides the header or the query; page returns the resource as a plain read does, and a streamed transport or a page limit is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not."
   },
   "wire.unoffered": {
     "case": "refuses every core primitive it does not advertise without changing state",

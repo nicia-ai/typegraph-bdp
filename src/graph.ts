@@ -52,6 +52,20 @@ export const inventoryProps = z
 export const Inventory = defineNode("BdpInventory", {
   schema: inventoryProps.unwrap(),
 });
+// Each type an identity has held, beside the identity's inventory entry. A
+// list filtered by type reads its candidates here instead of every identity.
+const typedProps = z
+  .strictObject({
+    resourceId: resourceIdSchema,
+    source: inventorySourceSchema,
+    typeKey: z.string(),
+    orderKey: z.string(),
+    firstOrdinal: z.int().positive(),
+  })
+  .readonly();
+export const Typed = defineNode("BdpTyped", {
+  schema: typedProps.unwrap(),
+});
 export const stateProps = z
   .strictObject({
     key: z.uuid(),
@@ -65,7 +79,7 @@ const State = defineNode("BdpScopeState", {
 });
 
 export const graph = defineGraph({
-  id: "bdp_sqlite",
+  id: "bdp",
   nodes: {
     // A commit writes one revision at the ordinal after the scope's, so a second
     // revision at one ordinal means two writers read the same scope state.
@@ -82,6 +96,7 @@ export const graph = defineGraph({
     },
     BdpScopeState: { type: State },
     BdpInventory: { type: Inventory },
+    BdpTyped: { type: Typed },
     BdpIntrinsicRevision: {
       type: IntrinsicRevision,
       unique: [
@@ -117,6 +132,10 @@ export const graph = defineGraph({
       name: "bdp_inventory_source_order",
       fields: ["source", "orderKey"],
     }),
+    defineNodeIndex(Typed, {
+      name: "bdp_typed_order",
+      fields: ["typeKey", "orderKey"],
+    }),
   ],
 });
 
@@ -126,7 +145,45 @@ export type GraphTransaction = Pick<
 >;
 export const stateId = asNodeId<typeof State>("scope");
 
+// A node as TypeGraph returns it: its props beside its kind, id, and metadata.
+export type StoredNode = Readonly<{
+  kind: unknown;
+  id: unknown;
+  meta: unknown;
+}>;
+
+export function nodeProps<T>(schema: z.ZodType<T>, node: StoredNode): T {
+  const { kind: _kind, id: _id, meta: _meta, ...props } = node;
+  return schema.parse(props);
+}
+
+// Fixed-width big-endian code units: comparing two keys in any engine's text
+// collation orders them as compareCodeUnits orders their strings, and one
+// key starts with another exactly when its string does.
+function codeUnitKey(text: string): string {
+  return Buffer.from(text, "utf16le").swap16().toString("hex");
+}
+
 export function orderKey(id: ResourceId): string {
-  // Fixed-width big-endian code units preserve compareCodePoints ordering in SQLite.
-  return Buffer.from(id, "utf16le").swap16().toString("hex");
+  return codeUnitKey(id);
+}
+
+// A type path closed by its separator, so a key range over the closed path
+// holds the type and every type beneath it, and no other.
+export function typeKey(type: string): string {
+  return codeUnitKey(`${type}/`);
+}
+
+// The type keys an is-type condition matches: the closed path itself, or the
+// half-open range up to the path closed by the character after "/".
+type TypeKeys =
+  | Readonly<{ match: "exact"; key: string }>
+  | Readonly<{ match: "prefix"; from: string; to: string }>;
+export function typeKeys(
+  input: Readonly<{ type: string; match: "exact" | "prefix" }>,
+): TypeKeys {
+  const { type, match } = input;
+  return match === "exact" ?
+      { match, key: typeKey(type) }
+    : { match, from: typeKey(type), to: codeUnitKey(`${type}0`) };
 }

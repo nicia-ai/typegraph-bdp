@@ -1,9 +1,9 @@
+import type { Observation } from "everystate";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
 import { requireDefined } from "../../src/result.ts";
-import type { BdpStore } from "../../src/store.ts";
 import {
   raceCallers,
   raceDeliveries,
@@ -12,11 +12,17 @@ import {
 } from "./commit-race-trace.ts";
 import { scaledRuns } from "./property-budget.ts";
 import { storageEngines } from "./storage-engines.ts";
-import { type Mutation, tlaModel } from "./tla-model.ts";
+import {
+  type ActionsOf,
+  conforms,
+  describeModelChecks,
+  type Mutation,
+  tlaModel,
+} from "./tla-model.ts";
 
 const model = tlaModel("CommitRace");
-type Adapter = TypeGraphStore;
-const actionMap = {
+
+const storeActions = {
   create: ["Start", "Finish", "Retry"],
   put: ["Start", "Finish", "Retry"],
   get: ["Observe"],
@@ -24,66 +30,51 @@ const actionMap = {
   list: ["Observe"],
   revisions: ["Observe"],
   close: ["Restart"],
-} as const satisfies Readonly<
-  Record<
-    | keyof Pick<
-        BdpStore,
-        "create" | "put" | "get" | "pull" | "list" | "revisions"
-      >
-    | keyof Pick<Adapter, "close">,
-    ReadonlyArray<string>
+} as const satisfies ActionsOf<
+  keyof Pick<
+    TypeGraphStore,
+    "create" | "put" | "get" | "pull" | "list" | "revisions" | "close"
   >
 >;
 
 const mutations = [
   {
     name: "AtMostOneCommit",
-    status: "invariant",
     before: "IF wins THEN Append(commits, caller) ELSE commits",
     after: "Append(commits, caller)",
   },
   {
     name: "CommitIsDurable",
-    status: "action-property",
     before: "IF wins THEN Append(commits, caller) ELSE commits",
     after: "IF wins THEN Append(commits, caller) ELSE <<caller>>",
   },
   {
     name: "CommitIsDurable",
-    status: "action-property",
     before: "IF wins THEN Append(commits, caller) ELSE commits",
     after:
       'IF wins /\\ publish # "lost" THEN Append(commits, caller) ELSE commits',
   },
   {
     name: "DeliveryMatches",
-    status: "action-property",
     before: 'Reply("ok", commits[1], 1, 0)',
     after: 'Reply("ok", caller, 1, 0)',
   },
 ] as const satisfies ReadonlyArray<Mutation>;
 
-describe("CommitRace model", () => {
-  it("exhausts both arrival orders and verifies the raced port actions", () => {
-    expect(model.explore()).toMatchObject({
-      status: "ok",
-      queue: 0,
-      distinct: 58,
-    });
-    for (const action of new Set(Object.values(actionMap).flat())) {
-      expect(model.source).toMatch(
-        new RegExp(`^${action}(?:\\(.*\\))? ==`, "mu"),
-      );
-    }
-  });
-
-  it.each(mutations)("rejects a mutant with $name ($after)", (mutation) => {
-    expect(model.checkMutant(mutation)).toMatchObject({
-      name: mutation.name,
-      status: mutation.status,
-    });
-  });
+describeModelChecks({
+  model,
+  distinct: 58,
+  actionMaps: [storeActions],
+  mutations,
 });
+
+// The race shows only its outcome, so each of the two serial orders is a
+// candidate trace; at least one must conform.
+const conforming = (candidates: ReadonlyArray<Observation[]>) =>
+  candidates.filter((trace) => {
+    const { status, matched } = model.match(trace);
+    return status === "conforms" && matched === trace.length;
+  });
 
 describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
   "CommitRace $name conformance",
@@ -97,19 +88,7 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
           first: "a",
           delivery: { a: "lost", b: "lost" },
         });
-        const results = candidates.map((trace) => model.match(trace));
-        const accepted = results.filter(
-          (result) => result.status === "conforms",
-        );
-        expect({ results, accepted }).toMatchObject({
-          accepted: [
-            expect.objectContaining({
-              status: "conforms",
-              matched: candidates[0].length,
-              ignored: 0,
-            }),
-          ],
-        });
+        expect(conforming(candidates)).toHaveLength(1);
         expect(commits).toHaveLength(1);
       },
     );
@@ -121,14 +100,8 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
         first: "b",
         delivery: { a: "rollback", b: "rollback" },
       });
-      const results = candidates.map((trace) => model.match(trace));
-      for (const result of results) {
-        expect(result).toMatchObject({
-          status: "conforms",
-          matched: candidates[0].length,
-          ignored: 0,
-        });
-      }
+      for (const trace of candidates)
+        expect(model.match(trace)).toEqual(conforms(trace));
       expect(commits).toEqual(["b"]);
     });
 
@@ -140,14 +113,12 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
         delivery: { a: "lost", b: "lost" },
       });
       const trace = requireDefined(
-        candidates.find(
-          (candidate) => model.match(candidate).status === "conforms",
-        ),
+        conforming(candidates)[0],
         "No permitted serialization for unmodified trace",
       );
       const retryAt = trace.findIndex((entry) => entry.action === "Retry");
       expect(retryAt).toBeGreaterThan(0);
-      const bad = trace.map((entry, index) =>
+      const forged = trace.map((entry, index) =>
         index === retryAt ?
           {
             ...entry,
@@ -155,7 +126,7 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
           }
         : entry,
       );
-      expect(model.match(bad)).toMatchObject({
+      expect(model.match(forged)).toMatchObject({
         status: "mismatch",
         matched: retryAt,
       });
@@ -177,19 +148,12 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
               engine,
               ...options,
             });
-            const results = candidates.map((trace) => model.match(trace));
-            expect(results).toContainEqual(
-              expect.objectContaining({
-                status: "conforms",
-                matched: candidates[0].length,
-                ignored: 0,
-              }),
-            );
+            expect(conforming(candidates).length).toBeGreaterThan(0);
             expect(commits).toHaveLength(1);
           },
         ),
         { numRuns: scaledRuns({ ci: 10, local: 18 }, engine.traceRunScale) },
       );
-    }, 20_000);
+    });
   },
 );

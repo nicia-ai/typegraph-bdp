@@ -43,25 +43,32 @@
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.control-plane.json",
     "lint": "eslint .",
     "lint:docs": "markdownlint-cli2",
     "format": "prettier --cache --write .",
     "format:check": "prettier --cache --check .",
     "deadcode": "knip",
-    "spec": "everystate specs/ResourceLifecycle.tla && everystate specs/Pagination.tla && everystate specs/CommitRace.tla",
+    "spec": "everystate specs/ResourceLifecycle.tla && everystate specs/Pagination.tla && everystate specs/CommitRace.tla && everystate specs/DataDirLock.tla && everystate specs/StoreLifecycle.tla",
     "spec:lock": "node scripts/spec-lock.mjs",
     "test": "vitest run",
     "fix": "prettier --write . && eslint --fix . && markdownlint-cli2 --fix",
-    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm lint:docs && pnpm format:check && pnpm deadcode && pnpm check:bdp && pnpm test",
+    "check": "pnpm build && pnpm check:worker-types && pnpm typecheck && pnpm lint && pnpm lint:docs && pnpm format:check && pnpm deadcode && pnpm check:bdp && pnpm test",
     "start": "node dist/cli.js",
-    "check:bdp": "node scripts/check-bdp-pin.mjs"
+    "check:bdp": "node scripts/check-bdp-pin.mjs",
+    "check:worker-types": "wrangler types --check && wrangler types -c wrangler.control-plane.jsonc --check worker-configuration.control-plane.d.ts",
+    "worker-types": "wrangler types && wrangler types -c wrangler.control-plane.jsonc worker-configuration.control-plane.d.ts",
+    "deploy:worker": "wrangler deploy",
+    "deploy:control-plane": "wrangler deploy -c wrangler.control-plane.jsonc",
+    "dev": "wrangler dev",
+    "dev:control-plane": "wrangler dev -c wrangler.control-plane.jsonc"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.17",
     "@nicia-ai/typegraph": "0.76.0",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
+    "hono": "^4.13.23",
     "mime-db": "1.54.0",
     "zod": "^4.6.7"
   },
@@ -89,7 +96,8 @@
     "prettier": "^3.10.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "4.169.1"
   },
   "bin": {
     "typegraph-bdp": "./dist/cli.js"

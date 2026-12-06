@@ -1,5 +1,6 @@
 import type { z } from "zod";
 
+import { LIMITS } from "./contracts.ts";
 import { ValidationError } from "./errors.ts";
 import type { Result } from "./result.ts";
 import { err, ok } from "./result.ts";
@@ -8,6 +9,7 @@ const ROOT_PATH_LABEL = "(root)";
 
 export const NUMBER_PRECISION_ERROR =
   "The JSON number cannot round-trip at the provider's supported precision";
+export const NESTING_DEPTH_ERROR = `JSON nests more than ${String(LIMITS.jsonDepth)} arrays or objects deep`;
 
 // JSON has decimal literals. Compare their significant digits and base-ten
 // exponent so spellings like 1.00, 10e-1 and 1 denote the same wire value.
@@ -29,18 +31,40 @@ function decimalValue(token: string): string {
   );
 }
 
-// Why a text is not accepted JSON: malformed, or a number the provider cannot
-// hold exactly.
+// Why a text is not accepted JSON: malformed, a number the provider cannot
+// hold exactly, or nesting deeper than the provider walks.
 export type JsonFailure = Readonly<{
-  kind: "syntax" | "precision";
+  kind: "syntax" | "precision" | "depth";
   message: string;
 }>;
+
+// Whether any container opens below the depth limit, scanning brackets outside
+// strings. Validation and every later walk recurse once per level, so a deeper
+// document is refused before it can exhaust the stack.
+export function nestsTooDeep(text: string): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (inString) {
+      if (char === "\\") index++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "[" || char === "{") {
+      depth++;
+      if (depth > LIMITS.jsonDepth) return true;
+    } else if (char === "]" || char === "}") depth--;
+  }
+  return false;
+}
 
 class NumberPrecisionError extends ValidationError {}
 
 // Single owner of `JSON.parse` across the repository: returns a typed Result
 // so callers always validate untrusted payloads with a Zod schema.
 export function parseJson(text: string): Result<unknown, JsonFailure> {
+  if (nestsTooDeep(text))
+    return err({ kind: "depth", message: NESTING_DEPTH_ERROR });
   try {
     const parsed: unknown = JSON.parse(
       text,
@@ -78,12 +102,32 @@ export function parseJsonWith<S extends z.ZodType>(
   schema: S,
 ): Result<z.output<S>, string> {
   const json = parseJson(text);
-  if (!json.ok) return err(`invalid JSON: ${json.error.message}`);
-  const parsed = schema.safeParse(json.value);
+  return json.ok ?
+      parseWith(schema, json.value)
+    : err(`invalid JSON: ${json.error.message}`);
+}
+
+// Validates an already-decoded value, answering with its issues on failure.
+export function parseWith<S extends z.ZodType>(
+  schema: S,
+  value: unknown,
+): Result<z.output<S>, string> {
+  const parsed = schema.safeParse(value);
   return parsed.success ? ok(parsed.data) : err(describeIssues(parsed.error));
 }
 
-export function describeIssues(error: z.ZodError): string {
+// A deployment's settings, validated together where they are read. A setting
+// it cannot honor is a configuration fault.
+export function parseSettings<S extends z.ZodType>(
+  schema: S,
+  settings: unknown,
+): z.output<S> {
+  const parsed = parseWith(schema, settings);
+  if (!parsed.ok) throw new ValidationError(parsed.error);
+  return parsed.value;
+}
+
+function describeIssues(error: z.ZodError): string {
   return error.issues
     .map((issue) => {
       const path =

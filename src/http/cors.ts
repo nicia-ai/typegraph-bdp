@@ -30,10 +30,12 @@ const PREFLIGHT_MAX_AGE_SECONDS = 86_400;
 // Reads change with content negotiation, so a shared cache must key on these.
 const NEGOTIATED_REQUEST_HEADERS = ["Accept", "format"] as const;
 
-// The scope is readable from any origin. Access is decided by `authorize` from
-// request headers, never by ambient browser credentials, so no origin is
+// Every reply, whether the handler or the transport around it made it, names
+// its cause and is readable from any origin. Access is decided by `authorize`
+// from request headers, never by ambient browser credentials, so no origin is
 // granted credentialed access and the wildcard is safe.
-export function withCrossOriginHeaders(headers: Headers): Headers {
+export function withReplyHeaders(headers: Headers, cause: string): Headers {
+  headers.set("BDP-Cause", cause);
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set(
     "Access-Control-Expose-Headers",

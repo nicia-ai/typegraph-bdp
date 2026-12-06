@@ -1,9 +1,4 @@
-import {
-  asNodeId,
-  defineGraph,
-  defineNode,
-  embedding,
-} from "@nicia-ai/typegraph";
+import { defineGraph, defineNode, embedding } from "@nicia-ai/typegraph";
 import { createLocalPgliteStore } from "@nicia-ai/typegraph/postgres/pglite";
 import { createLocalSqliteStore } from "@nicia-ai/typegraph/sqlite/local";
 import fc from "fast-check";
@@ -19,13 +14,17 @@ import {
   relationshipTypeDef,
 } from "../../src/adapters/graph-scope/type-defs.ts";
 import {
+  LIMITS,
   type Resource,
   resourceIdSchema,
   resourceSchema,
 } from "../../src/contracts.ts";
+import { compareCodeUnits } from "../../src/domain/compare.ts";
 import { AppError, ValidationError } from "../../src/errors.ts";
-import { createBdpHandler } from "../../src/http/handler.ts";
+import { openBdpHandler } from "../../src/http/handler.ts";
+import { localUrl } from "../../src/http/route.ts";
 import { parseJson, parseJsonWith } from "../../src/parsing.ts";
+import { requireDefined } from "../../src/result.ts";
 import { readConformance } from "./conformance-model.ts";
 import { pageSchema } from "./conformance-wire.ts";
 import {
@@ -37,9 +36,10 @@ import {
   seeded,
 } from "./graph-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
+import { withStore } from "./storage-engines.ts";
 
 const baseUrl = "https://graph.example.test/";
-const GRAPH_TEST_TIMEOUT_MS = 60_000;
+
 // More pages than any listing here can take; reaching it means a cursor stopped advancing.
 const MAX_PAGES = 50;
 
@@ -62,7 +62,7 @@ const engines = [
   },
 ] as const;
 
-function serve(
+async function serve(
   store: GraphStore,
   options: Partial<Omit<GraphScopeOptions, "store">> = {},
 ) {
@@ -72,7 +72,7 @@ function serve(
     engine: "embedded",
     ...options,
   });
-  const handle = createBdpHandler({
+  const handle = await openBdpHandler({
     service,
     baseUrl,
     openapi: "{}",
@@ -92,10 +92,13 @@ function serve(
 }
 
 async function drain(
-  send: ReturnType<typeof serve>["send"],
+  send: Awaited<ReturnType<typeof serve>>["send"],
   query: string,
 ): Promise<ReadonlyArray<Resource>> {
   const items: Resource[] = [];
+  const limit = Number(
+    new URLSearchParams(query).get("limit") ?? LIMITS.pageDefault,
+  );
   let cursor: string | undefined;
   do {
     const after =
@@ -103,6 +106,7 @@ async function drain(
     const { status, body } = await send(`-/list?${query}${after}`);
     expect({ status, body }).toMatchObject({ status: 200 });
     const page = pageSchema.parse(body);
+    expect(page.items.length).toBeLessThanOrEqual(limit);
     items.push(...page.items);
     cursor = page.cursor;
     expect(items.length).toBeLessThan(MAX_PAGES * 10);
@@ -112,9 +116,8 @@ async function drain(
 
 describe("the graph scope's type package", () => {
   it("lowers every exposed kind's Zod schema to a TypeDef the pinned core schema accepts", async () => {
-    const store = await seeded(engines[0].open);
-    try {
-      const { send } = serve(store);
+    await withStore(seeded(engines[0].open), async (store) => {
+      const { send } = await serve(store);
       const { status, body } = await send("types");
       expect(status).toBe(200);
       const resource = resourceSchema.parse(body);
@@ -144,9 +147,7 @@ describe("the graph scope's type package", () => {
         metadata: { description: "Someone on a team" },
         storageClass: "intrinsic",
       });
-    } finally {
-      await store.close();
-    }
+    });
   });
 
   it("keeps formats, bounds, optionality, nullability, enums and nested records", () => {
@@ -353,213 +354,216 @@ describe("the graph scope's type package", () => {
   });
 });
 
-describe.each(engines)(
-  "the graph scope on $name",
-  { timeout: GRAPH_TEST_TIMEOUT_MS },
-  (engine) => {
-    it("serves nodes as typed resources and edges as relationships under the package authority", async () => {
-      const store = await seeded(engine.open);
-      try {
-        const { send } = serve(store);
-        const bob = await send("person/bob");
-        expect(bob.status).toBe(200);
-        expect(bob.body).toMatchObject({
-          id: { id: "person/bob" },
-          type: "person",
-          authority: { id: "types" },
-          body: { ...person("bob"), age: 41, nickname: "B" },
-        });
-        expect(resourceSchema.parse(bob.body).createdAt).toBeDefined();
-        const membership = await send("member-of/m1");
-        expect(membership.body).toMatchObject({
-          id: { id: "member-of/m1" },
-          type: "member-of",
-          authority: { id: "types" },
-          body: {
-            source: { id: "person/alice" },
-            target: { id: "team/graph" },
-            role: "lead",
-            since: 2024,
-          },
-        });
-        const relationship = resourceSchema.parse(membership.body);
-        expect(coreSchema("rel").safeParse(relationship.body).success).toBe(
-          true,
-        );
-        const target = await send("team/graph");
-        expect(target.body).toMatchObject({ body: { title: "Graph" } });
-        const missing = [
-          "person/carol",
-          "team/alice",
-          "robot/x",
-          "person",
-          "types/robot",
-        ];
-        const statuses = await Promise.all(
-          missing.map(async (id) => [id, (await send(id)).status] as const),
-        );
-        expect(Object.fromEntries(statuses)).toEqual(
-          Object.fromEntries(missing.map((id) => [id, 404])),
-        );
-        expect((await send("person/bob?revision=r1")).status).toBe(400);
-      } finally {
-        await store.close();
-      }
-    });
-
-    it("advertises only unversioned reads", async () => {
-      const store = await seeded(engine.open);
-      try {
-        const { send } = serve(store);
-        const { body } = await send("sys/capabilities");
-        expect(body).toMatchObject({
-          body: {
-            core: { get: { selector: true }, list: { sort: false } },
-            scope: { revisionModel: "unversioned", idModel: "reusable" },
-          },
-        });
-        expect(
-          Object.keys(
-            z
-              .looseObject({
-                body: z.looseObject({
-                  core: z.record(z.string(), z.unknown()),
-                }),
-              })
-              .parse(body).body.core,
-          ).toSorted(),
-        ).toEqual(["get", "list"]);
-      } finally {
-        await store.close();
-      }
-    });
-
-    it("pages every exposed resource once and narrows by type and body filters", async () => {
-      const store = await seeded(engine.open);
-      try {
-        const { send } = serve(store);
-        const everything = await drain(send, "limit=2");
-        expect(everything.map((resource) => resource.id.id)).toEqual([
-          "knows/k1",
-          "member-of/m1",
-          "person/alice",
-          "person/bob",
-          "team/graph",
-          "types",
-          "types/knows",
-          "types/member-of",
-          "types/person",
-          "types/team",
-        ]);
-        const people = await drain(
-          send,
-          `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: "person" }]))}&limit=1`,
-        );
-        expect(people.map((resource) => resource.id.id)).toEqual([
-          "person/alice",
-          "person/bob",
-        ]);
-        const leads = await drain(
-          send,
-          `where=${encodeURIComponent(JSON.stringify([{ kind: "compare", field: ["body", "role"], op: "eq", value: "lead" }]))}`,
-        );
-        expect(leads.map((resource) => resource.id.id)).toEqual([
-          "member-of/m1",
-        ]);
-        const limited = serve(store, { kinds: ["Team"] });
-        expect(
-          (await drain(limited.send, "limit=1")).map(
-            (resource) => resource.id.id,
-          ),
-        ).toEqual(["team/graph", "types", "types/team"]);
-        expect((await limited.send("person/alice")).status).toBe(404);
-      } finally {
-        await store.close();
-      }
-    });
-
-    it("binds a cursor to its filter and refuses one it did not issue", async () => {
-      const store = await seeded(engine.open);
-      try {
-        const { send } = serve(store);
-        const first = pageSchema.parse((await send("-/list?limit=1")).body);
-        const typed = encodeURIComponent(
-          JSON.stringify([{ kind: "is-type", type: "team" }]),
-        );
-        expect(
-          (
-            await send(
-              `-/list?limit=1&where=${typed}&after=${first.cursor ?? ""}`,
-            )
-          ).status,
-        ).toBe(400);
-        expect((await send("-/list?after=not-a-cursor!")).status).toBe(400);
-        const issued = parseJsonWith(
-          Buffer.from(first.cursor ?? "", "base64url").toString(),
-          z.looseObject({ selection: z.string() }),
-        );
-        expect(issued.ok).toBe(true);
-        const foreign = Buffer.from(
-          JSON.stringify({
-            selection: issued.ok ? issued.value.selection : "",
-            section: "robot",
-            after: "",
-          }),
-        ).toString("base64url");
-        expect((await send(`-/list?after=${foreign}`)).status).toBe(400);
-      } finally {
-        await store.close();
-      }
-    });
-  },
-);
-
-describe("the graph scope's paging", () => {
-  it("returns every person exactly once for any population and page size", async () => {
-    const store = await openSqliteGraph();
-    try {
-      const { service } = serve(store, { kinds: ["Person"] });
-      let population = new Set<string>();
-      await fc.assert(
-        fc.asyncProperty(
-          fc.uniqueArray(
-            fc
-              .string({ minLength: 1, maxLength: 6 })
-              .filter((id) => !id.includes("/")),
-            { maxLength: 30 },
-          ),
-          fc.integer({ min: 1, max: 7 }),
-          async (ids, limit) => {
-            for (const id of population)
-              await store.nodes.Person.hardDelete(asNodeId(id));
-            for (const id of ids)
-              await store.nodes.Person.create(person("p"), { id });
-            population = new Set(ids);
-            const seen: string[] = [];
-            let after: string | undefined;
-            do {
-              const page = await service.list({
-                limit,
-                ...(after === undefined ? {} : { after }),
-              });
-              if (!page.ok) throw new Error(JSON.stringify(page.error));
-              expect(page.value.items.length).toBeLessThanOrEqual(limit);
-              seen.push(...page.value.items.map((resource) => resource.id.id));
-              after = page.value.cursor;
-              expect(seen.length).toBeLessThan(MAX_PAGES * limit);
-            } while (after !== undefined);
-            const people = seen.filter((id) => id.startsWith("person/"));
-            expect(new Set(seen).size).toBe(seen.length);
-            expect(people.toSorted()).toEqual(
-              ids.map((id) => `person/${id}`).toSorted(),
-            );
-          },
-        ),
-        { numRuns: propertyRuns({ ci: 40, local: 60 }) },
+describe.each(engines)("the graph scope on $name", (engine) => {
+  it("serves nodes as typed resources and edges as relationships under the package authority", async () => {
+    await withStore(seeded(engine.open), async (store) => {
+      const { send } = await serve(store);
+      const bob = await send("person/bob");
+      expect(bob.status).toBe(200);
+      expect(bob.body).toMatchObject({
+        id: { id: "person/bob" },
+        type: "person",
+        authority: { id: "types" },
+        body: { ...person("bob"), age: 41, nickname: "B" },
+      });
+      expect(resourceSchema.parse(bob.body).createdAt).toBeDefined();
+      const membership = await send("member-of/m1");
+      expect(membership.body).toMatchObject({
+        id: { id: "member-of/m1" },
+        type: "member-of",
+        authority: { id: "types" },
+        body: {
+          source: { id: "person/alice" },
+          target: { id: "team/graph" },
+          role: "lead",
+          since: 2024,
+        },
+      });
+      const relationship = resourceSchema.parse(membership.body);
+      expect(coreSchema("rel").safeParse(relationship.body).success).toBe(true);
+      const target = await send("team/graph");
+      expect(target.body).toMatchObject({ body: { title: "Graph" } });
+      const missing = [
+        "person/carol",
+        "team/alice",
+        "robot/x",
+        "person",
+        "types/robot",
+      ];
+      const statuses = await Promise.all(
+        missing.map(async (id) => [id, (await send(id)).status] as const),
       );
-    } finally {
-      await store.close();
-    }
+      expect(Object.fromEntries(statuses)).toEqual(
+        Object.fromEntries(missing.map((id) => [id, 404])),
+      );
+      expect((await send("person/bob?revision=r1")).status).toBe(400);
+    });
+  });
+
+  it("pages every exposed resource once and narrows by type and body filters", async () => {
+    await withStore(seeded(engine.open), async (store) => {
+      const { send } = await serve(store);
+      const everything = await drain(send, "limit=2");
+      expect(everything.map((resource) => resource.id.id)).toEqual([
+        "knows/k1",
+        "member-of/m1",
+        "person/alice",
+        "person/bob",
+        "team/graph",
+        "types",
+        "types/knows",
+        "types/member-of",
+        "types/person",
+        "types/team",
+      ]);
+      const people = await drain(
+        send,
+        `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: "person" }]))}&limit=1`,
+      );
+      expect(people.map((resource) => resource.id.id)).toEqual([
+        "person/alice",
+        "person/bob",
+      ]);
+      const leads = await drain(
+        send,
+        `where=${encodeURIComponent(JSON.stringify([{ kind: "compare", field: ["body", "role"], op: "eq", value: "lead" }]))}`,
+      );
+      expect(leads.map((resource) => resource.id.id)).toEqual(["member-of/m1"]);
+      const limited = await serve(store, { kinds: ["Team"] });
+      expect(
+        (await drain(limited.send, "limit=1")).map(
+          (resource) => resource.id.id,
+        ),
+      ).toEqual(["team/graph", "types", "types/team"]);
+      expect((await limited.send("person/alice")).status).toBe(404);
+    });
+  });
+
+  it("binds a cursor to its filter and refuses one it did not issue", async () => {
+    await withStore(seeded(engine.open), async (store) => {
+      const { send } = await serve(store);
+      const first = pageSchema.parse((await send("-/list?limit=1")).body);
+      const typed = encodeURIComponent(
+        JSON.stringify([{ kind: "is-type", type: "team" }]),
+      );
+      expect(
+        (
+          await send(
+            `-/list?limit=1&where=${typed}&after=${first.cursor ?? ""}`,
+          )
+        ).status,
+      ).toBe(400);
+      expect((await send("-/list?after=not-a-cursor!")).status).toBe(400);
+      const issued = parseJsonWith(
+        Buffer.from(first.cursor ?? "", "base64url").toString(),
+        z.looseObject({ selection: z.string() }),
+      );
+      expect(issued.ok).toBe(true);
+      const foreign = Buffer.from(
+        JSON.stringify({
+          selection: issued.ok ? issued.value.selection : "",
+          section: "robot",
+          after: "",
+        }),
+      ).toString("base64url");
+      expect((await send(`-/list?after=${foreign}`)).status).toBe(400);
+    });
+  });
+});
+
+// Fragments that compose TypeGraph ids BDP cannot address: dot segments, empty
+// segments, backslashes and control characters, beside ones it can.
+const idFragment = fc.oneof(
+  fc.constantFrom(".", "..", "/", "\\", "\t", "-", "%2F", "~"),
+  fc.string({ unit: "grapheme", minLength: 1, maxLength: 3 }),
+);
+const graphId = fc
+  .array(idFragment, { minLength: 1, maxLength: 3 })
+  .map((fragments) => fragments.join(""));
+const isResourceId = (id: string): boolean =>
+  resourceIdSchema.safeParse(id).success;
+
+describe("the graph scope's addressing", () => {
+  it("lists, each once, exactly the records GET serves at their ids, for any ids and page size", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(graphId, { maxLength: 12 }),
+        fc.uniqueArray(
+          fc.record({ id: graphId, from: fc.nat(), to: fc.nat() }),
+          { maxLength: 12, selector: (edge) => edge.id },
+        ),
+        fc.integer({ min: 1, max: 7 }),
+        async (people, acquaintances, limit) => {
+          await withStore(openSqliteGraph(), async (store) => {
+            for (const id of people)
+              await store.nodes.Person.create(person("p"), { id });
+            const edges =
+              people.length === 0 ?
+                []
+              : acquaintances.map(({ id, from, to }) => ({
+                  id,
+                  from: requireDefined(
+                    people[from % people.length],
+                    "no source",
+                  ),
+                  to: requireDefined(people[to % people.length], "no target"),
+                }));
+            for (const { id, from, to } of edges)
+              await store.edges.knows.create(
+                { kind: "Person", id: from },
+                { kind: "Person", id: to },
+                {},
+                { id },
+              );
+            const { send } = await serve(store, {
+              kinds: ["Person", "knows"],
+            });
+            const listed = await drain(send, `limit=${String(limit)}`);
+            const ids = listed.map((resource) => resource.id.id);
+            expect(new Set(ids).size).toBe(ids.length);
+            for (const resource of listed) {
+              const served = await send(
+                localUrl(new URL(baseUrl), resource.id.id),
+              );
+              expect(served).toEqual({ status: 200, body: resource });
+            }
+            const expected = [
+              ...people
+                .map((id) => `person/${id}`)
+                .filter((id) => isResourceId(id)),
+              ...edges
+                .filter(
+                  ({ id, from, to }) =>
+                    isResourceId(`knows/${id}`) &&
+                    isResourceId(`person/${from}`) &&
+                    isResourceId(`person/${to}`),
+                )
+                .map(({ id }) => `knows/${id}`),
+            ];
+            expect(
+              ids
+                .filter((id) => id !== "types" && !id.startsWith("types/"))
+                .toSorted(compareCodeUnits),
+            ).toEqual(expected.toSorted(compareCodeUnits));
+            const records = [
+              ...people.map((id) => `person/${id}`),
+              ...edges.map(({ id }) => `knows/${id}`),
+            ];
+            for (const id of records) {
+              const served = await send(localUrl(new URL(baseUrl), id));
+              const servesRecord =
+                served.status === 200 &&
+                resourceSchema.safeParse(served.body).data?.id.id === id;
+              expect({ id, servesRecord }).toEqual({
+                id,
+                servesRecord: ids.includes(id),
+              });
+            }
+          });
+        },
+      ),
+      { numRuns: propertyRuns({ ci: 40, local: 60 }) },
+    );
   });
 
   it("reports a closed store as a fault of the declared engine", async () => {

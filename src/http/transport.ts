@@ -2,7 +2,7 @@ import { HTTP_STATUS } from "../contracts.ts";
 import { err, ok, type Result } from "../result.ts";
 import { invalid, problem } from "./responses.ts";
 
-type Format = "page" | "sse" | "jsonl";
+export type Transport = "page" | "sse" | "jsonl";
 type MediaRange = Readonly<{ type: string; weight: number }>;
 
 function mediaRanges(accept: string): MediaRange[] {
@@ -35,7 +35,7 @@ function weightForJson(ranges: ReadonlyArray<MediaRange>): number {
 export function readTransport(
   request: Request,
   url: URL,
-): Result<Format, Response> {
+): Result<Transport, Response> {
   const header = request.headers.get("format");
   const query = url.searchParams.get("format");
   if (header !== null && query !== null && header !== query)

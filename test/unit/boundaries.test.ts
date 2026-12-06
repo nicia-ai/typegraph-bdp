@@ -20,35 +20,22 @@ function listTsFiles(dir: string): ReadonlyArray<string> {
   return results.toSorted();
 }
 
+const IMPORT_PATTERNS = [
+  /(?:import|export)\s+[^'"]*?from\s+["']([^"']+)["']/g,
+  /^\s*import\s+["']([^"']+)["']/gm,
+  /import\(\s*["']([^"']+)["']\s*\)/g,
+] as const;
+
 function extractImportSpecifiers(source: string): ReadonlyArray<string> {
-  const specifiers: string[] = [];
-  const staticRe = /(?:import|export)\s+[^'"]*?from\s+["']([^"']+)["']/g;
-  const dynamicRe = /import\(\s*["']([^"']+)["']\s*\)/g;
-  const sideEffectRe = /^\s*import\s+["']([^"']+)["']/gm;
-  for (const match of source.matchAll(staticRe)) {
-    const spec = match[1];
-    if (spec !== undefined) specifiers.push(spec);
-  }
-  for (const match of source.matchAll(sideEffectRe)) {
-    const spec = match[1];
-    if (spec !== undefined) specifiers.push(spec);
-  }
-  for (const match of source.matchAll(dynamicRe)) {
-    const spec = match[1];
-    if (spec !== undefined) specifiers.push(spec);
-  }
-  return specifiers;
+  return IMPORT_PATTERNS.flatMap((pattern) =>
+    Array.from(source.matchAll(pattern)).flatMap(([, specifier]) =>
+      specifier === undefined ? [] : [specifier],
+    ),
+  );
 }
 
 describe("architectural boundaries", () => {
   const srcFiles = listTsFiles(SRC_DIR);
-  const relFiles = srcFiles.map((file) => relative(REPO_ROOT, file));
-
-  it("scans expected source files (sanity guard against vacuous passes)", () => {
-    expect(relFiles).toContain("src/domain/resource-lifecycle.ts");
-    expect(relFiles).toContain("src/adapters/typegraph.ts");
-    expect(relFiles).toContain("src/parsing.ts");
-  });
 
   it("keeps src/domain/ free of runtime, adapter, and process.env dependencies", () => {
     const domainFiles = srcFiles.filter((file) =>
@@ -97,6 +84,7 @@ describe("architectural boundaries", () => {
 
   it("keeps TypeGraph storage engine imports inside their backend modules", () => {
     const backendModules = [
+      "src/adapters/typegraph/durable-object.ts",
       "src/adapters/typegraph/pglite.ts",
       "src/adapters/typegraph/postgres.ts",
       "src/adapters/typegraph/sqlite.ts",

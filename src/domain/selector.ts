@@ -1,9 +1,10 @@
 import type { JsonValue, Metadata, Resource } from "../contracts.ts";
 import {
-  arrayIndex,
   decodePointer,
+  entry,
   isJsonArray,
   isJsonObject,
+  toJson,
 } from "./resource-value.ts";
 
 // The include/omit part of a BDP selector. Pointers are RFC 6901 JSON Pointers.
@@ -37,34 +38,6 @@ function select(pointers: ReadonlyArray<string>): Selection {
   return root;
 }
 
-function toJson(value: unknown): JsonValue | undefined {
-  if (
-    value === null ||
-    typeof value === "boolean" ||
-    typeof value === "string" ||
-    (typeof value === "number" && Number.isFinite(value))
-  )
-    return value;
-  if (Array.isArray(value)) return value.map((item) => toJson(item) ?? null);
-  if (typeof value !== "object") return undefined;
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, item]) => {
-      const json = toJson(item);
-      return json === undefined ? [] : [entry(key, json)];
-    }),
-  );
-}
-
-function entry(key: string, value: JsonValue): [string, JsonValue] {
-  return [key, value];
-}
-
-function childKey(value: JsonValue, key: string): string | undefined {
-  if (isJsonArray(value))
-    return arrayIndex(key) === undefined ? undefined : key;
-  return isJsonObject(value) && Object.hasOwn(value, key) ? key : undefined;
-}
-
 function entriesOf(value: JsonValue): ReadonlyArray<[string, JsonValue]> {
   if (isJsonArray(value))
     return value.map((item, index) => [String(index), item]);
@@ -88,7 +61,7 @@ function include(
   if (selection === WHOLE) return source;
   const kept = entriesOf(source).flatMap(([key, item]) => {
     const inner = selection.get(key);
-    if (inner === undefined || childKey(source, key) === undefined) return [];
+    if (inner === undefined) return [];
     const picked = include(item, inner);
     return picked === undefined ? [] : [entry(key, picked)];
   });

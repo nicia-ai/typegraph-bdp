@@ -30,9 +30,10 @@ outcome for every implementation from that assessment:
 [Implementation profiles](../conformance/implementations.json)
 
 Most evidence is one shared HTTP conformance suite. It runs every case that an implementation's profile admits against
-SQLite, PGlite, PostgreSQL, the Nicia gateway and the graph scope. The Nicia gateway's upstream answers come from Brain
-response fixtures, and the graph scope reads a seeded SQLite graph. The rest is storage, trace and adapter tests for
-the implementations they name. The gate rejects:
+SQLite, PGlite, PostgreSQL, the Cloudflare Durable Object, the Nicia gateway and the graph scope. The Nicia gateway's
+upstream answers come from Brain response fixtures, the graph scope reads a seeded SQLite graph, and the Durable Object
+runs in a local workerd. The rest is storage, trace and adapter tests for the implementations they name. The gate
+rejects:
 
 - unregistered evidence and unused registry entries;
 - evidence that runs on no implementation the clause binds;
@@ -54,6 +55,11 @@ intrinsic inventory, Channel descriptor selection, and feed cursor resume. A wri
 also exercised registered media-type authority, numeric precision, snapshot consistency and SQLite durability. The
 Nicia gateway passed eight observations and skipped four gated by List, History or Pull. Its upstream
 requests went to local Brain response fixtures.
+
+On December 3, 2026 the deployed Cloudflare Worker passed all 12 read-probe observations over the public internet.
+The first run failed the point-read ETag check: Cloudflare compressed the reply and weakened its ETag to `W/"…"`,
+which no longer matched the quoted revision and could never satisfy a strong `If-Match`. The Worker now marks every
+reply `Cache-Control: no-transform`, so the edge leaves the body and ETag as the handler wrote them.
 
 ## Upstream provider kit
 

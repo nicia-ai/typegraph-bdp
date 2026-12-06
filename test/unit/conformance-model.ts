@@ -13,6 +13,7 @@ export const implementations = [
   "sqlite",
   "pglite",
   "postgres",
+  "durable-object",
   "nicia",
   "graph",
 ] as const;

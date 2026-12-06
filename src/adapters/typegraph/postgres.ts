@@ -1,10 +1,18 @@
+import { randomUUID } from "node:crypto";
+
 import { createAdapterStoreWithSchema } from "@nicia-ai/typegraph";
 import { createPostgresBackend } from "@nicia-ai/typegraph/adapters/drizzle/postgres";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { AppError, guardUpstream } from "../../errors.ts";
+import {
+  AppError,
+  type FaultReporter,
+  guardUpstream,
+  reportToConsole,
+  UpstreamError,
+} from "../../errors.ts";
 import { graph } from "../../graph.ts";
 import {
   createTypeGraphStore,
@@ -13,16 +21,22 @@ import {
 } from "../typegraph.ts";
 
 const LOCK_NAMESPACE = `typegraph-bdp:${graph.id}`;
+const SERVICE = "TypeGraph PostgreSQL";
 
 // A PostgreSQL server is a separate system, so its faults are upstream ones.
 function callPostgres<T>(what: string, run: () => Promise<T>): Promise<T> {
-  return guardUpstream(`TypeGraph PostgreSQL ${what}`, run);
+  return guardUpstream(`${SERVICE} ${what}`, run);
 }
 
-// A caller-owned pool outlives the store. A connection string gives the store a
-// pool of its own, which closing the store ends.
+// pg emits `error` on a pool when one of its idle connections drops, and Node
+// ends the process when nothing listens. A caller-owned pool outlives the store,
+// and its owner must listen. A connection string gives the store a pool of its
+// own, which reports those faults to `reportFault`, the console by default, and
+// which closing the store ends. A pool replaces a dropped connection when next
+// used, and a call that cannot connect fails as an UpstreamError.
 type PostgresConnection =
-  Readonly<{ pool: pg.Pool }> | Readonly<{ connectionString: string }>;
+  | Readonly<{ pool: pg.Pool }>
+  | Readonly<{ connectionString: string; reportFault?: FaultReporter }>;
 
 export type PostgresStoreOptions = Omit<TypeGraphStoreOptions, "backend"> &
   Readonly<{ connection: PostgresConnection }>;
@@ -36,6 +50,10 @@ async function serializeOpen<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const client = new pg.Client(pool.options);
+  // pg also emits a dropped connection's fault, which would end the process. The
+  // lock query fails with it, and once the lock is held the open finishes on the
+  // pool, so the event needs no handling of its own.
+  client.on("error", () => undefined);
   await client.connect();
   try {
     await client.query("select pg_advisory_lock(hashtextextended($1, 0))", [
@@ -52,8 +70,15 @@ function connect(
 ): Readonly<{ pool: pg.Pool; release: () => Promise<void> }> {
   if ("pool" in connection)
     return { pool: connection.pool, release: () => Promise.resolve() };
-  const pool = new pg.Pool({
-    connectionString: connection.connectionString,
+  const { connectionString, reportFault = reportToConsole } = connection;
+  const pool = new pg.Pool({ connectionString });
+  pool.on("error", (error) => {
+    reportFault({
+      error: new UpstreamError(SERVICE, "An idle connection failed", {
+        cause: error,
+      }),
+      cause: randomUUID(),
+    });
   });
   return { pool, release: () => pool.end() };
 }

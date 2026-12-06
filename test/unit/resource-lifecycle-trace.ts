@@ -3,14 +3,22 @@ import { expect } from "vitest";
 
 import {
   type Fault,
+  idempotencyKeySchema,
   type Resource,
   resourceIdSchema,
-  type ResourceRef,
+  type Revision,
+  revisionSchema,
 } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
 import { requireDefined, type Result } from "../../src/result.ts";
-import type { BdpStore, Mutation, WriteGuards } from "../../src/store.ts";
-import type { StorageEngine } from "./storage-engines.ts";
+import type { BdpStore, DeleteOutcome, WriteGuards } from "../../src/store.ts";
+import {
+  fullPage,
+  type StorageEngine,
+  success,
+  wholeFeed,
+} from "./storage-engines.ts";
+import { expectExtends } from "./tla-model.ts";
 
 const ids = ["a", "b"] as const;
 const traceCause = "trace-cause";
@@ -83,15 +91,6 @@ function refusal(code: string): ObservedReply {
   return { ...initialReply, code };
 }
 
-function getValue<T>(result: Result<T, Fault>): T {
-  if (!result.ok)
-    throw new AppError(
-      "internal",
-      `Could not observe SQLite state: ${result.error.code}`,
-    );
-  return result.value;
-}
-
 function knownId(raw: string): TraceId {
   if (raw === "a" || raw === "b") return raw;
   throw new AppError("internal", `Unexpected resource id in trace: ${raw}`);
@@ -108,9 +107,12 @@ function observedBody(resource: Resource): number {
 
 async function observeStore(store: BdpStore) {
   async function allRevisions(id: TraceId): Promise<ReadonlyArray<Resource>> {
-    const found = await store.revisions({ id: resourceIdSchema.parse(id) });
+    const found = await store.revisions({
+      ...fullPage,
+      id: resourceIdSchema.parse(id),
+    });
     if (!found.ok && found.error.code === "resource-not-found") return [];
-    return getValue(found).items;
+    return success(found).items;
   }
   const rows = { a: await allRevisions("a"), b: await allRevisions("b") };
 
@@ -135,14 +137,14 @@ async function observeStore(store: BdpStore) {
     }
   }
 
-  const liveRows = getValue(await store.list({})).items;
+  const liveRows = success(await store.list(fullPage)).items;
   const liveHeads = ids.flatMap((id) => {
     const head = rows[id].at(-1);
     return head === undefined || head.retired === true ? [] : [head];
   });
   expect(liveRows).toEqual(liveHeads);
 
-  const changes = getValue(await store.pull({})).items;
+  const changes = success(await store.pull(wholeFeed)).items;
   const events = changes.map((change, index) => {
     const id = knownId(change.subject.id);
     const rev = revision(id, change.subject.rev);
@@ -167,9 +169,9 @@ async function observeStore(store: BdpStore) {
       history: { a: rows.a.map(observedBody), b: rows.b.map(observedBody) },
       events,
     },
-    tokenFor(id: TraceId, at: number): string | undefined {
+    tokenFor(id: TraceId, at: number): Revision | undefined {
       return at === 0 ? undefined : (
-          (rows[id][at - 1]?.id.rev ?? `unminted-${at}`)
+          revisionSchema.parse(rows[id][at - 1]?.id.rev ?? `unminted-${at}`)
         );
     },
     revision,
@@ -185,31 +187,38 @@ async function observeStore(store: BdpStore) {
 
 type StoreObservation = Awaited<ReturnType<typeof observeStore>>;
 
-function assertPreserved(
+function expectPreserved(
   previous: StoreObservation,
   current: StoreObservation,
 ): void {
-  for (const id of ids) {
-    const prior = previous.raw.rows[id];
-    expect(current.raw.rows[id].slice(0, prior.length)).toEqual(prior);
-  }
-  expect(current.raw.changes.slice(0, previous.raw.changes.length)).toEqual(
-    previous.raw.changes,
-  );
+  for (const id of ids)
+    expectExtends(
+      previous.raw.rows[id],
+      current.raw.rows[id],
+      `History of ${id}`,
+    );
+  expectExtends(previous.raw.changes, current.raw.changes, "Changefeed");
 }
 
+// A replayed create answers with the ref it first wrote, whatever id the retry
+// named. A dry run names no ref, revision, or transaction.
 function resourceReply(
-  result: Result<Mutation<ResourceRef>, Fault>,
+  result: Result<DeleteOutcome, Fault>,
   snapshot: StoreObservation,
+  target: TraceId,
 ): ObservedReply {
   if (!result.ok) return refusal(result.error.code);
-  const { value, transaction } = result.value;
-  const id = knownId(value.id);
+  const outcome = result.value;
+  if (outcome.kind === "dry-run")
+    return { code: "ok", id: target, rev: 0, tx: 0, body: 0 };
+  const id = knownId(outcome.ref.id);
   return {
     code: "ok",
     id,
-    rev: snapshot.revision(id, value.rev),
-    tx: snapshot.transaction(transaction),
+    rev: snapshot.revision(id, outcome.ref.rev),
+    tx: snapshot.transaction(
+      outcome.kind === "committed" ? outcome.transaction : undefined,
+    ),
     body: 0,
   };
 }
@@ -249,10 +258,12 @@ async function perform(
         requestedId: { kind: "exact", value: id },
         context: {
           ...context,
-          ...(command.keyed === true ? { idempotencyKey: "trace-key" } : {}),
+          ...(command.keyed === true ?
+            { idempotencyKey: idempotencyKeySchema.parse("trace-key") }
+          : {}),
         },
       });
-      return (after) => resourceReply(result, after);
+      return (after) => resourceReply(result, after, command.id);
     }
     case "claim":
     case "put": {
@@ -263,7 +274,7 @@ async function perform(
         guards:
           command.kind === "claim" ? { expect: { kind: "absent" } } : guards,
       });
-      return (after) => resourceReply(result, after);
+      return (after) => resourceReply(result, after, command.id);
     }
     case "patch": {
       const result = await store.patch({
@@ -272,7 +283,7 @@ async function perform(
         context,
         guards,
       });
-      return (after) => resourceReply(result, after);
+      return (after) => resourceReply(result, after, command.id);
     }
     case "delete": {
       const result = await store.delete({
@@ -282,16 +293,11 @@ async function perform(
         mode: command.preview === true ? "dry-run" : "commit",
       });
       return (after) => {
-        if (!result.ok) return refusal(result.error.code);
-        expect(result.value.value.cascaded).toEqual([]);
-        expect(result.value.value.dryRun).toBe(command.preview ?? false);
-        return {
-          code: "ok",
-          id,
-          rev: after.revision(command.id, result.value.value.rev),
-          tx: after.transaction(result.value.transaction),
-          body: 0,
-        };
+        if (result.ok)
+          expect(result.value.kind === "dry-run").toBe(
+            command.preview ?? false,
+          );
+        return resourceReply(result, after, command.id);
       };
     }
     case "get": {
@@ -314,67 +320,49 @@ async function perform(
   }
 }
 
+const actions = {
+  create: "Create",
+  claim: "Claim",
+  put: "Put",
+  patch: "Patch",
+  delete: "Delete",
+  get: "Get",
+} as const;
+
 function describeCommand(command: Exclude<TraceCommand, { kind: "restart" }>) {
-  const request = {
-    verb: command.kind === "claim" ? "put" : command.kind,
-    id: command.id,
-    value: "value" in command ? command.value : 0,
-    expected: "expected" in command ? (command.expected ?? 0) : 0,
-    claim: command.kind === "claim",
-    keyed: command.kind === "create" && command.keyed === true,
-    preview: command.kind === "delete" && command.preview === true,
-    fail: "fail" in command && command.fail,
-    condition: "condition" in command ? (command.condition ?? 0) : 0,
-    revisionOwner:
-      command.kind === "get" && (command.expected ?? 0) > 0 ?
-        (command.revisionOwner ?? command.id)
-      : "",
+  const { id } = command;
+  const value = "value" in command ? command.value : 0;
+  const expected = "expected" in command ? (command.expected ?? 0) : 0;
+  const keyed = command.kind === "create" && command.keyed === true;
+  const preview = command.kind === "delete" && command.preview === true;
+  const fail = "fail" in command && command.fail;
+  const condition = "condition" in command ? (command.condition ?? 0) : 0;
+  const revisionOwner =
+    command.kind === "get" && expected > 0 ? (command.revisionOwner ?? id) : "";
+  const params = {
+    create: [id, value, keyed, fail],
+    claim: [id, value, fail],
+    put: [id, value, expected, fail, condition],
+    patch: [id, value, expected, fail, condition],
+    delete: [id, expected, preview, fail, condition],
+    get: [id, expected, revisionOwner],
+  }[command.kind];
+  return {
+    action: actions[command.kind],
+    params,
+    request: {
+      verb: command.kind === "claim" ? "put" : command.kind,
+      id,
+      value,
+      expected,
+      claim: command.kind === "claim",
+      keyed,
+      preview,
+      fail,
+      condition,
+      revisionOwner,
+    },
   };
-  switch (command.kind) {
-    case "create":
-      return {
-        action: "Create",
-        request,
-        params: [request.id, request.value, request.keyed, request.fail],
-      };
-    case "claim":
-      return {
-        action: "Claim",
-        request,
-        params: [request.id, request.value, request.fail],
-      };
-    case "put":
-    case "patch":
-      return {
-        action: command.kind === "put" ? "Put" : "Patch",
-        request,
-        params: [
-          request.id,
-          request.value,
-          request.expected,
-          request.fail,
-          request.condition,
-        ],
-      };
-    case "delete":
-      return {
-        action: "Delete",
-        request,
-        params: [
-          request.id,
-          request.expected,
-          request.preview,
-          request.fail,
-          request.condition,
-        ],
-      };
-    case "get":
-      return {
-        action: "Get",
-        request,
-        params: [request.id, request.expected, request.revisionOwner],
-      };
-  }
 }
 
 export async function traceStore(options: {
@@ -407,7 +395,7 @@ export async function traceStore(options: {
         await store.close();
         store = await open();
         const reopened = await observeStore(store);
-        assertPreserved(snapshot, reopened);
+        expectPreserved(snapshot, reopened);
         snapshot = reopened;
         trace.push({
           action: "Restart",
@@ -433,7 +421,7 @@ export async function traceStore(options: {
         convert = () => refusal("rollback");
       }
       const after = await observeStore(store);
-      assertPreserved(snapshot, after);
+      expectPreserved(snapshot, after);
       snapshot = after;
       reply = convert(snapshot);
       expect(attempt.commits).toBe(

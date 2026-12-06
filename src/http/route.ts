@@ -1,5 +1,5 @@
 import type { ResourceId } from "../contracts.ts";
-import { resourceIdSchema } from "../contracts.ts";
+import { LIMITS, resourceIdSchema } from "../contracts.ts";
 import { err, ok } from "../result.ts";
 import type { Input } from "./input.ts";
 import { invalid, missing } from "./responses.ts";
@@ -45,7 +45,16 @@ function decodeResourcePath(path: string): Input<ResourceId> {
       return err(invalid("Encode path separators as literal slashes"));
     }
     const parsed = resourceIdSchema.safeParse(decoded.join("/"));
-    return parsed.success ? ok(parsed.data) : err(missing());
+    if (parsed.success) return ok(parsed.data);
+    // No resource can hold such an id, but a client must learn it is the
+    // length it sent that is refused, not that nothing is there yet.
+    return parsed.error.issues.some((issue) => issue.code === "too_big") ?
+        err(
+          invalid(
+            `A resource id is at most ${String(LIMITS.idLength)} UTF-16 code units`,
+          ),
+        )
+      : err(missing());
   } catch (error) {
     if (!(error instanceof URIError)) throw error;
     return err(invalid("The resource path contains invalid URI encoding"));

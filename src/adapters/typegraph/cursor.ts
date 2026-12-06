@@ -2,7 +2,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { z } from "zod";
 
-import { type Fault, resourceIdSchema } from "../../contracts.ts";
+import {
+  type Fault,
+  type PageCursor,
+  pageCursorSchema,
+  resourceIdSchema,
+} from "../../contracts.ts";
 import { parseJsonWith } from "../../parsing.ts";
 import { err, ok, type Result } from "../../result.ts";
 
@@ -57,13 +62,15 @@ function isStream<S extends Cursor["stream"]>(
   );
 }
 
-export function encodeCursor(cursor: Cursor, key: string): string {
+export function encodeCursor(cursor: Cursor, key: string): PageCursor {
   const payload = Buffer.from(JSON.stringify(cursor)).toString("base64url");
-  return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
+  return pageCursorSchema.parse(
+    `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`,
+  );
 }
 
 export function decodeCursor<S extends Cursor["stream"]>(
-  input: Readonly<{ key: string; token: string; stream: Stream<S> }>,
+  input: Readonly<{ key: string; token: PageCursor; stream: Stream<S> }>,
 ): Result<CursorOf[S], Fault> {
   const { key, token, stream } = input;
   const [payload, signature, extra] = token.split(".");

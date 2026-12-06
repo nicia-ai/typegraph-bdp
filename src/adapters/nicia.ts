@@ -9,7 +9,7 @@ import {
 } from "../errors.ts";
 import { parseJsonWith } from "../parsing.ts";
 import { err, ok } from "../result.ts";
-import type { BdpStore } from "../store.ts";
+import type { UnversionedStore } from "../store.ts";
 
 const SERVICE = "Nicia Brain API";
 const READ_TIMEOUT_MS = 15_000;
@@ -26,6 +26,7 @@ const niciaOptionsSchema = z
   .strictObject({
     apiOrigin: z.url().transform((value) => new URL(value)),
     brain: brainAddress,
+    brainId: brainAddress,
     brainKey: z.string().regex(/^nbk_[a-zA-Z0-9_-]+$/u),
   })
   .readonly();
@@ -131,12 +132,13 @@ const niciaBrainEnvelope = z
 type NiciaOptions = Readonly<{
   apiOrigin: string;
   brain: string;
+  // The immutable ID the Brain address must resolve to before any record is served.
+  brainId: string;
   brainKey: string;
   fetch?: typeof globalThis.fetch;
 }>;
 
-type NiciaRecordService = Pick<BdpStore, "get"> &
-  Readonly<{ verifyIdentity: (expectedId: string) => Promise<void> }>;
+type NiciaRecordService = Pick<UnversionedStore, "get">;
 
 function isApiOrigin(url: URL): boolean {
   const secure =
@@ -153,21 +155,24 @@ async function readUpstream<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createNiciaRecordService(
+// Opens the record service of a Brain once its identity is verified, so every
+// service serves the Brain it was configured for.
+export async function openNiciaRecordService(
   options: NiciaOptions,
-): NiciaRecordService {
+): Promise<NiciaRecordService> {
   const config = niciaOptionsSchema.safeParse({
     apiOrigin: options.apiOrigin,
     brain: options.brain,
+    brainId: options.brainId,
     brainKey: options.brainKey,
   });
   if (!config.success || !isApiOrigin(config.data.apiOrigin)) {
     throw new ValidationError(
-      "Nicia requires a secure API origin, a Brain address, and an nbk_ Brain key.",
+      "Nicia requires a secure API origin, a Brain address, an immutable Brain ID, and an nbk_ Brain key.",
     );
   }
 
-  const { apiOrigin, brain, brainKey } = config.data;
+  const { apiOrigin, brain, brainId, brainKey } = config.data;
   const path = `/v1/brains/${encodeURIComponent(brain)}`;
   const request = options.fetch ?? globalThis.fetch;
   const read = async (route: string): Promise<Response> => {
@@ -188,41 +193,30 @@ export function createNiciaRecordService(
     }
     return response;
   };
+  const identity = await read(path);
+  if (identity.status !== HTTP_STATUS.OK) {
+    throw new UpstreamError(
+      SERVICE,
+      `Brain identity request returned HTTP ${identity.status}.`,
+    );
+  }
+  const brainIdentity = parseJsonWith(
+    await readUpstream(() => identity.text()),
+    niciaBrainEnvelope,
+  );
+  if (!brainIdentity.ok)
+    throw new UpstreamError(
+      SERVICE,
+      `Brain identity response was not understood: ${brainIdentity.error}`,
+    );
+  if (brainIdentity.value.data.brain.id !== brainId) {
+    throw new UpstreamError(
+      SERVICE,
+      "The configured Brain ID could not be verified.",
+    );
+  }
   const service: NiciaRecordService = {
-    async verifyIdentity(expectedId) {
-      if (!brainAddress.safeParse(expectedId).success) {
-        throw new ValidationError("Nicia requires an immutable Brain ID.");
-      }
-      const response = await read(path);
-      if (response.status !== HTTP_STATUS.OK) {
-        throw new UpstreamError(
-          SERVICE,
-          `Brain identity request returned HTTP ${response.status}.`,
-        );
-      }
-      const parsed = parseJsonWith(
-        await readUpstream(() => response.text()),
-        niciaBrainEnvelope,
-      );
-      if (!parsed.ok)
-        throw new UpstreamError(
-          SERVICE,
-          `Brain identity response was not understood: ${parsed.error}`,
-        );
-      if (parsed.value.data.brain.id !== expectedId) {
-        throw new UpstreamError(
-          SERVICE,
-          "The configured Brain ID could not be verified.",
-        );
-      }
-    },
-    async get({ id, revision }) {
-      if (revision !== undefined) {
-        return err({
-          code: "invalid-parameter",
-          detail: "This scope is unversioned.",
-        });
-      }
+    async get({ id }) {
       const recordId = niciaRecordId.safeParse(id);
       if (!recordId.success) return err({ code: "resource-not-found" });
 

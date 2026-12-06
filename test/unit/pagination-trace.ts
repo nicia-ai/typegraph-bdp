@@ -7,14 +7,17 @@ import {
   changeEventSchema,
   deleteResultSchema,
   type Filter,
+  pageLimitSchema,
   type Resource,
+  resourceIdSchema,
   resourceRefSchema,
   resourceSchema,
 } from "../../src/contracts.ts";
-import { createBdpHandler } from "../../src/http/handler.ts";
-import { requireDefined } from "../../src/result.ts";
+import { openBdpHandler } from "../../src/http/handler.ts";
+import { assertNever, requireDefined } from "../../src/result.ts";
 import { bodyOf, pageOf } from "./conformance-wire.ts";
 import type { StorageEngine } from "./storage-engines.ts";
+import { expectExtends } from "./tla-model.ts";
 
 export const listCap = 2;
 type TraceId = "a" | "b";
@@ -32,6 +35,7 @@ export type PageCommand =
 
 const baseUrl = "https://pagination.example.test/scope/";
 const traceType = "pagination-trace";
+const traceTypeId = resourceIdSchema.parse(traceType);
 const liveBodySchema = z.union([z.literal(1), z.literal(2)]);
 const problemSchema = z
   .object({ code: z.string(), status: z.number() })
@@ -64,20 +68,29 @@ function changeRow(event: ChangeEvent): Row {
   return { id: event.subject.id, at: event.ordinal, body };
 }
 
+const bodyIs = (value: Body): Filter[number] => ({
+  kind: "compare",
+  field: ["body"],
+  op: "eq",
+  value,
+});
+
+// Selections spell the type condition differently, so the model checks lists
+// read from the type index (is-type) and lists filtered row by row alike.
 function filter(selection: Selection): Filter {
-  return [
-    { kind: "compare", field: ["type"], op: "eq", value: traceType },
-    ...(selection === "all" ?
-      []
-    : ([
-        {
-          kind: "compare",
-          field: ["body"],
-          op: "eq",
-          value: selection === "one" ? 1 : 2,
-        },
-      ] as const)),
-  ];
+  switch (selection) {
+    case "all":
+      return [{ kind: "is-type", type: traceTypeId, match: "exact" }];
+    case "one":
+      return [{ kind: "is-type", type: traceTypeId }, bodyIs(1)];
+    case "two":
+      return [
+        { kind: "compare", field: ["type"], op: "eq", value: traceType },
+        bodyIs(2),
+      ];
+    default:
+      return assertNever(selection);
+  }
 }
 
 function pageRequest(
@@ -138,10 +151,10 @@ export async function tracePages(
   commands: ReadonlyArray<PageCommand>,
 ): Promise<Observation[]> {
   const store = await engine.open();
-  const handle = createBdpHandler({
+  const handle = await openBdpHandler({
     service: store,
     baseUrl,
-    maxListLimit: listCap,
+    maxListLimit: pageLimitSchema.parse(listCap),
     openapi: "{}",
     mintCause: () => "pagination",
   });
@@ -190,7 +203,7 @@ export async function tracePages(
           changePage,
         );
         expect(page.head).toBe(true);
-        expect(page.items.slice(0, changes.length)).toEqual(changes);
+        expectExtends(changes, page.items, "Changefeed");
         expect(page.items).toHaveLength(changes.length + 1);
         const last = requireDefined(
           page.items.at(-1),

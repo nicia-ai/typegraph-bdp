@@ -1,41 +1,12 @@
 import { z } from "zod";
 
-import type { Resource } from "../contracts.ts";
-import { LIMITS, resourceSchema } from "../contracts.ts";
-import { AppError, type FaultReporter } from "../errors.ts";
-import type { BdpStore } from "../store.ts";
+import { capabilitiesId, changesId } from "../domain/intrinsic-lifecycle.ts";
+import { AppError } from "../errors.ts";
 import { localUrl } from "./route.ts";
 
+// The BDP release this scope's discovery document declares.
 const version = "0.2.3";
 const revision = "38eedfb480ca6268894c121dc9281f521091e6f8";
-export const capabilitiesId = "sys/capabilities";
-export const changesId = "sys/changes";
-export const baseConditions = ["compare", "has", "missing", "is-type"] as const;
-type ListCondition = (typeof baseConditions)[number];
-type Service = Pick<BdpStore, "get"> & Partial<BdpStore>;
-type RevisionModel = "versioned" | "unversioned";
-
-type ScopeModel =
-  | Readonly<{ revisionModel?: "versioned"; idModel?: "permanent" }>
-  | Readonly<{
-      revisionModel: "unversioned";
-      idModel?: "permanent" | "reusable";
-    }>;
-
-export type BdpHandlerOptions = Readonly<{
-  service: Service;
-  baseUrl: string | URL;
-  openapi: string;
-  storageClasses?: ReadonlyArray<"durable" | "ephemeral">;
-  listConditions?: ReadonlyArray<ListCondition>;
-  maxListLimit?: number;
-  mintCause?: () => string;
-  reportFault?: FaultReporter;
-  authorize?: (
-    request: Request,
-  ) => Response | undefined | Promise<Response | undefined>;
-}> &
-  ScopeModel;
 
 export const scopeUrlSchema = z
   .url()
@@ -51,151 +22,31 @@ export const scopeUrlSchema = z
     return url;
   });
 
-function scopeCapabilities(options: BdpHandlerOptions, scope: RevisionModel) {
-  const {
-    service,
-    storageClasses = ["durable"],
-    listConditions = baseConditions,
-    maxListLimit = LIMITS.pageMaximum,
-  } = options;
-  if (
-    !Number.isSafeInteger(maxListLimit) ||
-    maxListLimit < 1 ||
-    maxListLimit > LIMITS.pageMaximum
-  ) {
-    throw new AppError(
-      "validation",
-      "maxListLimit must be between 1 and " + String(LIMITS.pageMaximum),
-    );
-  }
-  const guards = { ifRevision: scope === "versioned", precondition: true };
-  const idModel = options.idModel ?? "permanent";
-  if (scope === "versioned" && idModel === "reusable") {
-    throw new AppError(
-      "validation",
-      "A versioned scope requires permanent IDs",
-    );
-  }
-  return {
-    core: {
-      get: { selector: true },
-      ...(service.list === undefined ?
-        {}
-      : {
-          list: {
-            conditions: listConditions.map((kind) =>
-              kind === "is-type" ? "isType" : kind,
-            ),
-            selector: true,
-            sort: false,
-            compactFilter: false,
-            maxLimit: maxListLimit,
-          },
-        }),
-      ...(service.pull === undefined ?
-        {}
-      : { pull: { sse: false, jsonl: false, filter: false, selector: false } }),
-      ...(service.create === undefined ?
-        {}
-      : {
-          create: {
-            serverAllocatesId: true,
-            clientProposedId: true,
-            idempotencyKey: true,
-          },
-        }),
-      ...(service.put === undefined ?
-        {}
-      : { put: { ...guards, ifAbsent: true } }),
-      ...(service.patch === undefined ? {} : { patch: guards }),
-      ...(service.delete === undefined ?
-        {}
-      : { delete: { ...guards, dryRun: true } }),
-      ...(service.revisions === undefined || scope === "unversioned" ?
-        {}
-      : { revisions: { selector: true } }),
-    },
-    scope: { storageClasses, revisionModel: scope, idModel },
-  } as const;
-}
-
-async function intrinsic(input: {
-  id: string;
-  type: string;
-  body: object;
-  model: RevisionModel;
-}): Promise<Resource> {
-  const { id, type, body, model } = input;
-  const digest =
-    model === "unversioned" ? undefined : (
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(JSON.stringify({ id, type, body })),
-      )
-    );
-  const rev =
-    digest === undefined ?
-      {}
-    : {
-        rev: Array.from(new Uint8Array(digest), (byte) =>
-          byte.toString(16).padStart(2, "0"),
-        ).join(""),
-      };
-  return resourceSchema.parse({
-    id: { id, ...rev },
-    type,
-    body,
-    storageClass: "intrinsic",
-  });
-}
-
-type Discovery = Readonly<{
-  base: URL;
-  caps: Promise<Resource>;
-  channel: Promise<Resource> | undefined;
-  descriptor: object;
-  link: string;
-}>;
-
-export function buildDiscovery(options: BdpHandlerOptions): Discovery {
-  const address = scopeUrlSchema.safeParse(options.baseUrl.toString());
+// The scope's base URL, always ending in a slash. A base the handler cannot
+// serve under is a configuration fault.
+export function scopeBase(baseUrl: string | URL): URL {
+  const address = scopeUrlSchema.safeParse(baseUrl.toString());
   if (!address.success) {
     throw new AppError(
       "validation",
       "The BDP base URL must be an HTTP URL without credentials, query, or fragment",
     );
   }
-  const base = address.data;
-  const { service, revisionModel = "versioned" } = options;
-  const capabilities = scopeCapabilities(options, revisionModel);
-  const channel: Promise<Resource> | undefined =
-    service.pull === undefined ?
-      undefined
-    : intrinsic({
-        id: changesId,
-        type: "channel",
-        model: revisionModel,
-        body: {
-          direction: "source",
-          pullSchema: {
-            $ref:
-              localUrl(base, "bdp/openapi") +
-              "#/components/schemas/ChangeEvent",
-          },
-          retention: "forever",
-          cardinality: "broadcast",
-        },
-      });
-  const caps = intrinsic({
-    id: capabilitiesId,
-    type: "capabilities",
-    model: revisionModel,
-    body: capabilities,
-  });
+  return address.data;
+}
+
+// The discovery document served at the scope root, and the Link header that
+// names the same service description, metadata, and changefeed.
+export type ScopeDescription = Readonly<{ document: string; link: string }>;
+
+export function describeScope(
+  input: Readonly<{ base: URL; offersChanges: boolean }>,
+): ScopeDescription {
+  const { base, offersChanges } = input;
   const links = {
     serviceDesc: localUrl(base, "bdp/openapi"),
     serviceMeta: localUrl(base, capabilitiesId),
-    ...(channel === undefined ? {} : { changes: localUrl(base, changesId) }),
+    ...(offersChanges ? { changes: localUrl(base, changesId) } : {}),
   };
   const link = [
     `<${links.serviceDesc}>; rel="service-desc"`,
@@ -204,13 +55,18 @@ export function buildDiscovery(options: BdpHandlerOptions): Discovery {
       []
     : [`<${links.changes}>; rel="tag:bdp.dev,2026:rel/changes"`]),
   ].join(", ");
-  const descriptor = {
+  const document = JSON.stringify({
     version,
     revision,
     base: base.href,
     scope: base.href,
     links,
-  };
+  });
+  return { document, link };
+}
 
-  return { base, caps, channel, descriptor, link };
+export function serveDiscovery(description: ScopeDescription): Response {
+  return new Response(description.document, {
+    headers: { "content-type": "application/json", link: description.link },
+  });
 }

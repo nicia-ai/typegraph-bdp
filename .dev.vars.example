@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `pnpm dev` and `pnpm dev:control-plane`. These override
+# the Wrangler config's vars and stand in for its secrets on the local server only.
+# A bearer token has at least 32 characters; generate a real one with
+# `openssl rand -base64 32`.
+BDP_SERVICE_URL=http://localhost:8787/
+BDP_TOKEN=local-development-token-0123456789abcdef

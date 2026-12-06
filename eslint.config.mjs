@@ -12,20 +12,63 @@ import tseslint from "typescript-eslint";
 // merging them across matching blocks. Define each group once and compose
 // them explicitly so per-file exemptions never silently drop base rules.
 
+const ENUM_RESTRICTION = {
+  selector: "TSEnumDeclaration",
+  message:
+    "Use an `as const` tuple or object and derive the union type from it instead of a TypeScript enum.",
+};
+
+const CLASS_RESTRICTION_MESSAGE =
+  "Prefer a factory function returning a Readonly object type instead of a class (Error subclasses are allowed).";
+
 const GLOBAL_SYNTAX_RESTRICTIONS = [
-  {
-    selector: "TSEnumDeclaration",
-    message:
-      "Use an `as const` tuple or object and derive the union type from it instead of a TypeScript enum.",
-  },
+  ENUM_RESTRICTION,
   {
     selector: "ClassDeclaration:not([superClass.name=/Error$/])",
-    message:
-      "Prefer a factory function returning a Readonly object type instead of a class (Error subclasses are allowed).",
+    message: CLASS_RESTRICTION_MESSAGE,
   },
   {
     selector: "ExportDefaultDeclaration",
     message: "Use named exports instead of default exports.",
+  },
+];
+
+// The Workers runtime reads its fetch handler from the default export and
+// instantiates a Durable Object only from a class extending `DurableObject`.
+const WORKER_ENTRY_SYNTAX_RESTRICTIONS = [
+  ENUM_RESTRICTION,
+  {
+    selector:
+      "ClassDeclaration:not([superClass.name=/Error$/]):not([superClass.name='DurableObject'])",
+    message: CLASS_RESTRICTION_MESSAGE,
+  },
+];
+
+// Files compiled against the Workers runtime types instead of Node's alone:
+// the standalone Worker with the modules it shares with the control plane,
+// and the control plane, which has its own generated Env.
+const WORKER_FILES = [
+  "src/worker.ts",
+  "src/durable-scope.ts",
+  "src/adapters/typegraph/durable-object.ts",
+];
+const CONTROL_PLANE_FILES = ["src/control-plane/**/*.ts"];
+const WORKER_ENTRY_FILES = [
+  "src/worker.ts",
+  "src/control-plane/worker.ts",
+  "src/control-plane/store.ts",
+];
+
+// The BDP core and the standalone Worker stay framework-free: only the control
+// plane uses Hono, and nothing outside the control plane imports it.
+const CONTROL_PLANE_FENCE = [
+  {
+    group: ["hono", "hono/*"],
+    message: "Only src/control-plane/ may import Hono.",
+  },
+  {
+    group: ["**/control-plane/*"],
+    message: "BDP serving must not depend on the control plane.",
   },
 ];
 
@@ -50,7 +93,7 @@ const LOCALE_DETERMINISM_RESTRICTIONS = [
   {
     selector: "CallExpression[callee.property.name='localeCompare']",
     message:
-      "Avoid locale-dependent `localeCompare`. Use `compareCodePoints` from `src/domain/compare.ts` for deterministic ordering.",
+      "Avoid locale-dependent `localeCompare`. Use `compareCodeUnits` from `src/domain/compare.ts` for deterministic ordering.",
   },
   {
     selector: "CallExpression[callee.property.name=/^toLocale/]",
@@ -74,6 +117,9 @@ export default tseslint.config(
       "scripts/**",
       "*.config.ts",
       "*.config.mjs",
+      "worker-configuration.d.ts",
+      "worker-configuration.control-plane.d.ts",
+      ".wrangler/**",
     ],
   },
 
@@ -183,6 +229,47 @@ export default tseslint.config(
     },
   },
 
+  {
+    files: WORKER_FILES,
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: "./tsconfig.worker.json",
+      },
+    },
+  },
+
+  {
+    files: CONTROL_PLANE_FILES,
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: "./tsconfig.control-plane.json",
+      },
+    },
+  },
+
+  {
+    files: ["src/**/*.ts"],
+    ignores: [...CONTROL_PLANE_FILES, "src/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: CONTROL_PLANE_FENCE }],
+    },
+  },
+
+  {
+    files: WORKER_ENTRY_FILES,
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...WORKER_ENTRY_SYNTAX_RESTRICTIONS,
+        ...RAW_JSON_PARSE_RESTRICTION,
+        ...BARE_ERROR_RESTRICTION,
+        ...LOCALE_DETERMINISM_RESTRICTIONS,
+      ],
+    },
+  },
+
   // Single owner of JSON.parse: exempts ONLY RAW_JSON_PARSE_RESTRICTION
   {
     files: ["src/parsing.ts"],
@@ -219,6 +306,7 @@ export default tseslint.config(
               message:
                 "Domain modules must not import adapters. Pass ports or data into pure domain functions instead.",
             },
+            ...CONTROL_PLANE_FENCE,
           ],
         },
       ],

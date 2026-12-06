@@ -6,59 +6,62 @@ import {
   type Resource,
   type ResourceId,
   resourceIdSchema,
-  resourceSchema,
 } from "../../contracts.ts";
 import {
+  configuredIntrinsics,
+  type IntrinsicDescriptors,
   type IntrinsicEffect,
+  type IntrinsicEvent,
   intrinsicStateAt,
+  isVersionedIntrinsic,
   transitionIntrinsic,
+  type VersionedIntrinsic,
 } from "../../domain/intrinsic-lifecycle.ts";
-import { isReservedId } from "../../domain/resource-id.ts";
-import { ValidationError } from "../../errors.ts";
+import { AppError, ValidationError } from "../../errors.ts";
 import {
   type GraphTransaction,
   intrinsicProps,
   type IntrinsicRevision,
-  stateId,
+  nodeProps,
+  type StoredNode,
 } from "../../graph.ts";
-import { assertNever, requireDefined } from "../../result.ts";
-import { resourceFrom } from "./revision.ts";
-import { registerIdentity, scopeState } from "./scope.ts";
+import { assertNever } from "../../result.ts";
+import { latestRevisionNode, resourceFrom } from "./revision.ts";
+import {
+  advanceScope,
+  registerIdentity,
+  registerType,
+  scopeState,
+} from "./scope.ts";
 
-function parseIntrinsicRow(
-  row: Readonly<{ kind: unknown; id: unknown; meta: unknown }>,
-) {
-  const { kind: _kind, id: _id, meta: _meta, ...props } = row;
-  return intrinsicProps.parse(props);
+function storedIntrinsic(node: StoredNode) {
+  const row = nodeProps(intrinsicProps, node);
+  const resource = resourceFrom(row);
+  if (!isVersionedIntrinsic(resource))
+    throw new AppError("internal", "Invalid intrinsic revision in TypeGraph");
+  return { ...row, resource };
 }
 
 type IntrinsicCoordinate = Readonly<{ id: ResourceId; cut: number }>;
 
-function latestIntrinsic(
+async function latestIntrinsic(
   tx: GraphTransaction,
   { id, cut }: IntrinsicCoordinate,
 ) {
-  return tx
-    .query()
-    .from("BdpIntrinsicRevision", "r")
-    .whereNode("r", (r) => r.resourceId.eq(id))
-    .whereNode("r", (r) => r.ordinal.lte(cut))
-    .orderBy("r", "ordinal", "desc")
-    .limit(1)
-    .select(({ r }) => r)
-    .execute();
+  const node = await latestRevisionNode(tx, {
+    kind: "BdpIntrinsicRevision",
+    id,
+    cut,
+  });
+  return node === undefined ? undefined : storedIntrinsic(node);
 }
 
 export async function intrinsicAt(
   tx: GraphTransaction,
   input: IntrinsicCoordinate,
 ): Promise<Resource | undefined> {
-  const [node] = await latestIntrinsic(tx, input);
-  if (node === undefined) return undefined;
-  const row = parseIntrinsicRow(node);
-  return intrinsicStateAt(row, input.cut).phase === "active" ?
-      resourceFrom(row)
-    : undefined;
+  const state = intrinsicStateAt(await latestIntrinsic(tx, input), input.cut);
+  return state.phase === "active" ? state.resource : undefined;
 }
 
 function nodeId(ref: Readonly<{ id: ResourceId; revision: string }>) {
@@ -70,104 +73,43 @@ function nodeId(ref: Readonly<{ id: ResourceId; revision: string }>) {
 export async function pinnedIntrinsic(
   tx: GraphTransaction,
   ref: Readonly<{ id: ResourceId; revision: string }>,
-): Promise<Resource | undefined> {
+): Promise<VersionedIntrinsic | undefined> {
   const row = await tx.nodes.BdpIntrinsicRevision.getById(nodeId(ref));
-  return row === undefined ? undefined : resourceFrom(parseIntrinsicRow(row));
-}
-
-type Descriptor = Readonly<{ resource: Resource; revision: string }>;
-
-function desiredIntrinsics(
-  resources: ReadonlyArray<Resource>,
-): Map<ResourceId, Descriptor> {
-  const desired = new Map<ResourceId, Descriptor>();
-  for (const input of resources) {
-    const resource = resourceSchema.parse(input);
-    const id = resourceIdSchema.parse(resource.id.id);
-    const revision = resource.id.rev;
-    if (
-      !isReservedId(id) ||
-      desired.has(id) ||
-      revision === undefined ||
-      resource.id.scope !== undefined ||
-      resource.storageClass !== "intrinsic" ||
-      resource.retired === true
-    ) {
-      throw new ValidationError(
-        "Expected unique local versioned intrinsic resources",
-      );
-    }
-    desired.set(id, { resource, revision });
-  }
-  return desired;
-}
-
-function verifyDescriptor(stored: Resource, incoming: Resource): void {
-  if (
-    JSON.stringify({ ...stored, id: incoming.id }) !== JSON.stringify(incoming)
-  ) {
-    throw new ValidationError(
-      "Intrinsic revision already identifies a different resource",
-    );
-  }
+  return row === undefined ? undefined : storedIntrinsic(row).resource;
 }
 
 type Activation = Readonly<{
   tx: GraphTransaction;
   id: ResourceId;
   ordinal: number;
-  active: Readonly<{ nodeId: string; resource: Resource }> | undefined;
-  configured: Descriptor | undefined;
 }>;
 
 async function applyEffect(
-  activation: Activation,
+  { tx, id, ordinal }: Activation,
   effect: IntrinsicEffect,
 ): Promise<void> {
-  const { tx, id, ordinal, active, configured } = activation;
   switch (effect.kind) {
-    case "verify":
-      verifyDescriptor(
-        requireDefined(active, "Active intrinsic missing").resource,
-        requireDefined(configured, "Configured intrinsic missing").resource,
-      );
-      return;
     case "register":
       await registerIdentity(tx, { id, source: "intrinsic", ordinal });
       return;
     case "end":
       await tx.nodes.BdpIntrinsicRevision.update(
-        asNodeId<typeof IntrinsicRevision>(
-          requireDefined(active, "Active intrinsic missing").nodeId,
-        ),
+        nodeId({ id, revision: effect.revision }),
         { endedAt: ordinal },
       );
       return;
     case "append": {
-      const { descriptorRevision } = effect;
-      const { resource } = requireDefined(
-        configured,
-        "Configured intrinsic missing",
-      );
-      // A reactivated descriptor keeps its earlier pinned revision intact.
-      const known = await pinnedIntrinsic(tx, {
-        id,
-        revision: descriptorRevision,
-      });
-      if (known !== undefined) verifyDescriptor(known, resource);
-      const revision = known === undefined ? descriptorRevision : randomUUID();
+      const { descriptorRevision, resource } = effect;
       await tx.nodes.BdpIntrinsicRevision.create(
         {
           ordinal,
           resourceId: id,
-          representation: JSON.stringify({
-            ...resource,
-            id: { id, rev: revision },
-          }),
+          representation: JSON.stringify(resource),
           descriptorRevision,
         },
-        { id: nodeId({ id, revision }) },
+        { id: nodeId({ id, revision: resource.id.rev }) },
       );
+      await registerType(tx, { id, type: resource.type });
       return;
     }
     default:
@@ -175,18 +117,40 @@ async function applyEffect(
   }
 }
 
+async function configurationEvent(
+  tx: GraphTransaction,
+  input: Readonly<{
+    id: ResourceId;
+    descriptor: VersionedIntrinsic | undefined;
+  }>,
+): Promise<IntrinsicEvent> {
+  const { id, descriptor } = input;
+  if (descriptor === undefined) return { kind: "withdraw" };
+  return {
+    kind: "activate",
+    descriptor,
+    earlier: await pinnedIntrinsic(tx, { id, revision: descriptor.id.rev }),
+    freshRevision: randomUUID(),
+  };
+}
+
 export async function activateIntrinsics(
   tx: GraphTransaction,
-  resources: ReadonlyArray<Resource>,
+  descriptors: IntrinsicDescriptors,
   beforeCommit: (() => void) | undefined,
 ): Promise<void> {
-  const desired = desiredIntrinsics(resources);
+  const configured = new Map(
+    configuredIntrinsics(descriptors).map((descriptor) => [
+      resourceIdSchema.parse(descriptor.id.id),
+      descriptor,
+    ]),
+  );
   const existing = await tx.nodes.BdpInventory.find({
     where: (node) => node.source.eq("intrinsic"),
   });
   const ids = new Set([
     ...existing.map((node) => resourceIdSchema.parse(node.resourceId)),
-    ...desired.keys(),
+    ...configured.keys(),
   ]);
   const state = await scopeState(tx);
   // Materialized descriptors share snapshot semantics but are outside the durable changefeed.
@@ -194,37 +158,22 @@ export async function activateIntrinsics(
   const ordinal = cut + 1;
   let changed = false;
   for (const id of ids) {
-    const configured = desired.get(id);
-    const [node] = await latestIntrinsic(tx, { id, cut });
-    const latest = node === undefined ? undefined : parseIntrinsicRow(node);
-    const current = intrinsicStateAt(latest, cut);
-    const { effects } = transitionIntrinsic(
-      current,
-      configured === undefined ?
-        { kind: "withdraw" }
-      : { kind: "activate", descriptorRevision: configured.revision },
+    const step = transitionIntrinsic(
+      intrinsicStateAt(await latestIntrinsic(tx, { id, cut }), cut),
+      await configurationEvent(tx, { id, descriptor: configured.get(id) }),
     );
-    const activation: Activation = {
-      tx,
-      id,
-      ordinal,
-      active:
-        (
-          current.phase === "active" &&
-          node !== undefined &&
-          latest !== undefined
-        ) ?
-          { nodeId: node.id, resource: resourceFrom(latest) }
-        : undefined,
-      configured,
-    };
-    for (const effect of effects) {
-      await applyEffect(activation, effect);
-      if (effect.kind !== "verify") changed = true;
+    if (!step.ok) {
+      throw new ValidationError(
+        "Intrinsic revision already identifies a different resource",
+        { cause: step.error },
+      );
     }
+    for (const effect of step.value.effects)
+      await applyEffect({ tx, id, ordinal }, effect);
+    if (step.value.effects.length > 0) changed = true;
   }
   if (changed) {
-    await tx.nodes.BdpScopeState.update(stateId, { intrinsicOrdinal: ordinal });
+    await advanceScope(tx, { intrinsicOrdinal: ordinal });
     beforeCommit?.();
   }
 }

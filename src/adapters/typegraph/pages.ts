@@ -4,12 +4,13 @@ import { asNodeId } from "@nicia-ai/typegraph";
 import { z } from "zod";
 
 import {
-  type ChangeEvent,
   type Fault,
+  type Filter,
+  type PageLimit,
   type Resource,
   resourceIdSchema,
 } from "../../contracts.ts";
-import { pageLimit, pageOf } from "../../domain/page.ts";
+import { pageOf } from "../../domain/page.ts";
 import { canonicalFilter, matchesFilter } from "../../domain/resource-value.ts";
 import {
   type GraphTransaction,
@@ -17,9 +18,15 @@ import {
   inventoryProps,
   inventorySourceSchema,
   orderKey,
+  typeKeys,
 } from "../../graph.ts";
 import { err, ok, type Result } from "../../result.ts";
-import type { BdpStore, Page, PageRequest } from "../../store.ts";
+import type {
+  BdpStore,
+  ChangePage,
+  SnapshotPage,
+  SnapshotRequest,
+} from "../../store.ts";
 import {
   type CursorOf,
   decodeCursor,
@@ -27,13 +34,13 @@ import {
   type Stream,
 } from "./cursor.ts";
 import { intrinsicAt } from "./intrinsics.ts";
-import { eventFrom, parseRevisionRow, resourceFrom } from "./revision.ts";
-import { currentAt, scopeState } from "./scope.ts";
+import { changeEventOf, currentAt, resourceFrom } from "./revision.ts";
+import { scopeState } from "./scope.ts";
 
 type Snapshot<S extends "list" | "revisions"> = Readonly<{
   snapshot: number;
   intrinsicSnapshot: number;
-  limit: number;
+  limit: PageLimit;
   key: string;
   resume: CursorOf[S] | undefined;
 }>;
@@ -41,12 +48,10 @@ type Snapshot<S extends "list" | "revisions"> = Readonly<{
 // The first page captures the snapshot cut; a continuation reuses the one in its cursor.
 async function readSnapshot<S extends "list" | "revisions">(
   tx: GraphTransaction,
-  request: PageRequest & Readonly<{ stream: Stream<S> }>,
+  request: SnapshotRequest & Readonly<{ stream: Stream<S> }>,
 ): Promise<Result<Snapshot<S>, Fault>> {
-  const count = pageLimit(request.limit);
-  if (!count.ok) return count;
   const state = await scopeState(tx);
-  const common = { key: state.key, limit: count.value };
+  const common = { key: state.key, limit: request.limit };
   if (request.after === undefined) {
     return ok({
       ...common,
@@ -70,10 +75,57 @@ async function readSnapshot<S extends "list" | "revisions">(
   });
 }
 
+type Candidates = Readonly<{
+  filter: Filter;
+  after: string;
+  limit: number;
+}>;
+
+// The next identities in order that the filter can match. An is-type filter
+// reads the type index, so identities that never held a matching type cost
+// nothing; every condition is still checked against the state at the cut.
+function candidates(tx: GraphTransaction, input: Candidates) {
+  const { filter, after, limit } = input;
+  const typed = filter.find((condition) => condition.kind === "is-type");
+  if (typed === undefined)
+    return tx
+      .query()
+      .from("BdpInventory", "i")
+      .whereNode("i", (i) => i.orderKey.gt(after))
+      .orderBy("i", "orderKey", "asc")
+      .limit(limit)
+      .select(({ i }) => ({
+        resourceId: i.resourceId,
+        source: i.source,
+        orderKey: i.orderKey,
+        firstOrdinal: i.firstOrdinal,
+      }))
+      .execute();
+  const keys = typeKeys({ type: typed.type, match: typed.match ?? "prefix" });
+  return tx
+    .query()
+    .from("BdpTyped", "t")
+    .whereNode("t", (t) =>
+      keys.match === "exact" ?
+        t.typeKey.eq(keys.key)
+      : t.typeKey.gte(keys.from).and(t.typeKey.lt(keys.to)),
+    )
+    .whereNode("t", (t) => t.orderKey.gt(after))
+    .orderBy("t", "orderKey", "asc")
+    .limit(limit)
+    .select(({ t }) => ({
+      resourceId: t.resourceId,
+      source: t.source,
+      orderKey: t.orderKey,
+      firstOrdinal: t.firstOrdinal,
+    }))
+    .execute();
+}
+
 export async function listPage(
   tx: GraphTransaction,
   input: Parameters<BdpStore["list"]>[0],
-): Promise<Result<Page<Resource>, Fault>> {
+): Promise<Result<SnapshotPage<Resource>, Fault>> {
   const filter = input.where ?? [];
   const stream = {
     stream: "list",
@@ -88,26 +140,17 @@ export async function listPage(
   let after = resume === undefined ? "" : orderKey(resume.afterId);
   const rows: Resource[] = [];
   while (rows.length <= limit) {
-    const candidates = await tx
-      .query()
-      .from("BdpInventory", "i")
-      .whereNode("i", (i) => i.orderKey.gt(after))
-      .orderBy("i", "orderKey", "asc")
-      .limit(batchSize)
-      .select(({ i }) => ({
-        resourceId: i.resourceId,
-        source: i.source,
-        orderKey: i.orderKey,
-        firstOrdinal: i.firstOrdinal,
-      }))
-      .execute();
-    for (const node of candidates) {
+    const batch = await candidates(tx, { filter, after, limit: batchSize });
+    for (const node of batch) {
       const {
         resourceId: id,
         source,
         orderKey: next,
         firstOrdinal,
       } = inventoryProps.parse(node);
+      // An identity that held two matching types appears once per type, each
+      // time with its own inventory entry.
+      if (next === after) continue;
       after = next;
       const cut = source === "intrinsic" ? intrinsicSnapshot : snapshot;
       if (firstOrdinal > cut) continue;
@@ -123,7 +166,7 @@ export async function listPage(
       rows.push(current);
       if (rows.length > limit) break;
     }
-    if (candidates.length < batchSize) break;
+    if (batch.length < batchSize) break;
   }
   return ok(
     pageOf({
@@ -159,7 +202,7 @@ const historyRows = z
 export async function revisionsPage(
   tx: GraphTransaction,
   input: Parameters<BdpStore["revisions"]>[0],
-): Promise<Result<Page<Resource>, Fault>> {
+): Promise<Result<SnapshotPage<Resource>, Fault>> {
   const { id } = input;
   const stream = { stream: "revisions", selection: id } as const;
   const resolved = await readSnapshot(tx, { ...input, stream });
@@ -213,25 +256,23 @@ export async function revisionsPage(
 export async function pullPage(
   tx: GraphTransaction,
   input: Parameters<BdpStore["pull"]>[0],
-): Promise<Result<Page<ChangeEvent>, Fault>> {
-  const { after, from, limit } = input;
-  const count = pageLimit(limit);
-  if (!count.ok) return count;
+): Promise<Result<ChangePage, Fault>> {
+  const { start, limit } = input;
   if (
-    from !== undefined &&
-    (after !== undefined || !Number.isSafeInteger(from) || from < 0)
+    start.kind === "ordinal" &&
+    (!Number.isSafeInteger(start.from) || start.from < 0)
   ) {
     return err({
       code: "invalid-parameter",
-      detail: "from must be a non-negative ordinal and cannot accompany after",
+      detail: "from must be a non-negative ordinal",
     });
   }
   const { key, ordinal } = await scopeState(tx);
   const stream = { stream: "changes", selection: "sys/changes" } as const;
   const decoded =
-    after === undefined ?
-      ok({ afterOrdinal: Math.max(0, (from ?? 1) - 1) })
-    : decodeCursor({ key, token: after, stream });
+    start.kind === "ordinal" ?
+      ok({ afterOrdinal: Math.max(0, start.from - 1) })
+    : decodeCursor({ key, token: start.after, stream });
   if (!decoded.ok) return decoded;
   const position = decoded.value.afterOrdinal;
   const rows = await tx
@@ -239,10 +280,10 @@ export async function pullPage(
     .from("BdpRevision", "r")
     .whereNode("r", (r) => r.ordinal.gt(position))
     .orderBy("r", "ordinal", "asc")
-    .limit(count.value)
+    .limit(limit)
     .select(({ r }) => r)
     .execute();
-  const items = rows.map(parseRevisionRow).map(eventFrom);
+  const items = rows.map(changeEventOf);
   const afterOrdinal = items.at(-1)?.ordinal ?? position;
   return ok({
     items,
