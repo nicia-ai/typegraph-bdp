@@ -7,7 +7,7 @@
           "selector": true
         },
         "list": {
-          "conditions": ["compare", "has", "missing", "isType"],
+          "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
@@ -59,7 +59,7 @@
           "selector": true
         },
         "list": {
-          "conditions": ["compare", "has", "missing", "isType"],
+          "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
@@ -113,7 +113,7 @@
           "selector": true
         },
         "list": {
-          "conditions": ["compare", "has", "missing", "isType"],
+          "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
@@ -166,7 +166,7 @@
           "selector": true
         },
         "list": {
-          "conditions": ["compare", "has", "missing", "isType"],
+          "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
@@ -237,7 +237,7 @@
           "selector": true
         },
         "list": {
-          "conditions": ["compare", "has", "missing", "isType"],
+          "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
@@ -250,7 +250,7 @@
         "idModel": "reusable"
       }
     },
-    "features": ["type-packages"],
+    "features": [],
     "limits": {}
   }
 }

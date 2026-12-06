@@ -335,8 +335,8 @@ async function handleRevisions(
   }
 }
 
-// Only the changefeed is pullable; any other existing resource is a channel
-// that refuses the pull.
+// `GET /{channel}/-/pull`. Only the changefeed is pullable; any other existing
+// resource refuses the pull, and an absent one is not found.
 async function handlePull(
   exchange: Exchange,
   read: Extract<Read, { kind: "pull" }>,

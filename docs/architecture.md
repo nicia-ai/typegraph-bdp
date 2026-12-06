@@ -53,7 +53,7 @@ Closing a TypeGraph store closes and releases its backend once, however often or
 | `src/adapters/nicia.ts` | Open a record service only once the Brain address resolves to the configured Brain ID, validate upstream responses, and project full receipted point reads |
 | `src/adapters/graph-scope.ts` | Serve an existing TypeGraph graph read-only: nodes and edges as typed resources, listed by kind in each kind's id order |
 | `src/adapters/graph-scope/records.ts` | Project graph records as BDP resources, leaving out each one whose id or endpoint BDP cannot address |
-| `src/adapters/graph-scope/type-defs.ts` | Lower each kind's Zod schema to a BDP `TypeDef` and name types by the kebab-case kind path |
+| `src/adapters/graph-scope/type-schemas.ts` | Generate each kind's JSON Schema from its Zod schema and name types by the kebab-case kind path |
 | `src/parsing.ts` | Parse JSON once and validate it with the schema for its boundary |
 
 The JSON parser compares each numeric wire token with its serialized value. A write that would lose precision
@@ -89,5 +89,6 @@ headers. The handler answers `OPTIONS` before `authorize` because browsers send 
 Authorization reads request headers such as `Authorization`, never cookies, so the wildcard grants no credentialed
 access. Replies carry `Vary: Accept, format` because reads negotiate their transport on those headers.
 BDP binds `format` as a header; its query spelling selects the same transport, so `?format=page` reads a resource as
-the header does. Only a streamed transport or a channel control (`after`, `from`, `limit`, `where`) makes a resource
-read a pull. Every `405` carries an `Allow` header naming `OPTIONS` and the methods the scope offers at that path.
+the header does. A channel's events are read through the action fence, `GET /{channel}/-/pull`; a bare resource path
+is always a `get`, so `GET /sys/changes` reads the channel descriptor, and a bare read refuses a streamed transport
+and any feed control. Every `405` carries an `Allow` header naming `OPTIONS` and the methods the scope offers at that path.

@@ -24,8 +24,7 @@ const unsupported = { status: 405, code: "capability-not-supported" } as const;
 const notPullable = { status: 405, code: "channel-not-pullable" } as const;
 
 // Each primitive whose absence from `core` capabilities a request can witness,
-// with a request that would invoke it on the sample. Pull is discovered per
-// channel, so a scope without it answers its channel path as missing instead.
+// with a request that would invoke it on the sample.
 const primitives = {
   list: () => ["-/list"],
   create: () => [
@@ -46,11 +45,12 @@ const primitives = {
   ],
   delete: (id: string) => [id, { method: "DELETE" }],
   revisions: (id: string) => [`${id}/-/revisions`],
+  pull: (id: string) => [`${id}/-/pull`],
   call: (id: string) => [`${id}/-/call`, { method: "POST", body: "{}" }],
   cancel: (id: string) => [`${id}/-/cancel`, { method: "POST" }],
   export: () => ["-/export"],
   import: () => ["-/import", { method: "POST", body: "" }],
-  push: () => ["sys/changes", { method: "POST", body: "" }],
+  push: () => ["sys/changes/-/push", { method: "POST", body: "" }],
 } as const satisfies Readonly<
   Record<string, (id: string) => readonly [string, RequestInit?]>
 >;
@@ -62,7 +62,9 @@ const offeredReads = (scope: ConformanceScope): ReadonlyArray<string> => [
   ...(advertises(scope, "core.revisions") ?
     [`${scope.sample.id}/-/revisions`]
   : []),
-  ...(advertises(scope, "core.pull") ? ["sys/changes"] : []),
+  ...(advertises(scope, "core.pull") ?
+    ["sys/changes", "sys/changes/-/pull"]
+  : []),
 ];
 
 const discovery: Case = async (scope) => {
@@ -342,22 +344,22 @@ const pages: Case = async (scope) => {
     }
   }
   if (advertises(scope, "core.pull")) {
-    const feed = await send("sys/changes?from=0&limit=2");
+    const feed = await send("sys/changes/-/pull?from=0&limit=2");
     expect(
       (await bodyOf(feed, z.looseObject({ cursor: z.string() }))).cursor,
     ).toBeTruthy();
-    await expectProblem(await send("sys/changes?from=0&after=next"), {
+    await expectProblem(await send("sys/changes/-/pull?from=0&after=next"), {
       status: 400,
       code: "malformed-request",
     });
     if (!advertises(scope, "core.pull.selector"))
       await expectProblem(
-        await send("sys/changes?from=0&include=/type"),
+        await send("sys/changes/-/pull?from=0&include=/type"),
         invalidParameter,
       );
     if (!advertises(scope, "core.pull.sse"))
       await expectProblem(
-        await send("sys/changes", { headers: { format: "sse" } }),
+        await send("sys/changes/-/pull", { headers: { format: "sse" } }),
         invalidParameter,
       );
   }
@@ -406,6 +408,7 @@ const methodAllow: Case = async (scope) => {
     ["-/list", "POST", offered("list", reads)],
     ["-/create", "GET", offered("create", ["POST"])],
     [`${sample.id}/-/revisions`, "POST", offered("revisions", reads)],
+    [`${sample.id}/-/pull`, "POST", offered("pull", reads)],
     ["-/export", "GET", []],
     [
       sample.id,
@@ -434,12 +437,12 @@ const methodAllow: Case = async (scope) => {
 };
 
 // The `format` binding is a header; its query spelling selects the same
-// transport, so the two answer a read alike. A point read refuses a pull: as a
-// channel that is not pullable where the scope offers Pull, and as an
-// unsupported primitive where it does not.
+// transport, so the two answer a read alike. A bare path is always `get`: it
+// serves JSON only and takes no feed controls. The feed is read through the
+// `pull` fence, where a resource that is not a source channel refuses it, and
+// a scope without Pull refuses the primitive.
 const transportQuery: Case = async (scope) => {
   const { sample, send } = scope;
-  const refusal = advertises(scope, "core.pull") ? notPullable : unsupported;
   const plain = await send(sample.id);
   const reply = async (response: Response) => ({
     status: response.status,
@@ -458,11 +461,34 @@ const transportQuery: Case = async (scope) => {
     else
       await expectProblem(
         await send(`${sample.id}?format=${format}`),
-        refusal,
+        invalidParameter,
         format,
       );
   }
-  await expectProblem(await send(`${sample.id}?limit=1`), refusal);
+  await expectProblem(await send(`${sample.id}?limit=1`), {
+    status: 400,
+    code: "malformed-request",
+  });
+  await expectProblem(
+    await send(`${sample.id}/-/pull`),
+    advertises(scope, "core.pull") ? notPullable : unsupported,
+  );
+  if (advertises(scope, "core.pull")) {
+    await expectProblem(await send(`${MISSING_ID}/-/pull`), {
+      status: 404,
+      code: "resource-not-found",
+    });
+    const descriptor = await bodyOf(await send("sys/changes"), resourceSchema);
+    expect(descriptor).toMatchObject({
+      id: { id: "sys/changes" },
+      type: "channel",
+      body: { direction: "source" },
+    });
+    await expectProblem(await send("sys/changes?from=0"), {
+      status: 400,
+      code: "malformed-request",
+    });
+  }
 };
 
 export const readCases: Readonly<Record<string, Case>> = {

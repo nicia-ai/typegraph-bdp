@@ -20,7 +20,10 @@ function allowedAt(route: Route, service: Service): ReadonlyArray<string> {
         : []
       );
     case "resource-action":
-      return route.action === "revisions" && service.revisions !== undefined ?
+      return (
+          (route.action === "revisions" && service.revisions !== undefined) ||
+            (route.action === "pull" && service.pull !== undefined)
+        ) ?
           reads
         : [];
     case "resource":

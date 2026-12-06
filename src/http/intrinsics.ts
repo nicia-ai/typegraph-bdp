@@ -9,8 +9,8 @@ import { isReservedId } from "../domain/resource-id.ts";
 import type { ScopeModel } from "./handler.ts";
 import { localUrl } from "./route.ts";
 
-// Every condition the filter vocabulary names, in its capability spelling.
-const listConditions = ["compare", "has", "missing", "isType"] as const;
+// Every condition the filter vocabulary names, spelled as its wire `kind`.
+const listConditions = ["compare", "has", "missing", "is-type"] as const;
 
 type RevisionModel = "versioned" | "unversioned";
 

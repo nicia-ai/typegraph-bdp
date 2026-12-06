@@ -1,5 +1,4 @@
 import type { ResourceId, Revision } from "../contracts.ts";
-import { capabilitiesId, changesId } from "../domain/intrinsic-lifecycle.ts";
 import { assertNever, err, ok } from "../result.ts";
 import { type Input, readPin, validateQuery } from "./input.ts";
 import { invalid, unsupported } from "./responses.ts";
@@ -14,36 +13,28 @@ export type Read =
   | Readonly<{ kind: "resource"; id: ResourceId }>
   | Readonly<{ kind: "pinned"; id: ResourceId; revision: Revision }>;
 
-// The query controls only a channel read takes; a resource read named with any
-// of them is a pull. `format` is not one: it selects a transport, read alike
-// from its header and its query parameter.
-const pullControls = ["after", "from", "limit", "filter", "where"] as const;
-
-// A resource path reads as a channel when it asks for a stream or names a pull
-// control. The changefeed is a channel unless a revision pins its descriptor,
-// and the capabilities resource never is one.
-function readsAsPull(
-  input: Readonly<{ id: ResourceId; url: URL; transport: Transport }>,
-): boolean {
-  const { id, url, transport } = input;
-  if (id === capabilitiesId) return false;
-  return (
-    transport !== "page" ||
-    pullControls.some((name) => url.searchParams.has(name)) ||
-    (id === changesId && !url.searchParams.has("revision"))
-  );
-}
+// A bare resource path is always `get`: a channel's events are pulled through
+// the action fence, so its bare path reads the channel's descriptor. `format`
+// is read alike from its header and its query parameter.
+const getParameters = [
+  "revision",
+  "include",
+  "omit",
+  "expand",
+  "select",
+  "format",
+] as const;
 
 function readResource(
   input: Readonly<{ id: ResourceId; request: Request; url: URL }>,
 ): Input<Read> {
   const { id, request, url } = input;
+  const query = validateQuery(url, getParameters);
+  if (!query.ok) return query;
   const transport = readTransport(request, url);
   if (!transport.ok) return transport;
-  if (readsAsPull({ id, url, transport: transport.value }))
-    return ok({ kind: "pull", id, transport: transport.value });
   if (transport.value !== "page")
-    return err(invalid("Only JSON is offered for this resource"));
+    return err(invalid("Only JSON is offered for a resource read"));
   const revision = readPin(url);
   if (!revision.ok) return revision;
   return ok(
@@ -51,6 +42,16 @@ function readResource(
       { kind: "resource", id }
     : { kind: "pinned", id, revision: revision.value },
   );
+}
+
+function readPull(
+  input: Readonly<{ id: ResourceId; request: Request; url: URL }>,
+): Input<Read> {
+  const { id, request, url } = input;
+  const transport = readTransport(request, url);
+  return transport.ok ?
+      ok({ kind: "pull", id, transport: transport.value })
+    : transport;
 }
 
 export function classifyRead(
@@ -73,13 +74,13 @@ export function classifyRead(
             ),
           );
     case "resource-action":
-      return route.action === "revisions" ?
-          ok({ kind: "history", id: route.id })
-        : err(
-            unsupported(
-              `${route.action} is unsupported with ${request.method}`,
-            ),
-          );
+      if (route.action === "revisions")
+        return ok({ kind: "history", id: route.id });
+      if (route.action === "pull")
+        return readPull({ id: route.id, request, url });
+      return err(
+        unsupported(`${route.action} is unsupported with ${request.method}`),
+      );
     case "resource":
       return readResource({ id: route.id, request, url });
     default:

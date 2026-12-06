@@ -1,10 +1,10 @@
 {
-  "commit": "38eedfb480ca6268894c121dc9281f521091e6f8",
+  "commit": "02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2",
   "source": "specs/src/core/core.lumen",
   "obligations": [
     {
       "id": "lumen:Scope:1",
-      "lines": [105, 108],
+      "lines": [106, 109],
       "sha256": "77b575c495af7eaca80ce63a91e3bbfa76d1b168a83a45489f4c1c16bc452f86",
       "status": "partial",
       "evidence": ["wire.authority", "nicia.point-read", "graph.resources"],
@@ -12,7 +12,7 @@
     },
     {
       "id": "lumen:Rev:1",
-      "lines": [116, 116],
+      "lines": [117, 117],
       "sha256": "407eecb16ddaa6ce753b1408b0454064d9e4d50d7aa1700f55e6622205c7530e",
       "requires": ["scope.revisionModel=versioned"],
       "status": "covered",
@@ -20,7 +20,7 @@
     },
     {
       "id": "lumen:Rev:2",
-      "lines": [117, 117],
+      "lines": [118, 118],
       "sha256": "1108ab3aea21530192abe91cc6a6bea50ac29f156fe0201b0a43d071fefbfbd0",
       "requires": ["scope.revisionModel=versioned"],
       "status": "covered",
@@ -28,7 +28,7 @@
     },
     {
       "id": "lumen:Digest:1",
-      "lines": [140, 140],
+      "lines": [141, 141],
       "sha256": "bf4b31edbbf98e94c1835b2ad603b4b5790ca939885e204feadd35363a065720",
       "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
@@ -37,7 +37,7 @@
     },
     {
       "id": "lumen:get:1",
-      "lines": [173, 173],
+      "lines": [174, 174],
       "sha256": "0f264432b6950a51af248d7c8daf5efe8b07559d045071a23be8ddd6227c6b67",
       "status": "partial",
       "evidence": [
@@ -50,7 +50,7 @@
     },
     {
       "id": "lumen:get:2",
-      "lines": [174, 174],
+      "lines": [175, 175],
       "sha256": "32d738330bd5ee30e69116bf553df7b00bd4a4452dc367f6ee6b8f508b00229c",
       "requires": ["feature:authorization-view"],
       "status": "partial",
@@ -59,7 +59,7 @@
     },
     {
       "id": "lumen:pinned:1",
-      "lines": [191, 191],
+      "lines": [192, 192],
       "sha256": "0f866221a04a31c78ec608436cddf3f1a843f8a1d6e0fa4e94cbed423c211fd6",
       "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
@@ -67,8 +67,16 @@
       "reason": "Local revision lookups are tested. No test supplies an external digest as a Rev."
     },
     {
+      "id": "lumen:unpinned:1",
+      "lines": [197, 197],
+      "sha256": "685433b03b70704c0f1b3e5394bd4a59925f397d434fdb6246eb2d3b8eec87c0",
+      "status": "partial",
+      "evidence": ["wire.authority", "graph.type-schemas"],
+      "reason": "Unpinned references the scope emits omit rev, and a reference's rev must be a string. No check submits rev: null."
+    },
+    {
       "id": "lumen:rep:1",
-      "lines": [215, 215],
+      "lines": [217, 217],
       "sha256": "f279ca205dad67e88de3d59928c23f0bcd205281cb126fc8b6193aa44a5d8448",
       "status": "partial",
       "evidence": [
@@ -82,8 +90,17 @@
     },
     {
       "id": "lumen:rep:2",
-      "lines": [216, 216],
-      "sha256": "f97d9c129f3a5d59ae032299b1aa57b6760839a8424a201d73daa4957111b899",
+      "lines": [218, 218],
+      "sha256": "a3b26f715e49c4fd81b5d37306d2d247689a98129d1771324e9d7e458c50d791",
+      "requires": ["core.create|core.put|core.patch|core.delete"],
+      "status": "partial",
+      "evidence": ["wire.create-input", "wire.put"],
+      "reason": "Closed create input and ignored service-set PUT members are tested. No installed schema declares a computed or readonly body property."
+    },
+    {
+      "id": "lumen:rep:3",
+      "lines": [219, 219],
+      "sha256": "2e53ac8ed312f2e23304d1e79ab5919a32ce2cd8186b022e7479a73a17694969",
       "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
       "evidence": [
@@ -97,8 +114,15 @@
       "reason": "Tombstone read, history and wire write controls are exercised. No typed generic Get client is exercised."
     },
     {
+      "id": "lumen:ProjectedResource:1",
+      "lines": [247, 247],
+      "sha256": "b4ce1d3ae9336be147cf3c83ea996bb14c871e09dc981290d8185d209811bd1c",
+      "status": "covered",
+      "evidence": ["wire.selector", "wire.selector-pages"]
+    },
+    {
       "id": "lumen:PathString:1",
-      "lines": [258, 258],
+      "lines": [284, 284],
       "sha256": "fb37fe0de50066aa392a79dc0c468d6c88fd9dc3bd59049b2160dcc3cd22a52e",
       "status": "partial",
       "evidence": ["wire.discovery", "wire.intrinsics"],
@@ -106,7 +130,7 @@
     },
     {
       "id": "lumen:PathString:2",
-      "lines": [259, 259],
+      "lines": [285, 285],
       "sha256": "6c140ff445780a4ddad6c6b422307aa693df5b16ea6e495ee3d31da4c987834b",
       "status": "covered",
       "evidence": ["wire.fence", "wire.create", "wire.read"],
@@ -123,34 +147,30 @@
     },
     {
       "id": "lumen:Authority:1",
-      "lines": [264, 264],
-      "sha256": "4ab11cff4b27aebbeb585479ef917b07ff84b2f324868d96cb810f1feea6a280",
+      "lines": [290, 290],
+      "sha256": "878cbc32779c693369da6e2027effbc7750ea66c85cecdaad887b41e03baaabf",
       "status": "partial",
-      "evidence": ["wire.authority"],
-      "reason": "A registered type pins its IANA authority and a supplied authority round-trips. No test submits a later type change to verify the freeze.",
+      "evidence": ["wire.authority", "graph.type-schemas"],
+      "reason": "A registered type pins its IANA authority, a supplied authority round-trips, and the graph scope names its types document unpinned. No test submits a later type change to verify the freeze.",
       "exceptions": {
         "nicia": {
           "status": "gap",
-          "reason": "The Brain projection names its record type without a package authority, and no check pins one."
-        },
-        "graph": {
-          "status": "gap",
-          "reason": "This scope is unversioned, and RevisionModel makes rev absent everywhere, so resources name the types package without the pin this clause requires. The Authority clause and RevisionModel conflict for an unversioned scope."
+          "reason": "The Brain projection names its record type ad hoc, without an authority, so no check reaches the authority rules."
         }
       }
     },
     {
       "id": "lumen:Authority:2",
-      "lines": [265, 265],
-      "sha256": "c0eb6fac95b7b9785bb64951dfb3a8fcf23a4f0d557e5453b6109380bf89c984",
+      "lines": [291, 291],
+      "sha256": "dfbcf03f224c1a050cb32f4c4d1a3e78bafaced1b383b4e2e2ef3403c58a403f",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
       "evidence": ["wire.authority"],
-      "reason": "A registered type and supplied authority are tested. The provider does not install a default package."
+      "reason": "A registered type and supplied authority are tested. The provider installs no default authority."
     },
     {
       "id": "lumen:Provenance:1",
-      "lines": [282, 282],
+      "lines": [304, 304],
       "sha256": "33bab4f1233aa31bdc6aa961da086579bd3f53b50572a123f59eddf1a9374bfd",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -159,7 +179,7 @@
     },
     {
       "id": "lumen:Principal:1",
-      "lines": [304, 304],
+      "lines": [326, 326],
       "sha256": "0dae67ff3cc4afe38ec662ae31f5493ec0cbd9c1ee1f5318004262ed346c449c",
       "requires": ["feature:provenance-principals"],
       "status": "gap",
@@ -167,15 +187,23 @@
     },
     {
       "id": "lumen:IdentityBasis:1",
-      "lines": [316, 316],
+      "lines": [338, 338],
       "sha256": "403f20ae7cb6381126692e0fac7c9bfaaa8aa26c75ea97f700e898226d9a5302",
       "requires": ["feature:provenance-principals"],
       "status": "gap",
       "reason": "Artifact check verifies the unknown-arm lowering. No provider reader test supplies a new identity basis."
     },
     {
+      "id": "lumen:CallerProvenance:1",
+      "lines": [351, 351],
+      "sha256": "9f07a42ee714480c1be06ea17652e1da0f24c412c64b7a798fdb3e60cbb07d33",
+      "requires": ["core.call"],
+      "status": "gap",
+      "reason": "The provider does not offer Call."
+    },
+    {
       "id": "lumen:StorageClass:1",
-      "lines": [329, 329],
+      "lines": [374, 374],
       "sha256": "3a3a44101704c655537c3613c7b788b5971b29203d457c0c37ea791ff1f3b607",
       "status": "partial",
       "evidence": ["wire.intrinsics", "wire.discovery"],
@@ -183,37 +211,37 @@
     },
     {
       "id": "lumen:StorageClass:2",
-      "lines": [330, 330],
+      "lines": [375, 375],
       "sha256": "049c551d584e93cc5cd6e927829ec13c1d26dd534cd35c64e21169d6b900982e",
       "status": "covered",
       "evidence": ["wire.discovery", "wire.read", "wire.lifecycle"]
     },
     {
       "id": "lumen:Timestamp:1",
-      "lines": [342, 342],
+      "lines": [387, 387],
       "sha256": "8ac854362f80895f49dca5b5b93909f364c19b15bc7cc86a7e62689f1a058d98",
       "status": "gap",
       "reason": "No provider test asserts uppercase RFC 3339 separators on all wire timestamps."
     },
     {
       "id": "lumen:rel:1",
-      "lines": [373, 373],
-      "sha256": "cc6cca2be1c035fb29bd0986a33b681e3cdcb150099ccacca9c7c1ed17185bc4",
+      "lines": [427, 427],
+      "sha256": "26d12c292090155eccc6543848b52aee6e3decf7e593cc5f157793f414cc63e9",
       "requires": ["feature:relationship-types"],
       "status": "gap",
       "reason": "The Brain projection exposes point read records without relationship resources."
     },
     {
       "id": "lumen:rel:2",
-      "lines": [374, 374],
-      "sha256": "e060ebf2c820173fed9674aa1fed0d684cd3f1bfed99231aace37244a799e7ca",
+      "lines": [428, 428],
+      "sha256": "bd67cc45b99558d59086aec1d35d685f3f07f826ef4e1a1e0e0c2d5ab886a1b1",
       "requires": ["feature:relationship-types"],
       "status": "gap",
       "reason": "The Brain projection exposes point read records without relationship resources."
     },
     {
       "id": "lumen:rel:3",
-      "lines": [375, 375],
+      "lines": [429, 429],
       "sha256": "715bc808661575d6afa7c8e6707393ac52abd64d542cd5bc2f54698faf1f8fdc",
       "requires": ["feature:relationship-types"],
       "status": "gap",
@@ -221,7 +249,7 @@
     },
     {
       "id": "lumen:Alias:1",
-      "lines": [430, 430],
+      "lines": [486, 486],
       "sha256": "7790a5cbffbcdaf11b2cfc8cecafd2ccf03901619ab33839446453cbe1d9f44d",
       "requires": ["scope.aliases"],
       "status": "gap",
@@ -229,7 +257,7 @@
     },
     {
       "id": "lumen:Alias:2",
-      "lines": [431, 431],
+      "lines": [487, 487],
       "sha256": "5ac964212ba0e5ce2d991eb1a59a69de81e31f17de0b5b49bb032fe74a13cf2a",
       "requires": ["scope.aliases"],
       "status": "gap",
@@ -237,7 +265,7 @@
     },
     {
       "id": "lumen:Alias:3",
-      "lines": [432, 432],
+      "lines": [488, 488],
       "sha256": "c72ef1932ad8a11868f6c695140bbb0022b036fe55017e30800ba40d965cb880",
       "requires": ["scope.aliases"],
       "status": "gap",
@@ -245,59 +273,31 @@
     },
     {
       "id": "lumen:Alias:4",
-      "lines": [433, 433],
+      "lines": [489, 489],
       "sha256": "b211f99ee50af9722a65fa9e326d673770029c36af3fd67e5dfd4b8e826611ac",
       "requires": ["scope.aliases"],
       "status": "gap",
       "reason": "The provider does not offer aliases."
     },
     {
-      "id": "lumen:TypeDef:1",
-      "lines": [478, 478],
-      "sha256": "f1f1e5f16eab1cb47ab85b3aa35cd4b18a7196e70182027bc0f337ec01075265",
-      "requires": ["feature:type-packages"],
-      "status": "partial",
-      "evidence": ["graph.type-defs"],
-      "reason": "Every TypeDef the scope serves is valid, but none refines another, so parent paths and flattening are not exercised."
-    },
-    {
-      "id": "lumen:TypeDef:2",
-      "lines": [483, 483],
-      "sha256": "e2e81f3d0a47d6fd8563b09ffa7b8c8a94275e9f6af06d21c40e6995a112effa",
-      "requires": ["feature:type-packages"],
-      "status": "partial",
-      "evidence": ["graph.type-defs"],
-      "reason": "The scope declares no abstract type, so the instantiation rule is not exercised."
-    },
-    {
-      "id": "lumen:PropertyDeclaration:1",
-      "lines": [491, 491],
-      "sha256": "27af705c50984b34a7a9dc3637fced66f45299cfc7bdc78bea315dcb4c6537d2",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": ["wire.create-input", "wire.put"],
-      "reason": "Closed create and read-only PUT envelope fields are tested. There is no installed schema supplying computed properties."
-    },
-    {
       "id": "lumen:BeadSchema:1",
-      "lines": [513, 513],
-      "sha256": "913954868e87d09107399b07dd8b53a6a350c1ce8920fe1963e47e9be50d0202",
-      "requires": ["feature:type-packages"],
+      "lines": [541, 541],
+      "sha256": "bdb27a4c570113ec48d1bace8da2ef80a167fc5611e99277aa1da319477ed579",
+      "requires": ["feature:bead-schemas"],
       "status": "gap",
-      "reason": "The scope offers no export, and no check lowers a served TypeDef back to JSON Schema."
+      "reason": "No implementation serves a BeadSchema value; the graph scope publishes its types as JSON Schema documents."
     },
     {
-      "id": "lumen:PackageElementRef:1",
-      "lines": [540, 540],
-      "sha256": "c501026625a47b5299e4ad49cf9de97013c429b003854675853c60cf0254d626",
-      "requires": ["feature:type-packages"],
-      "status": "partial",
-      "evidence": ["graph.resources"],
-      "reason": "Resources carry their same-package type with the package authority. No cross-package reference is made."
+      "id": "lumen:TypeRef:1",
+      "lines": [568, 568],
+      "sha256": "39fb9f15df2fe3eb016dba86604d283412f24ebc41d688a668a9aff9f086d99e",
+      "requires": ["feature:bead-schemas"],
+      "status": "gap",
+      "reason": "No implementation serves a BeadSchema value, so no TypeRef is written."
     },
     {
       "id": "lumen:Channel:1",
-      "lines": [576, 576],
+      "lines": [588, 588],
       "sha256": "520a58fabf6641e2fc95771f6fe6569af628cb5987e5b1d8ae848eaf0dd5fd18",
       "requires": ["core.pull"],
       "status": "partial",
@@ -306,7 +306,7 @@
     },
     {
       "id": "lumen:Channel:2",
-      "lines": [577, 577],
+      "lines": [589, 589],
       "sha256": "bf344b1c84bb5df90754ff7e58322ca870b28175f64d975585593ac2b52ca199",
       "requires": ["core.pull"],
       "status": "gap",
@@ -314,7 +314,7 @@
     },
     {
       "id": "lumen:Transport:1",
-      "lines": [654, 654],
+      "lines": [666, 666],
       "sha256": "4bfb61a644508f08d26d9fb37a31260ed1aefbdd023fada18d37ad75419a92a8",
       "requires": ["core.list|core.revisions|core.pull"],
       "status": "covered",
@@ -322,7 +322,7 @@
     },
     {
       "id": "lumen:Transport:2",
-      "lines": [655, 655],
+      "lines": [667, 667],
       "sha256": "cc15f62b207d86ab224df5abb3e9528e71e781fcd1799f42c2f17f67257bc311",
       "requires": ["core.list|core.revisions|core.pull"],
       "status": "covered",
@@ -330,7 +330,7 @@
     },
     {
       "id": "lumen:ReadRequest:1",
-      "lines": [660, 660],
+      "lines": [672, 672],
       "sha256": "2f491f6f5e7d7904769b060f08a181eaab08878e8eb7883be52d8bcf5dff9969",
       "requires": ["core.list|core.revisions|core.pull"],
       "status": "covered",
@@ -338,7 +338,7 @@
     },
     {
       "id": "lumen:ReadRequest:2",
-      "lines": [661, 661],
+      "lines": [673, 673],
       "sha256": "9c43786af7622acb5f083f9b1a68400d7f574cfe176d8df19c7ccf74130c94b3",
       "requires": ["core.list|core.revisions|core.pull"],
       "status": "covered",
@@ -346,7 +346,7 @@
     },
     {
       "id": "lumen:ReadRequest:3",
-      "lines": [662, 662],
+      "lines": [674, 674],
       "sha256": "91c834e2f7d113484a5505bed79f8cfcbd4f1989e2b00b82638be16d93d5ffd1",
       "requires": ["core.list|core.revisions|core.pull"],
       "status": "partial",
@@ -362,7 +362,7 @@
     },
     {
       "id": "lumen:pull:1",
-      "lines": [703, 703],
+      "lines": [715, 715],
       "sha256": "6df178abc7ade60ad82e5721dee586baa73a947786055769f22b8c646e0c745b",
       "requires": ["core.pull"],
       "status": "gap",
@@ -370,16 +370,24 @@
     },
     {
       "id": "lumen:pull:2",
-      "lines": [704, 704],
+      "lines": [716, 716],
       "sha256": "0b637d700dda8a82e900075a2e3185ee82b71efcc359d216bea656e49a9dbe0d",
       "requires": ["core.pull"],
       "status": "partial",
-      "evidence": ["wire.intrinsics"],
-      "reason": "Built-in channel is a resource. No test witnesses both missing and retired channel faults."
+      "evidence": ["wire.intrinsics", "wire.transport-query"],
+      "reason": "The built-in channel is a resource, and pulling an absent channel is not found. No test pulls a retired channel."
+    },
+    {
+      "id": "lumen:pull:3",
+      "lines": [717, 717],
+      "sha256": "53d77735883986c34fecb14a8e8fedd74a1c7445b9397ad9a218727c9deccd8e",
+      "requires": ["core.pull"],
+      "status": "covered",
+      "evidence": ["wire.transport-query", "wire.pages"]
     },
     {
       "id": "lumen:push:1",
-      "lines": [716, 716],
+      "lines": [729, 729],
       "sha256": "4b3bcd8ec2b095ed36743cba4df92edc8bdf3c5ed2e68ddc7b2aaf7757aa536d",
       "requires": ["core.push"],
       "status": "gap",
@@ -387,7 +395,7 @@
     },
     {
       "id": "lumen:push:2",
-      "lines": [717, 717],
+      "lines": [730, 730],
       "sha256": "9b1b2db90bb7e7d9d22d9e4dec1d3d2f00ba006f2f10a959afd82d83ac3f3fc1",
       "requires": ["core.push"],
       "status": "gap",
@@ -395,7 +403,7 @@
     },
     {
       "id": "lumen:push:3",
-      "lines": [718, 718],
+      "lines": [731, 731],
       "sha256": "8e2e35f2a08bd896ebcacb7d56c310e90a973990da4e502398fa07731ebd4217",
       "requires": ["core.push"],
       "status": "gap",
@@ -403,15 +411,23 @@
     },
     {
       "id": "lumen:push:4",
-      "lines": [719, 719],
+      "lines": [732, 732],
       "sha256": "71d784789c80beee4008a3d181604cd56d800e8f5471ecfa5b4025ec3aadbdde",
       "requires": ["core.push"],
       "status": "gap",
       "reason": "The provider does not offer Push."
     },
     {
+      "id": "lumen:push:5",
+      "lines": [733, 733],
+      "sha256": "68e9065a0f335a9e660c7a0951bf525e39aec3c46ef4992025618297ba5c70b2",
+      "requires": ["core.push"],
+      "status": "gap",
+      "reason": "The provider does not offer Push."
+    },
+    {
       "id": "lumen:Operation:1",
-      "lines": [775, 775],
+      "lines": [789, 789],
       "sha256": "4ff9ec19c04c15bc7531a11b5a1684c98d0dbd77cad2bd6612a0d2e801400ddb",
       "requires": ["core.call"],
       "status": "gap",
@@ -419,7 +435,7 @@
     },
     {
       "id": "lumen:Reply:1",
-      "lines": [846, 846],
+      "lines": [860, 860],
       "sha256": "6cb751064625668b42b213efb6855ab8968045cecc4c336e43e090cb9b4ddd9d",
       "requires": ["core.call"],
       "status": "gap",
@@ -427,7 +443,7 @@
     },
     {
       "id": "lumen:Outcome:1",
-      "lines": [871, 871],
+      "lines": [885, 885],
       "sha256": "37eaf6b0cc6e4086f99cc4aca9941650f76466c6d513a55f6b8f13689e3aeb8b",
       "requires": ["core.call"],
       "status": "gap",
@@ -435,7 +451,7 @@
     },
     {
       "id": "lumen:Outcome:2",
-      "lines": [872, 872],
+      "lines": [886, 886],
       "sha256": "2e1ea3ab77770f8f3eb664450c994f995a9b083c69f2f964e276c56a0ea362b1",
       "requires": ["core.call"],
       "status": "gap",
@@ -443,7 +459,7 @@
     },
     {
       "id": "lumen:Outcome:3",
-      "lines": [873, 873],
+      "lines": [887, 887],
       "sha256": "8ffed58f612ba2246cba22300c60b62cc4b7ac9a7c33cae667caf3e922503bbf",
       "requires": ["core.call"],
       "status": "gap",
@@ -451,7 +467,7 @@
     },
     {
       "id": "lumen:Problem:1",
-      "lines": [893, 893],
+      "lines": [907, 907],
       "sha256": "e9c3a4b830df376ba882e321c9ce9e12c1bae1e480f93f0424bb6aa4f3fa795e",
       "status": "partial",
       "evidence": [
@@ -465,7 +481,7 @@
     },
     {
       "id": "lumen:Problem:2",
-      "lines": [894, 894],
+      "lines": [908, 908],
       "sha256": "e9593be83ad349f970083c73ce65d0df468cbc0843a417a37f7f1a9978e61a65",
       "status": "partial",
       "evidence": [
@@ -479,7 +495,7 @@
     },
     {
       "id": "lumen:Problem:3",
-      "lines": [895, 895],
+      "lines": [909, 909],
       "sha256": "41c7a575ace404af2356938c9e016bb278a2d298029a902140c12092151b3e64",
       "status": "partial",
       "evidence": [
@@ -493,7 +509,7 @@
     },
     {
       "id": "lumen:call:1",
-      "lines": [938, 938],
+      "lines": [952, 952],
       "sha256": "e64c8adb9ff15a32dcf3ae3b6c14e3047f4cf56be1f8df4fd9e8479c53a4cad3",
       "requires": ["core.call"],
       "status": "gap",
@@ -501,7 +517,7 @@
     },
     {
       "id": "lumen:call:2",
-      "lines": [939, 939],
+      "lines": [953, 953],
       "sha256": "ccb61385b7353bcba50a3ee14596ee31d0fc7e379a7e58bb0f6ae94693e06192",
       "requires": ["core.call"],
       "status": "gap",
@@ -509,24 +525,15 @@
     },
     {
       "id": "lumen:cancel:1",
-      "lines": [955, 955],
+      "lines": [969, 969],
       "sha256": "31fc7bc1a16e2cf7b5393491fe0c367333a5094173724babfdcfad65d998d407",
       "requires": ["core.cancel"],
       "status": "gap",
       "reason": "The provider does not offer Call or Cancel."
     },
     {
-      "id": "lumen:PackageDef:1",
-      "lines": [970, 970],
-      "sha256": "1c5165912a2986c7edda649398fe20db48087d0cdf94a0ada035669f0a47627c",
-      "requires": ["feature:type-packages"],
-      "status": "partial",
-      "evidence": ["graph.type-defs", "graph.resources"],
-      "reason": "The package is a resource whose identity beads stamp as their authority. That identity is unpinned, because the scope is unversioned and RevisionModel makes rev absent everywhere. The Authority clause and RevisionModel conflict for an unversioned scope."
-    },
-    {
       "id": "lumen:create:1",
-      "lines": [1126, 1126],
+      "lines": [1068, 1068],
       "sha256": "d36bf1cbb5aa854e32abf76554ae1a80fa8cc9dde66e4816df447fb9033782eb",
       "requires": ["core.create"],
       "status": "covered",
@@ -534,7 +541,7 @@
     },
     {
       "id": "lumen:create:2",
-      "lines": [1127, 1127],
+      "lines": [1069, 1069],
       "sha256": "0ae346e7fc025d31e99d9bb0bfb6e56e2662cca35168dceb7bb328692fef7c7b",
       "requires": ["core.create"],
       "status": "covered",
@@ -548,7 +555,7 @@
     },
     {
       "id": "lumen:put:1",
-      "lines": [1151, 1151],
+      "lines": [1093, 1093],
       "sha256": "3247a862d534fe0dba8e249c3b2d77cd5e48fe596d0ca91e92427e1e48a07290",
       "requires": ["core.put"],
       "status": "gap",
@@ -556,7 +563,7 @@
     },
     {
       "id": "lumen:put:2",
-      "lines": [1152, 1152],
+      "lines": [1094, 1094],
       "sha256": "d4e99f18c2b6cdbc3da7323342290e0ad36bd73bd826fa314756de5d7c3858d5",
       "requires": ["core.put"],
       "status": "partial",
@@ -565,8 +572,8 @@
     },
     {
       "id": "lumen:put:3",
-      "lines": [1153, 1153],
-      "sha256": "1290dcf014d772f9636f24a07a3cfd6d61a0de8bb703394cd3690e6ff366e0e0",
+      "lines": [1095, 1095],
+      "sha256": "57cbb3be345f8d79b4400a57589aa06ae06ff2477b0e2a97ca1ed78dfd93dd49",
       "requires": ["core.put"],
       "status": "partial",
       "evidence": ["wire.put"],
@@ -574,7 +581,7 @@
     },
     {
       "id": "lumen:put:4",
-      "lines": [1154, 1154],
+      "lines": [1096, 1096],
       "sha256": "13b63ebc70d83c403307d51963b23c5f75c7d784c23dafc4f2fd6dbe69e6b7f4",
       "requires": ["core.put"],
       "status": "partial",
@@ -589,16 +596,16 @@
     },
     {
       "id": "lumen:patch:1",
-      "lines": [1181, 1181],
-      "sha256": "614adc5bfd0f82e04e8e6e0bbfff2b917334e2a3866af1b64ae9cfe1c14dc1f5",
+      "lines": [1123, 1123],
+      "sha256": "d5dc31d5ced7e12ada103008a1043f75fa07b334a9262d0b51af9e28b4ab7658",
       "requires": ["core.patch"],
       "status": "partial",
       "evidence": ["storage.patch"],
-      "reason": "Covers a forbidden from pointer and rollback. No exhaustive matrix for every mutation and protected path is mapped."
+      "reason": "Covers a forbidden from pointer and rollback. No installed schema declares a nested non-settable member, so the ancestor rule reduces to the root and envelope paths, and no exhaustive matrix over every operation and protected path is mapped."
     },
     {
       "id": "lumen:delete:1",
-      "lines": [1201, 1201],
+      "lines": [1143, 1143],
       "sha256": "82566d2dcf7b6aa1f9813568c197b81eb68daee99d86b6295a55bdd9240284f4",
       "requires": ["core.delete"],
       "status": "covered",
@@ -606,8 +613,8 @@
     },
     {
       "id": "lumen:delete:2",
-      "lines": [1202, 1202],
-      "sha256": "2c7a97708588b7e1925cc5c969002bf35d2b22bdedecab0299b57e08989b6d34",
+      "lines": [1144, 1144],
+      "sha256": "986bebf46333ebf355292d68172922ebb55af70960228eed5e12d2b0df525bec",
       "requires": ["core.delete"],
       "status": "partial",
       "evidence": ["storage.trace", "durable-object.reopen"],
@@ -615,7 +622,7 @@
     },
     {
       "id": "lumen:delete:3",
-      "lines": [1203, 1203],
+      "lines": [1145, 1145],
       "sha256": "f0716846b0133ed91eb1197b6810391d73e120a1c8bcd2b279a82fc9fcbf1400",
       "requires": ["core.delete"],
       "status": "partial",
@@ -624,15 +631,15 @@
     },
     {
       "id": "lumen:delete:4",
-      "lines": [1204, 1204],
-      "sha256": "f03bb8390cfb1e01f21c54d2205a610c0033e7f48f26d2f88d73e8d38343eea1",
+      "lines": [1146, 1146],
+      "sha256": "3c791abd8966421e85a90679ef23826621dc0b54e98a2e989591294c7c71b6fc",
       "requires": ["core.delete"],
       "status": "covered",
       "evidence": ["storage.trace", "durable-object.reopen"]
     },
     {
       "id": "lumen:delete:5",
-      "lines": [1205, 1205],
+      "lines": [1147, 1147],
       "sha256": "13893916c8e5472f06723f61f3448eb74f931f314b42cdbaf751121380f2af56",
       "requires": ["core.delete"],
       "status": "covered",
@@ -640,7 +647,7 @@
     },
     {
       "id": "lumen:delete:6",
-      "lines": [1206, 1206],
+      "lines": [1148, 1148],
       "sha256": "e5b02f045153e8f0c51e81ea24eab6074a6fcf3cc3905223bee656ff3ce3cd00",
       "requires": ["core.delete"],
       "status": "covered",
@@ -648,7 +655,7 @@
     },
     {
       "id": "lumen:delete:7",
-      "lines": [1207, 1207],
+      "lines": [1149, 1149],
       "sha256": "d55096fb3f4ef67b7f2f48a499a1f18eba8ae0dd1016d63566f7cdfdd886b626",
       "requires": ["core.delete"],
       "status": "partial",
@@ -657,7 +664,7 @@
     },
     {
       "id": "lumen:delete:8",
-      "lines": [1208, 1208],
+      "lines": [1150, 1150],
       "sha256": "7e5619ea87f9167a5f2a2213d4e6f9052da58649897a1d3e289d7d62edfec51e",
       "requires": ["core.delete"],
       "status": "gap",
@@ -665,7 +672,7 @@
     },
     {
       "id": "lumen:delete:9",
-      "lines": [1209, 1209],
+      "lines": [1151, 1151],
       "sha256": "bbf8db46d5a0334833b5fedbdce7b0a6f16e606868f569a044689b4ab22fabc0",
       "requires": ["core.delete"],
       "status": "covered",
@@ -673,14 +680,14 @@
     },
     {
       "id": "lumen:selector:1",
-      "lines": [1282, 1282],
+      "lines": [1224, 1224],
       "sha256": "3795f6daa31e8f5bf42a542c0aed36d6d6ae6ca815b2e0bcad4c4353e0212e4c",
       "status": "covered",
       "evidence": ["wire.selector", "wire.selector-pages"]
     },
     {
       "id": "lumen:Envelope:1",
-      "lines": [1330, 1330],
+      "lines": [1272, 1272],
       "sha256": "ea15fbe707c788a58f18eb2a9d5993a1588e17ecae935966fc53ff14e8df2b5c",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "gap",
@@ -688,7 +695,7 @@
     },
     {
       "id": "lumen:listCondition:1",
-      "lines": [1346, 1346],
+      "lines": [1288, 1288],
       "sha256": "2de6e8dd80af1fdbf4eb5ddc7aaa0fd48c7be28bc9cf509bd9b453ad81381319",
       "requires": ["core.list"],
       "status": "partial",
@@ -697,7 +704,7 @@
     },
     {
       "id": "lumen:listCondition:2",
-      "lines": [1347, 1347],
+      "lines": [1289, 1289],
       "sha256": "4f2a392ec8094f2ed1bc9c13818ac2074d56e44149bb974ec9643efe307e0668",
       "requires": ["core.list"],
       "status": "partial",
@@ -711,7 +718,7 @@
     },
     {
       "id": "lumen:listCondition:3",
-      "lines": [1348, 1348],
+      "lines": [1290, 1290],
       "sha256": "683bcaf8acdd686abead25cf0f89f651ead92316b91c6846fcb2106496414bbc",
       "requires": ["core.list"],
       "status": "partial",
@@ -720,7 +727,7 @@
     },
     {
       "id": "lumen:listCondition:4",
-      "lines": [1349, 1349],
+      "lines": [1291, 1291],
       "sha256": "bedab9a9e375fe8071b05a4a612504de1f0b4e89b34ff848a29f0d258809a449",
       "requires": ["core.list"],
       "status": "gap",
@@ -728,7 +735,7 @@
     },
     {
       "id": "lumen:SortKey:1",
-      "lines": [1375, 1375],
+      "lines": [1317, 1317],
       "sha256": "5d0f6d8504d6899f84580e2a3a079aae8d48aba9d229782f3cccd748958957a4",
       "requires": ["core.list.sort=true"],
       "status": "gap",
@@ -736,7 +743,7 @@
     },
     {
       "id": "lumen:ChangeEvent:1",
-      "lines": [1401, 1401],
+      "lines": [1343, 1343],
       "sha256": "242fb06fc97a7800d865ac26843511ebce0aa098ab38bccf5357c5ce07d6160a",
       "status": "partial",
       "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
@@ -754,7 +761,7 @@
     },
     {
       "id": "lumen:ChangeEvent:2",
-      "lines": [1402, 1402],
+      "lines": [1344, 1344],
       "sha256": "eb3ef2479ecd87de61b117d9f7020c38752269f605456b09ddf06306bf6b7162",
       "requires": ["core.call"],
       "status": "gap",
@@ -762,7 +769,7 @@
     },
     {
       "id": "lumen:ExportBegin:1",
-      "lines": [1505, 1505],
+      "lines": [1447, 1447],
       "sha256": "cef442fcd25c9e0c7b8ecc389991a3274009cb87cc16ef4b3874388f742e9602",
       "requires": ["core.export"],
       "status": "gap",
@@ -770,7 +777,7 @@
     },
     {
       "id": "lumen:ExportEnd:1",
-      "lines": [1519, 1519],
+      "lines": [1461, 1461],
       "sha256": "390c5211cd74069ee7bcfa4ea059bf8122e7f7a73168cc97e8bef9cf7c8c96b2",
       "requires": ["core.import"],
       "status": "gap",
@@ -778,7 +785,7 @@
     },
     {
       "id": "lumen:ExportEnd:2",
-      "lines": [1520, 1520],
+      "lines": [1462, 1462],
       "sha256": "92a897f6d4cd00be40e9908990c057600da1fee43fdb0801ee17b0a096f75acf",
       "requires": ["core.import"],
       "status": "gap",
@@ -786,7 +793,7 @@
     },
     {
       "id": "lumen:export:1",
-      "lines": [1531, 1531],
+      "lines": [1473, 1473],
       "sha256": "a31b634c3e4e5add57130c8d4bea4026972fbad984cd4827c5e803948dff1369",
       "requires": ["core.export"],
       "status": "gap",
@@ -794,7 +801,7 @@
     },
     {
       "id": "lumen:export:2",
-      "lines": [1532, 1532],
+      "lines": [1474, 1474],
       "sha256": "11ea92683ef59e6d8e55afdd8e5a93f2f8009a77d041eb6ec1607a3102693c5a",
       "requires": ["core.export"],
       "status": "gap",
@@ -802,7 +809,7 @@
     },
     {
       "id": "lumen:export:3",
-      "lines": [1533, 1533],
+      "lines": [1475, 1475],
       "sha256": "1ea21401733a17f3e5d33564826529a56578f4485f1ae63dbf5995b12b3a8019",
       "requires": ["core.export"],
       "status": "gap",
@@ -810,7 +817,7 @@
     },
     {
       "id": "lumen:ImportConflict:1",
-      "lines": [1563, 1563],
+      "lines": [1505, 1505],
       "sha256": "604606843ea83cd3291c3e6e3bcea65d864bd82a12dc118f26949051f8bcce95",
       "requires": ["core.import"],
       "status": "gap",
@@ -818,7 +825,7 @@
     },
     {
       "id": "lumen:import:1",
-      "lines": [1623, 1623],
+      "lines": [1565, 1565],
       "sha256": "adf87451ab009619e95a8ccdb50c05fe1830fb96c2de84223446b33d35c02b64",
       "requires": ["core.import"],
       "status": "gap",
@@ -826,7 +833,7 @@
     },
     {
       "id": "lumen:import:2",
-      "lines": [1624, 1624],
+      "lines": [1566, 1566],
       "sha256": "a334970dab7b574510909188ebfac0a4088345159f716f4d9bffbc79b504dc9c",
       "requires": ["core.import"],
       "status": "gap",
@@ -834,7 +841,7 @@
     },
     {
       "id": "lumen:import:3",
-      "lines": [1625, 1625],
+      "lines": [1567, 1567],
       "sha256": "3b14a89856c731a999952383732e7dec6cea1c18624b2ab2b3fc98090e34d78d",
       "requires": ["core.import"],
       "status": "gap",
@@ -842,15 +849,15 @@
     },
     {
       "id": "lumen:import:4",
-      "lines": [1626, 1626],
-      "sha256": "c75058081020e02956c310a93eec4f2a97c68924644fb74293aed44813716f69",
+      "lines": [1568, 1568],
+      "sha256": "a8c6d645645ae6f55751c24a8b81db73e92da875554ac7b202d8a67056a15911",
       "requires": ["core.import"],
       "status": "gap",
       "reason": "The provider does not offer Import."
     },
     {
       "id": "lumen:import:5",
-      "lines": [1627, 1627],
+      "lines": [1569, 1569],
       "sha256": "96e02ae261886ba84f2e4b85cf7d5cfd4b36f4f1b9c685ffc8e39753ac93ebc6",
       "requires": ["core.import"],
       "status": "gap",
@@ -858,7 +865,7 @@
     },
     {
       "id": "lumen:import:6",
-      "lines": [1628, 1628],
+      "lines": [1570, 1570],
       "sha256": "4a9d0fc8e6270785c562a4a868b3868139a7bcae41341e284ea3de97d3369659",
       "requires": ["core.import"],
       "status": "gap",
@@ -866,7 +873,7 @@
     },
     {
       "id": "lumen:import:7",
-      "lines": [1629, 1629],
+      "lines": [1571, 1571],
       "sha256": "138c3cf5ea935a565c85ba7274f1d849b61a63589924c796e374cfd24711a7d3",
       "requires": ["core.import"],
       "status": "gap",
@@ -874,7 +881,7 @@
     },
     {
       "id": "lumen:import:8",
-      "lines": [1630, 1630],
+      "lines": [1572, 1572],
       "sha256": "b8eff8bb3f69468df1b52414a8723495c7d74b4e1ac372ec301ac1cc571110cb",
       "requires": ["core.import"],
       "status": "gap",
@@ -882,28 +889,28 @@
     },
     {
       "id": "lumen:ServiceDescriptor:1",
-      "lines": [1682, 1682],
+      "lines": [1625, 1625],
       "sha256": "09120dc6f44fd7ff56afae7e499e65102da00101c9092e5626c547b491e39371",
       "status": "covered",
       "evidence": ["wire.discovery"]
     },
     {
       "id": "lumen:ServiceLinks:1",
-      "lines": [1698, 1698],
+      "lines": [1641, 1641],
       "sha256": "99d86b0f9c62868a85594cb6247e3fbf44729ba5b3259d0dd63f4bfc1cab56d1",
       "status": "covered",
       "evidence": ["wire.discovery"]
     },
     {
       "id": "lumen:Capabilities:1",
-      "lines": [1712, 1712],
+      "lines": [1655, 1655],
       "sha256": "a592a3d83dd6837ab2607b7208b5f01430d62360bd2d6498b4e5e5f989d54581",
       "status": "covered",
       "evidence": ["wire.discovery"]
     },
     {
       "id": "lumen:CoreCapabilities:1",
-      "lines": [1724, 1724],
+      "lines": [1665, 1665],
       "sha256": "8d483aed5c05f8a04a6bff1d83d7eef28c34d9e31abc28c00741c65f8f494c71",
       "status": "partial",
       "evidence": [
@@ -918,7 +925,7 @@
     },
     {
       "id": "lumen:ScopeCapabilities:1",
-      "lines": [1756, 1756],
+      "lines": [1697, 1697],
       "sha256": "a8089e20f69d68eca0a2683624834d1292d2cf9b7d9d34c555de31e75504b3b6",
       "status": "partial",
       "evidence": ["wire.discovery"],
@@ -926,7 +933,7 @@
     },
     {
       "id": "lumen:RevisionModel:1",
-      "lines": [1776, 1776],
+      "lines": [1717, 1717],
       "sha256": "a9b8f5dae8d6b7b69767f9495998a19ad5bda33892656cb5cdb77bf0bea77c75",
       "status": "covered",
       "evidence": [
@@ -940,7 +947,7 @@
     },
     {
       "id": "lumen:IdModel:1",
-      "lines": [1781, 1781],
+      "lines": [1722, 1722],
       "sha256": "087719d6cbe6ffe266641a6fdb9c5d6505d80f8a7e7406519664e2673cfe83e9",
       "status": "partial",
       "evidence": ["wire.lifecycle", "wire.delete", "storage.trace"],
@@ -958,22 +965,30 @@
     },
     {
       "id": "lumen:IdModel:2",
-      "lines": [1782, 1782],
+      "lines": [1723, 1723],
       "sha256": "4726a1c834d2e4e546f9655198c3e2f20407973a0df0514f39c0c00e4cb4a592",
       "status": "covered",
       "evidence": ["wire.discovery", "storage.trace"]
     },
     {
       "id": "lumen:IdModel:3",
-      "lines": [1783, 1783],
+      "lines": [1724, 1724],
       "sha256": "9a343de29573008c4c601b1d69e074c711d4ffc6bc266672f45d07fcc5e68e98",
       "requires": ["scope.idModel=reusable", "core.delete"],
       "status": "gap",
       "reason": "The provider does not offer writes."
     },
     {
+      "id": "lumen:ConditionKind:1",
+      "lines": [1751, 1751],
+      "sha256": "28ede14a358cf67a40ae86ad1e164bd97b00046815205072a3c20d9d3f43e08f",
+      "requires": ["core.list"],
+      "status": "covered",
+      "evidence": ["wire.discovery", "wire.pages"]
+    },
+    {
       "id": "lumen:list:sort-option",
-      "lines": [1259, 1260],
+      "lines": [1201, 1202],
       "sha256": "7483044b50824de0e8417356ece82041f39b4d3718ea576c533edfb54e132597",
       "requires": ["core.list"],
       "status": "covered",
@@ -981,7 +996,7 @@
     },
     {
       "id": "lumen:ListCaps:sort",
-      "lines": [1800, 1801],
+      "lines": [1741, 1742],
       "sha256": "5fcf9ae6554a6d2f70ab3109daab50049054d124b8eaaa9231a004c98cfe46df",
       "requires": ["core.list"],
       "status": "covered",
@@ -989,8 +1004,8 @@
     },
     {
       "id": "http:D.1",
-      "lines": [2063, 2080],
-      "sha256": "a0893427633af6e68d8b3fe2f95868584ef85691b3b4f1b1c504e367aab1d308",
+      "lines": [2005, 2023],
+      "sha256": "75665f697574a0cd50a19b66a3bccc68b2c40b3dec10ef15ffbf4388335a817d",
       "status": "partial",
       "evidence": [
         "wire.fence",
@@ -1003,14 +1018,14 @@
     },
     {
       "id": "http:D.2",
-      "lines": [2082, 2095],
-      "sha256": "749062aabb513be2e4e2566fc8f213ff555d425aadcf7a008229ae2401fe41ef",
+      "lines": [2025, 2038],
+      "sha256": "231590731b51d31645576722f56f54ea5dca8ce037754a6efbd340ed2dfca4c4",
       "status": "covered",
       "evidence": ["wire.discovery"]
     },
     {
       "id": "http:D.3",
-      "lines": [2097, 2120],
+      "lines": [2040, 2063],
       "sha256": "5e3f30e3128181767554d434fd81546243090a827aef6135333467be1932a8e0",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1025,7 +1040,7 @@
     },
     {
       "id": "http:D.4",
-      "lines": [2122, 2134],
+      "lines": [2065, 2077],
       "sha256": "02401ea239245b0ad358c9ab34fb8322bd0e497b36da02774fd4306d53e8b81e",
       "status": "partial",
       "evidence": ["wire.pages", "wire.put", "wire.selector"],
@@ -1033,7 +1048,7 @@
     },
     {
       "id": "http:D.5",
-      "lines": [2136, 2145],
+      "lines": [2079, 2088],
       "sha256": "5dcfce341b9e008683a8264d657e48119a1b8bad0a37a8b81b6b3b0073daf01b",
       "status": "partial",
       "evidence": [
@@ -1047,7 +1062,7 @@
     },
     {
       "id": "http:D.6",
-      "lines": [2147, 2160],
+      "lines": [2090, 2103],
       "sha256": "7f6d01bfb5464d91d2cbca90ec915dff48ec4a0cc01109c5d57241c503187436",
       "status": "partial",
       "evidence": [
@@ -1061,15 +1076,15 @@
     },
     {
       "id": "http:D.7",
-      "lines": [2162, 2178],
-      "sha256": "c96c12e64f73bf43df24c8da138e90de3a32d8f26adeb2d6ca7b3e45486dbbf0",
+      "lines": [2105, 2121],
+      "sha256": "2186534ff2d1559cc6d90fad31e3dfcfb288f4d31fb1d17571aa31c0efa94b34",
       "status": "partial",
       "evidence": ["wire.read", "wire.patch", "wire.pages", "wire.accept"],
       "reason": "Response media types, negotiation and direct PATCH are covered. JSONL and SSE streams and spill are unadvertised."
     },
     {
       "id": "http:D.8",
-      "lines": [2180, 2264],
+      "lines": [2123, 2207],
       "sha256": "fdb7920cc9c13ac6c89cfdb2428b018b24e2cfb47c85e7b4228188c73fc5abd4",
       "status": "partial",
       "evidence": [
@@ -1083,15 +1098,15 @@
     },
     {
       "id": "http:D.9",
-      "lines": [2266, 2281],
-      "sha256": "9f5453a726158d7e212177138829461e92871834a335d6423535b4bfbad1bca3",
+      "lines": [2209, 2224],
+      "sha256": "374ef5bcb5baf2b197bc7ca3b57fe5440bac5c631a2a46039340f8760ff32b8c",
       "status": "partial",
       "evidence": ["wire.read", "wire.unoffered", "wire.patch", "wire.pages"],
       "reason": "Some Problem codes and canonical URIs are asserted. The projection verifies the whole Core code register separately."
     },
     {
       "id": "http:D.8:200",
-      "lines": [2181, 2181],
+      "lines": [2124, 2124],
       "sha256": "eee45e88f20c003aae1c7091ec13bf30d6e10e150770164eb642bbba2881a0ee",
       "status": "partial",
       "evidence": ["wire.read", "wire.pages", "wire.lifecycle"],
@@ -1099,7 +1114,7 @@
     },
     {
       "id": "http:D.8:201",
-      "lines": [2182, 2182],
+      "lines": [2125, 2125],
       "sha256": "f25b022c209e303634b9ab78801bb33be23b6d81eda2436f89c4a28318cc7bac",
       "requires": ["core.create"],
       "status": "covered",
@@ -1107,7 +1122,7 @@
     },
     {
       "id": "http:D.8:202",
-      "lines": [2183, 2183],
+      "lines": [2126, 2126],
       "sha256": "d5aa5d7c4c49458f03f5a4f899a391b8564dc2bd78de7e3a3b8afc86390fc315",
       "requires": ["core.call.async=true"],
       "status": "gap",
@@ -1115,7 +1130,7 @@
     },
     {
       "id": "http:D.8:400",
-      "lines": [2184, 2213],
+      "lines": [2127, 2156],
       "sha256": "7b0a2adb629caac43c5248e108be2d9939cacbf7e4e08ad87d8494e2bedc0140",
       "status": "partial",
       "evidence": [
@@ -1132,7 +1147,7 @@
     },
     {
       "id": "http:D.8:409",
-      "lines": [2214, 2216],
+      "lines": [2157, 2159],
       "sha256": "65a545b43b1d0df5f8b1126bcd22cb446cc5a644d1e9802c335274afa0f9f241",
       "requires": ["core.create|core.put"],
       "status": "partial",
@@ -1141,7 +1156,7 @@
     },
     {
       "id": "http:D.8:412",
-      "lines": [2217, 2219],
+      "lines": [2160, 2162],
       "sha256": "76085c71389eb0e9a30bc9b8efce7563c4314903da19fbed6c9af49417c4cfad",
       "requires": ["core.put|core.patch|core.delete"],
       "status": "covered",
@@ -1149,7 +1164,7 @@
     },
     {
       "id": "http:D.8:413",
-      "lines": [2220, 2225],
+      "lines": [2163, 2168],
       "sha256": "31344861b8ea68a359b19ab841ffa9276ed4b2bda3f13f3a60b8d93916701010",
       "requires": ["core.put|core.create|core.patch"],
       "status": "covered",
@@ -1157,14 +1172,14 @@
     },
     {
       "id": "http:D.8:414",
-      "lines": [2226, 2231],
+      "lines": [2169, 2174],
       "sha256": "653554eb3018ae413b803e1dbf25c119287059b7ae326dbd1e553c92b3de17b1",
       "status": "outside",
       "reason": "The rule concerns intermediary URL limits. This authority does not own them."
     },
     {
       "id": "http:D.8:415",
-      "lines": [2232, 2234],
+      "lines": [2175, 2177],
       "sha256": "33b2fae8854d30b45209bf72fdd456209501eeac6ae1b1f06cc7de3b2ce8041f",
       "requires": ["core.patch"],
       "status": "covered",
@@ -1172,7 +1187,7 @@
     },
     {
       "id": "http:D.8:404",
-      "lines": [2235, 2235],
+      "lines": [2178, 2178],
       "sha256": "bc6f4788b7f973f1519c7cecc87a1354a8f7433a50e6ce6a6332f0a122314a1e",
       "status": "partial",
       "evidence": ["wire.read", "wire.fence", "storage.trace", "nicia.hidden"],
@@ -1180,7 +1195,7 @@
     },
     {
       "id": "http:D.8:405",
-      "lines": [2236, 2239],
+      "lines": [2179, 2182],
       "sha256": "91ce5b061c29a883683b0b1d1d06d2bfabb5c10b45d1855b133084fc24d9c9a0",
       "status": "partial",
       "evidence": ["wire.unoffered", "wire.method-allow"],
@@ -1188,7 +1203,7 @@
     },
     {
       "id": "http:D.8:410",
-      "lines": [2240, 2240],
+      "lines": [2183, 2183],
       "sha256": "56384224d3a78fff118c85de2ade8e9202eb308f88ed0142a34215a9c47db654",
       "requires": ["scope.idModel=permanent|core.pull"],
       "status": "partial",
@@ -1197,7 +1212,7 @@
     },
     {
       "id": "http:D.8:401",
-      "lines": [2241, 2243],
+      "lines": [2184, 2186],
       "sha256": "26abe8dfb6f7af6a45f3f323dcb872a8fac254ae490b9d78e86192e4dbdcb51d",
       "status": "partial",
       "evidence": ["wire.authorization"],
@@ -1205,7 +1220,7 @@
     },
     {
       "id": "http:D.8:403",
-      "lines": [2244, 2249],
+      "lines": [2187, 2192],
       "sha256": "9d5ca2a8502db02b49e9bb3b73470fa38e9fbe166919613d51f2f244a5d76624",
       "requires": ["feature:operation-roles"],
       "status": "gap",
@@ -1213,7 +1228,7 @@
     },
     {
       "id": "http:D.8:429",
-      "lines": [2250, 2251],
+      "lines": [2193, 2194],
       "sha256": "7534b2e4abb7a1f44bdb6c256d68593fe1625d767ee37404e90f75b991354fb2",
       "requires": ["feature:rate-limits"],
       "status": "gap",
@@ -1221,7 +1236,7 @@
     },
     {
       "id": "http:D.8:4xx",
-      "lines": [2252, 2253],
+      "lines": [2195, 2196],
       "sha256": "4b2a25670725d0c0a42cbd9d95c9282f1d0ee29351ae9db137c5494f6122409a",
       "status": "partial",
       "evidence": [
@@ -1238,14 +1253,14 @@
     },
     {
       "id": "http:D.8:5xx",
-      "lines": [2254, 2264],
+      "lines": [2197, 2207],
       "sha256": "271e12ff39c57a4f5d0d1bd40dd0c5a7b7b0a6121bcecd294a99dfe209e53a75",
       "status": "outside",
       "reason": "D.8 states that server errors are outside its conformance surface."
     },
     {
       "id": "http:D.8:d8-400",
-      "lines": [2184, 2209],
+      "lines": [2127, 2152],
       "sha256": "77ab9ad98b13196cee90d55f03885664229c6d7b9c2a93816ee5a9a92e24237a",
       "status": "partial",
       "evidence": [
@@ -1262,7 +1277,7 @@
     },
     {
       "id": "http:D.8:d8-422-membership",
-      "lines": [2210, 2213],
+      "lines": [2153, 2156],
       "sha256": "f91528358fa1df89395789f4600bb4579df2fb83e7875d0aa8075d7fa96c669b",
       "status": "covered",
       "evidence": ["wire.pages", "wire.numbers", "wire.patch", "wire.selector"],
@@ -1275,7 +1290,7 @@
     },
     {
       "id": "http:D.8:d8-409",
-      "lines": [2214, 2216],
+      "lines": [2157, 2159],
       "sha256": "65a545b43b1d0df5f8b1126bcd22cb446cc5a644d1e9802c335274afa0f9f241",
       "requires": ["core.create|core.put"],
       "status": "partial",
@@ -1284,7 +1299,7 @@
     },
     {
       "id": "http:D.8:d8-415",
-      "lines": [2232, 2234],
+      "lines": [2175, 2177],
       "sha256": "33b2fae8854d30b45209bf72fdd456209501eeac6ae1b1f06cc7de3b2ce8041f",
       "requires": ["core.patch"],
       "status": "covered",
@@ -1292,7 +1307,7 @@
     },
     {
       "id": "http:D.8:d8-405",
-      "lines": [2236, 2239],
+      "lines": [2179, 2182],
       "sha256": "91ce5b061c29a883683b0b1d1d06d2bfabb5c10b45d1855b133084fc24d9c9a0",
       "status": "partial",
       "evidence": ["wire.unoffered", "wire.method-allow"],
@@ -1300,7 +1315,7 @@
     },
     {
       "id": "guarantee:E.1",
-      "lines": [2309, 2311],
+      "lines": [2252, 2254],
       "sha256": "ced1d0051b920c4522f0997cd1ba884aca632b6be8089f1b58b41fec7490ee0f",
       "status": "covered",
       "evidence": [
@@ -1322,21 +1337,20 @@
     },
     {
       "id": "guarantee:E.2",
-      "lines": [2312, 2312],
-      "sha256": "eeefefbd7115c11f8f48e030e5a81f53874dc69dd124e241c78b2e8f1830bcab",
+      "lines": [2255, 2255],
+      "sha256": "90cae7227fd932d4903667f4505a07f66ff2c632344d2bbd63ed306645f1fa68",
       "status": "partial",
-      "evidence": ["wire.authority", "nicia.point-read", "graph.resources"],
-      "reason": "Type and authority are preserved for representative resources. No test submits a later type change to verify the freeze.",
-      "exceptions": {
-        "graph": {
-          "status": "gap",
-          "reason": "This scope is unversioned, so RevisionModel leaves no rev in which to pin the types package, and the type is not frozen at inception. The Authority clause and RevisionModel conflict for an unversioned scope."
-        }
-      }
+      "evidence": [
+        "wire.authority",
+        "nicia.point-read",
+        "graph.resources",
+        "graph.type-schemas"
+      ],
+      "reason": "Type and authority are preserved for representative resources. No test submits a later type change to verify the freeze."
     },
     {
       "id": "guarantee:E.3",
-      "lines": [2313, 2313],
+      "lines": [2256, 2256],
       "sha256": "bb91e8aff745174fc67e763ba7a411bc0b860cfae2b3372f70c6cf00d6f7fa34",
       "status": "partial",
       "evidence": [
@@ -1351,7 +1365,7 @@
     },
     {
       "id": "guarantee:E.4",
-      "lines": [2314, 2315],
+      "lines": [2257, 2258],
       "sha256": "62fc8a68979036c9a61363bd5b5b43f41462f9c58c358455fd6688060242b721",
       "status": "covered",
       "evidence": ["wire.discovery", "wire.intrinsics", "wire.lifecycle"],
@@ -1368,7 +1382,7 @@
     },
     {
       "id": "guarantee:E.5",
-      "lines": [2316, 2318],
+      "lines": [2259, 2261],
       "sha256": "aae080870c2e5f568146a47ba09fcd9854dacbbb2ffd530efae28444b0e91c74",
       "requires": ["scope.revisionModel=versioned"],
       "status": "covered",
@@ -1376,7 +1390,7 @@
     },
     {
       "id": "guarantee:E.6",
-      "lines": [2319, 2319],
+      "lines": [2262, 2262],
       "sha256": "4d173736334058f1752974cf09275124754681ab288f56805ef8ffb93be39e8e",
       "requires": ["core.revisions"],
       "status": "covered",
@@ -1390,7 +1404,7 @@
     },
     {
       "id": "guarantee:E.7",
-      "lines": [2320, 2320],
+      "lines": [2263, 2263],
       "sha256": "8fe7756448312a1fc31b1ca4a6bb8a1bffc21a347ef1791dbf97d8f7704a800f",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1404,7 +1418,7 @@
     },
     {
       "id": "guarantee:E.8",
-      "lines": [2321, 2321],
+      "lines": [2264, 2264],
       "sha256": "1b93e64a965dacd7a79bddeb48319f81ce310ede281b8633aa953f4a2eb03d0b",
       "status": "partial",
       "evidence": [
@@ -1417,7 +1431,7 @@
     },
     {
       "id": "guarantee:E.9",
-      "lines": [2322, 2322],
+      "lines": [2265, 2265],
       "sha256": "c1699a7037dffe225bd916573330242392b7f8d6967347c5f6c09e833d4b23fa",
       "status": "partial",
       "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
@@ -1435,7 +1449,7 @@
     },
     {
       "id": "guarantee:E.10",
-      "lines": [2323, 2323],
+      "lines": [2266, 2266],
       "sha256": "2bd597bc9a8b7440ae5b59c5a1fabf0737d1d5ee00e6bc47059a61f624cb3e58",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1444,7 +1458,7 @@
     },
     {
       "id": "guarantee:E.11",
-      "lines": [2324, 2324],
+      "lines": [2267, 2267],
       "sha256": "bc46229c1960a92ebf260ec6519a32e9fc271dc779e39ae5e9bfa8d9ae26bfe6",
       "status": "partial",
       "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
@@ -1462,7 +1476,7 @@
     },
     {
       "id": "guarantee:E.12",
-      "lines": [2325, 2326],
+      "lines": [2268, 2269],
       "sha256": "4ccccfaed02109437725f1d0b5e271521b02ab524b9c30b404be1f3bb45e0c50",
       "requires": ["core.export"],
       "status": "gap",
@@ -1470,7 +1484,7 @@
     },
     {
       "id": "guarantee:E.13",
-      "lines": [2327, 2327],
+      "lines": [2270, 2270],
       "sha256": "47a0d43ba76d717d0c8f50fa7b84b15730c0711c7cad09e58f4605dc990f8ac7",
       "requires": ["feature:authorization-view"],
       "status": "partial",
@@ -1479,7 +1493,7 @@
     },
     {
       "id": "guarantee:E.14",
-      "lines": [2328, 2331],
+      "lines": [2271, 2274],
       "sha256": "aa1028dbcb88a0366dc55b820414ca8e3c76f66568b0a99ea88b869ef95f5cab",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "covered",
@@ -1487,7 +1501,7 @@
     },
     {
       "id": "guarantee:E.discovery",
-      "lines": [2333, 2337],
+      "lines": [2276, 2280],
       "sha256": "6183278be965152ee43a83d74c28ebad7e6ffb71e735037c56f57fa2201e418d",
       "status": "partial",
       "evidence": [

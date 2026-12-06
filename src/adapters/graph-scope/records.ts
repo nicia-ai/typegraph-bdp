@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  type Metadata,
   type Resource,
   resourceIdSchema,
   resourceSchema,
@@ -16,7 +17,7 @@ export type ScannedRecord = Readonly<{
   resource: Resource | undefined;
 }>;
 
-// A kind's type path and the package that defines its type.
+// A kind's type path and the document that defines its type.
 export type RecordType = Readonly<{
   path: string;
   authority: Readonly<{ id: string }>;
@@ -71,15 +72,15 @@ export function intrinsicResource(
     id: string;
     type: string;
     body: object;
-    description?: string | undefined;
+    metadata?: Metadata | undefined;
   }>,
 ): Resource {
-  const { description, ...resource } = input;
+  const { metadata, ...resource } = input;
   return projectResource({
     ...resource,
     id: { id: input.id },
     storageClass: "intrinsic",
-    ...(description === undefined ? {} : { metadata: { description } }),
+    ...(metadata === undefined ? {} : { metadata }),
   });
 }
 

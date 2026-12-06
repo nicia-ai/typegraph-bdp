@@ -17,11 +17,11 @@
     "implementations": ["graph"],
     "observation": "Nodes read as resources of their kind's type under the package authority, edges carry source and target references, and absent or misaddressed identities answer 404."
   },
-  "graph.type-defs": {
+  "graph.type-schemas": {
     "file": "test/unit/graph-scope.test.ts",
-    "test": "the graph scope's type package > lowers every exposed kind's Zod schema to a TypeDef the pinned core schema accepts",
+    "test": "the graph scope's type package > publishes each exposed kind's JSON Schema, and every served record satisfies its type's",
     "implementations": ["graph"],
-    "observation": "Every exposed node and edge kind lowers to a TypeDef, and the package to a PackageDef, that the pinned core JSON Schema accepts."
+    "observation": "The types document holds a JSON Schema per exposed kind, each also served at types/{type}; every served node and relationship names types as its unpinned authority and satisfies its type's schema, and a relationship whose target has another type does not."
   },
   "nicia.hidden": {
     "file": "test/unit/nicia.test.ts",
@@ -252,7 +252,7 @@
   "wire.transport-query": {
     "case": "selects the same transport from the format query parameter as from the header",
     "requires": [],
-    "observation": "A point read of the sample with format page, jsonl or sse answers identically whether format rides the header or the query; page returns the resource as a plain read does, and a streamed transport or a page limit is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not."
+    "observation": "A point read of the sample with format page, jsonl or sse answers identically whether format rides the header or the query; page returns the resource as a plain read does, a streamed transport is refused 400 invalid-parameter and a feed control 400 malformed-request. The sample's pull fence is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not; where Pull is offered an absent channel is not found, and the bare changefeed path reads the channel descriptor and refuses feed controls."
   },
   "wire.unoffered": {
     "case": "refuses every core primitive it does not advertise without changing state",
