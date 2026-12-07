@@ -89,7 +89,7 @@ BDP_PROBE_TOKEN=$token node scripts/probe-bdp-core.mjs "$endpoint" demo-1
 ## Deploy
 
 `wrangler.control-plane.jsonc` deploys to the Nicia AI account, with
-`https://typegraph-bdp-control-plane.nicia-ai.workers.dev/` as the service URL. Set the token as a secret before the
+`https://bd-playground.nicia-ai.workers.dev/` as the service URL. Set the token as a secret before the
 first deploy:
 
 ```bash
