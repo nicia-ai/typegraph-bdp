@@ -1,7 +1,7 @@
 # Beads Protocol on TypeGraph
 
 An independent TypeScript implementation of the Beads Protocol (BDP) Core v0.2.3 draft, pinned to
-[`38eedfb4`](https://github.com/gastownhall/bdp/tree/38eedfb480ca6268894c121dc9281f521091e6f8).
+[`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
 It serves a single HTTP scope per process.
 
 | Mode | Scope | Operations |
@@ -9,7 +9,7 @@ It serves a single HTTP scope per process.
 | `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Current and pinned reads, filtered list, revision history, paged changefeed, create with replay keys, guarded put/patch/delete, and delete dry runs |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same operations from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
 | `nicia` | Unversioned, reusable IDs | Current point reads with a Nicia Brain receipt on each read |
-| Graph scope (package only) | Unversioned, reusable IDs | Point reads and filtered list over an existing TypeGraph graph, with its kinds published as BDP `TypeDef`s |
+| Graph scope (package only) | Unversioned, reusable IDs | Point reads and filtered list over an existing TypeGraph graph, with each kind published as a JSON Schema |
 
 The versioned modes run the same TypeGraph scope on different engines: a SQLite file, an embedded PGlite
 data directory, a PostgreSQL server you already run, or a Cloudflare Durable Object.
@@ -158,8 +158,9 @@ it reports, or a `pg` `Pool` that the caller owns, listens on for `error` events
 `createGraphScope` from `@nicia-ai/typegraph-bdp/graph-scope` serves an existing TypeGraph store read-only. Each node
 is a resource `{type}/{id}` and each edge a relationship resource whose body carries `source` and `target`
 references. A record whose resource id, or either endpoint's, is not a BDP resource identifier, such as a node with id
-`..`, is neither listed nor served. The resource `types` is a `PackageDef` whose elements are `TypeDef`s lowered from
-the kinds' Zod schemas, and each type definition is also served at `types/{type}`. A type is its kind's name in kebab
+`..`, is neither listed nor served. The resource `types` is a JSON Schema document whose `$defs` hold each kind's
+schema, generated from its Zod schema, and every record names it as its authority. Each kind's schema is also served
+at `types/{type}`. A type is its kind's name in kebab
 case, so `IssueComment` becomes `issue-comment`. Pass the scope to `openBdpHandler` with
 `revisionModel: "unversioned"` and `idModel: "reusable"`. It reads through the store's `query()` API, so a list page is
 not a snapshot: a write between pages can appear in, or be absent from, the remaining pages.

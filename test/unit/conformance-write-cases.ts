@@ -314,7 +314,9 @@ const numbers: Case = async (scope) => {
     original.headers.get("ETag"),
   );
   if (head !== undefined) {
-    const after = await send(`sys/changes?after=${encodeURIComponent(head)}`);
+    const after = await send(
+      `sys/changes/-/pull?after=${encodeURIComponent(head)}`,
+    );
     expect((await bodyOf(after, changePageSchema)).items).toStrictEqual([]);
   }
 };
@@ -410,7 +412,7 @@ const lifecycle: Case = async (scope) => {
   expect(history.items).toHaveLength(3);
   expect(history.items.at(-1)).toMatchObject({ retired: true, body: null });
   const resumed = await bodyOf(
-    await send(`sys/changes?after=${encodeURIComponent(head)}`),
+    await send(`sys/changes/-/pull?after=${encodeURIComponent(head)}`),
     changePageSchema,
   );
   expect(resumed.items.map((event) => event.kind)).toStrictEqual([

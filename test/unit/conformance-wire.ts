@@ -121,10 +121,15 @@ export async function drain(
 // The changefeed cursor at its head, so a case observes only its own commits.
 export async function feedHead(scope: ConformanceScope): Promise<string> {
   const changes = pageOf(z.unknown()).required({ cursor: true });
-  let page = await bodyOf(await scope.send("sys/changes?from=0"), changes);
+  let page = await bodyOf(
+    await scope.send("sys/changes/-/pull?from=0"),
+    changes,
+  );
   while (!page.head)
     page = await bodyOf(
-      await scope.send(`sys/changes?after=${encodeURIComponent(page.cursor)}`),
+      await scope.send(
+        `sys/changes/-/pull?after=${encodeURIComponent(page.cursor)}`,
+      ),
       changes,
     );
   return page.cursor;

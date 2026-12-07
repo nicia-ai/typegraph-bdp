@@ -120,12 +120,14 @@ describe("standalone Worker", () => {
       const original = await bodyOf(created, resourceRefSchema);
       const oldRevision = requireDefined(original.rev, "Original revision");
       let feed = await bodyOf(
-        await send("sys/changes?from=0"),
+        await send("sys/changes/-/pull?from=0"),
         changePageSchema,
       );
       while (!feed.head)
         feed = await bodyOf(
-          await send(`sys/changes?after=${encodeURIComponent(feed.cursor)}`),
+          await send(
+            `sys/changes/-/pull?after=${encodeURIComponent(feed.cursor)}`,
+          ),
           changePageSchema,
         );
 
@@ -161,7 +163,7 @@ describe("standalone Worker", () => {
         body: null,
       });
       const resumed = await send(
-        `sys/changes?after=${encodeURIComponent(feed.cursor)}`,
+        `sys/changes/-/pull?after=${encodeURIComponent(feed.cursor)}`,
       );
       expect((await bodyOf(resumed, changePageSchema)).items).toMatchObject([
         {

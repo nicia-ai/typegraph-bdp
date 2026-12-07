@@ -10,9 +10,10 @@ import {
   type GraphScopeOptions,
 } from "../../src/adapters/graph-scope.ts";
 import {
-  nodeTypeDef,
-  relationshipTypeDef,
-} from "../../src/adapters/graph-scope/type-defs.ts";
+  JSON_SCHEMA_DIALECT,
+  nodeTypeSchema,
+  relationshipTypeSchema,
+} from "../../src/adapters/graph-scope/type-schemas.ts";
 import {
   LIMITS,
   type Resource,
@@ -114,159 +115,158 @@ async function drain(
   return items;
 }
 
+// Validates a value against one definition of a published JSON Schema document.
+const definitionIn = (
+  document: Readonly<Record<string, unknown>>,
+  definition: string,
+): z.ZodType =>
+  z.fromJSONSchema({ ...document, $ref: `#/$defs/${definition}` });
+
 describe("the graph scope's type package", () => {
-  it("lowers every exposed kind's Zod schema to a TypeDef the pinned core schema accepts", async () => {
+  it("publishes each exposed kind's JSON Schema, and every served record satisfies its type's", async () => {
     await withStore(seeded(engines[0].open), async (store) => {
       const { send } = await serve(store);
       const { status, body } = await send("types");
       expect(status).toBe(200);
       const resource = resourceSchema.parse(body);
-      expect(coreSchema("PackageDef").safeParse(resource.body).success).toBe(
-        true,
-      );
-      const elements = z
+      expect(resource).toMatchObject({
+        type: "json-schema",
+        metadata: { version: "1.2.0" },
+        storageClass: "intrinsic",
+      });
+      const document = z
         .strictObject({
-          semVer: z.literal("1.2.0"),
-          elements: z.record(z.string(), resourceSchema),
+          $schema: z.literal(JSON_SCHEMA_DIALECT),
+          $defs: z.record(z.string(), z.looseObject({})),
         })
-        .parse(resource.body).elements;
-      expect(Object.keys(elements).toSorted()).toEqual([
+        .parse(resource.body);
+      expect(Object.keys(document.$defs).toSorted()).toEqual([
         "knows",
         "member-of",
         "person",
         "team",
       ]);
-      for (const element of Object.values(elements)) {
-        expect(element.type).toBe("type-def");
-        const valid = coreSchema("TypeDef").safeParse(element.body);
-        expect(valid.error).toBeUndefined();
+      for (const [path, schema] of Object.entries(document.$defs)) {
+        const served = resourceSchema.parse((await send(`types/${path}`)).body);
+        expect({ path, body: served.body }).toEqual({
+          path,
+          body: { $schema: JSON_SCHEMA_DIALECT, ...schema },
+        });
       }
-      const typeDef = await send("types/person");
-      expect(typeDef.body).toEqual(elements["person"]);
-      expect(typeDef.body).toMatchObject({
+      expect((await send("types/person")).body).toMatchObject({
+        type: "json-schema",
         metadata: { description: "Someone on a team" },
-        storageClass: "intrinsic",
       });
+      const records = (await drain(send, "limit=2")).filter(
+        ({ id }) => id.id !== "types" && !id.id.startsWith("types/"),
+      );
+      expect(records.map(({ id }) => id.id).toSorted()).toEqual([
+        "knows/k1",
+        "member-of/m1",
+        "person/alice",
+        "person/bob",
+        "team/graph",
+      ]);
+      for (const record of records) {
+        expect(record.authority).toEqual({ id: "types" });
+        const verdict = definitionIn(document, record.type).safeParse(
+          record.body,
+        );
+        expect({ id: record.id.id, error: verdict.error }).toEqual({
+          id: record.id.id,
+          error: undefined,
+        });
+      }
+      const membership = requireDefined(
+        records.find(({ id }) => id.id === "member-of/m1"),
+        "the membership",
+      );
+      const memberOf = definitionIn(document, "member-of");
+      expect(
+        memberOf.safeParse({
+          ...z.looseObject({}).parse(membership.body),
+          target: { id: "person/bob" },
+        }).success,
+      ).toBe(false);
+      expect(
+        definitionIn(document, "person").safeParse({
+          ...person("carol"),
+          email: "not an address",
+        }).success,
+      ).toBe(false);
     });
   });
 
   it("keeps formats, bounds, optionality, nullability, enums and nested records", () => {
-    const { properties } = nodeTypeDef({
-      kind: "Person",
-      shape: Person.schema.shape,
-    });
-    const byName = Object.fromEntries(
-      properties.map(({ name, type }) => [name, type]),
-    );
-    expect(byName).toMatchObject({
-      name: {
-        kind: "nominal",
-        name: "string",
-        base: { kind: "scalar", of: "string" },
-        refinement: { minLength: 1 },
-      },
-      email: {
-        kind: "nominal",
-        name: "email",
-        base: { kind: "scalar", of: "string" },
-      },
-      age: {
-        kind: "nominal",
-        name: "optional",
-        base: {
-          kind: "nominal",
-          name: "integer",
-          base: { kind: "scalar", of: "number" },
-          refinement: { minimum: 0 },
-        },
-      },
-      status: {
-        kind: "union",
-        options: [
-          { kind: "literal", value: "active" },
-          { kind: "literal", value: "away" },
-        ],
-      },
-      nickname: {
-        kind: "union",
-        options: [
-          { kind: "scalar", of: "string" },
-          { kind: "literal", value: null },
-        ],
-      },
-      tags: {
-        kind: "nominal",
-        name: "array",
-        base: { kind: "array", element: { kind: "scalar", of: "string" } },
-        refinement: { maxItems: 5 },
-      },
-      profile: {
-        kind: "record",
-        open: false,
-        fields: [
-          {
-            name: "bio",
-            required: true,
-            type: { kind: "scalar", of: "string" },
+    expect(
+      nodeTypeSchema({ kind: "Person", schema: Person.schema }),
+    ).toMatchObject({
+      type: "object",
+      required: ["name", "email", "status", "nickname", "tags", "profile"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", minLength: 1 },
+        email: { type: "string", format: "email" },
+        age: { type: "integer", minimum: 0 },
+        status: { type: "string", enum: ["active", "away"] },
+        nickname: { type: ["string", "null"] },
+        tags: { type: "array", items: { type: "string" }, maxItems: 5 },
+        profile: {
+          type: "object",
+          required: ["bio"],
+          additionalProperties: false,
+          properties: {
+            bio: { type: "string" },
+            links: { type: "array", items: { type: "string", format: "uri" } },
           },
-          { name: "links", required: false, type: { kind: "array" } },
-        ],
+        },
       },
     });
   });
 
   it("describes TypeGraph embeddings, open records and relationship endpoints", () => {
-    const { properties } = nodeTypeDef({
-      kind: "Doc",
-      shape: z.object({
-        vector: embedding(3),
-        extra: z.looseObject({}),
-        counts: z.record(z.string(), z.int()),
-      }).shape,
+    const { $schema: _dialect, ...counts } = z.toJSONSchema(
+      z.record(z.string(), z.int()),
+      { io: "output" },
+    );
+    expect(
+      nodeTypeSchema({
+        kind: "Doc",
+        schema: z.object({
+          vector: embedding(3),
+          extra: z.looseObject({}),
+          counts: z.record(z.string(), z.int()),
+        }),
+      })["properties"],
+    ).toEqual({
+      vector: {
+        type: "array",
+        items: { type: "number" },
+        minItems: 3,
+        maxItems: 3,
+      },
+      extra: { type: "object", properties: {}, additionalProperties: {} },
+      counts,
     });
-    expect(properties).toEqual([
-      {
-        name: "vector",
-        type: {
-          kind: "nominal",
-          name: "embedding",
-          base: { kind: "array", element: { kind: "scalar", of: "number" } },
-          refinement: { minItems: 3, maxItems: 3 },
-        },
-      },
-      { name: "extra", type: { kind: "record", fields: [], open: true } },
-      {
-        name: "counts",
-        type: {
-          kind: "json-schema",
-          text: JSON.stringify(
-            z.toJSONSchema(z.record(z.string(), z.int()), { io: "output" }),
-          ).replace(
-            '"$schema":"https://json-schema.org/draft/2020-12/schema",',
-            "",
-          ),
-        },
-      },
-    ]);
-    const relationship = relationshipTypeDef({
+    const relationship = relationshipTypeSchema({
       kind: "memberOf",
-      shape: z.object({ since: z.int() }).shape,
+      schema: z.object({ since: z.int() }),
       sources: ["person"],
       targets: ["team", "person", "team"],
     });
-    expect(relationship.properties.slice(0, 2)).toEqual([
-      { name: "source", type: { kind: "type-ref", to: { path: "person" } } },
-      {
-        name: "target",
-        type: {
-          kind: "union",
-          options: [
-            { kind: "type-ref", to: { path: "team" } },
-            { kind: "type-ref", to: { path: "person" } },
-          ],
-        },
+    const endpoint = (pattern: string) => ({
+      type: "object",
+      properties: { id: { type: "string", pattern } },
+      required: ["id"],
+      additionalProperties: false,
+    });
+    expect(relationship).toMatchObject({
+      required: ["since", "source", "target"],
+      properties: {
+        source: endpoint(String.raw`^(?:person)\/`),
+        target: endpoint(String.raw`^(?:team|person)\/`),
       },
-    ]);
+    });
   });
 
   it("refuses kinds it cannot describe or address before serving anything", async () => {
@@ -295,19 +295,20 @@ describe("the graph scope's type package", () => {
         "Edge kind memberOf connects no exposed node kinds",
       );
       expect(() =>
-        nodeTypeDef({ kind: "Clock", shape: z.object({ at: z.date() }).shape }),
+        nodeTypeSchema({ kind: "Clock", schema: z.object({ at: z.date() }) }),
       ).toThrow("Clock.at has no JSON representation");
       expect(() =>
-        nodeTypeDef({
+        nodeTypeSchema({
           kind: "Size",
-          shape: z.object({ n: z.string().transform((value) => value.length) })
-            .shape,
+          schema: z.object({
+            n: z.string().transform((value) => value.length),
+          }),
         }),
       ).toThrow("Size.n has no JSON representation");
       expect(() =>
-        relationshipTypeDef({
+        relationshipTypeSchema({
           kind: "link",
-          shape: z.object({ source: z.string() }).shape,
+          schema: z.object({ source: z.string() }),
           sources: ["a"],
           targets: ["b"],
         }),

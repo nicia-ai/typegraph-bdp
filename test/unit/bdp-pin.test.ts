@@ -96,7 +96,7 @@ describe("pinned BDP artifacts", () => {
 
   it.each<[string, Change]>([
     ["a stale top-level clause", staleClause("lumen:Principal:1")],
-    ["a stale nested clause", staleClause("lumen:TypeDef:2")],
+    ["a stale nested clause", staleClause("lumen:ListCaps:sort")],
     ["a stale HTTP status row", staleClause("http:D.8:d8-422-membership")],
     [
       "a clause with no evidence",

@@ -63,19 +63,19 @@ export const pinSchema = z
 // Traits a requirement can name that discovery does not advertise.
 const features = [
   "authorization-view",
+  "bead-schemas",
   "operation-roles",
   "provenance-principals",
   "rate-limits",
   "relationship-types",
-  "type-packages",
 ] as const;
 const featureNames = {
   "authorization-view": "a per-resource authorization view",
+  "bead-schemas": "served BeadSchema values",
   "operation-roles": "operation-specific authorization roles",
   "provenance-principals": "provenance principals",
   "rate-limits": "origin rate limits",
   "relationship-types": "relationship types",
-  "type-packages": "a served type package",
 } as const satisfies Readonly<Record<(typeof features)[number], string>>;
 // Conditions under which an implementation cannot run a check that applies to it.
 const limitSchema = z.enum(["concurrent-stores"]);

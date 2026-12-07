@@ -1,12 +1,40 @@
 # BDP draft implementation findings
 
-As of December 2, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`38eedfb4`](https://github.com/gastownhall/bdp/tree/38eedfb480ca6268894c121dc9281f521091e6f8).
+As of December 6, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
+[`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
 The canonical Core source last changed in
-[`23d0cdc4`](https://github.com/gastownhall/bdp/commit/23d0cdc4a3a018fec76b63956c68fba1d85daeb0).
-This pin declares List's optional `SortKey` using `direction`, adds Call's pre-dispatch Problem statuses,
-and adds generated fallback arms for unknown `IdentityBasis` and `Outcome` variants.
+[`c1ca4a28`](https://github.com/gastownhall/bdp/commit/c1ca4a28a6bce611a6d6e72e0fca2e05a6ec4325).
 [Source lock](../conformance/bdp-pin.json)
+
+## Changes adopted from the previous pin
+
+The previous pin was [`38eedfb4`](https://github.com/gastownhall/bdp/tree/38eedfb480ca6268894c121dc9281f521091e6f8).
+These upstream changes alter what this provider serves:
+
+- `pull` moved to the action fence at `GET /{channel}/-/pull`, and `push` to `POST /{channel}/-/push`. A bare
+  `GET /sys/changes` is now a `get` of the channel descriptor, and a bare resource read refuses feed controls.
+- `ConditionKind` is advertised in its wire spelling, so List advertises `is-type`
+  ([#606](https://github.com/gastownhall/bdp/issues/606)).
+- `TypeDef`, `PackageDef` and the typed `/sys` discovery roots left Core; installed types are a future stdlib
+  profile's concern ([#601](https://github.com/gastownhall/bdp/issues/601)). The graph scope now publishes each kind
+  as a JSON Schema in its `types` document, which its records name as their authority.
+- `authority.rev` is optional, and a type is frozen at inception only when its authority is pinned. The text now
+  settles the conflict between the authority pin and an unversioned scope, which the graph scope's ledger exceptions
+  recorded, although [#619](https://github.com/gastownhall/bdp/issues/619) is still open.
+
+These upstream changes needed no code change: `ProjectedResource` keeps `id` and `type` under every
+projection ([#588](https://github.com/gastownhall/bdp/issues/588)); the discovery version key is `version`
+([#604](https://github.com/gastownhall/bdp/issues/604)); and List is page-only
+([#614](https://github.com/gastownhall/bdp/issues/614)). The patch ancestor rule
+([#593](https://github.com/gastownhall/bdp/issues/593)) reduces here to the root and envelope paths the provider
+already refuses, because no installed schema declares a nested non-settable member.
+
+These upstream issues on behaviour this provider depends on are still open: `Vary` on negotiated reads
+([#602](https://github.com/gastownhall/bdp/issues/602), [#631](https://github.com/gastownhall/bdp/issues/631)),
+CORS ([#603](https://github.com/gastownhall/bdp/issues/603)), the undeclared `temporarily-unavailable` code
+([#615](https://github.com/gastownhall/bdp/issues/615)), intrinsic resources in a versioned scope
+([#617](https://github.com/gastownhall/bdp/issues/617), [#695](https://github.com/gastownhall/bdp/issues/695)), and
+the shape of the `BDP-Provenance` write header ([#641](https://github.com/gastownhall/bdp/issues/641)).
 
 ## Pinned source and automated evidence
 
@@ -49,6 +77,9 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
+On December 6, 2026, at the current pin, the built CLI ran over loopback HTTP on Node 24.23.0, and all 12 read-probe
+observations passed against the SQLite provider. The rest of this section was observed at the previous pin.
+
 The packed CLI ran over loopback HTTP on Node 24.23.0. All 12 read-probe observations passed against
 the SQLite provider, including both snapshot transport refusals, the 4096-byte request-context floor,
 intrinsic inventory, Channel descriptor selection, and feed cursor resume. A write/read/restart run
@@ -62,6 +93,10 @@ which no longer matched the quoted revision and could never satisfy a strong `If
 reply `Cache-Control: no-transform`, so the edge leaves the body and ETag as the handler wrote them.
 
 ## Upstream provider kit
+
+This section was observed at the previous pin. At the current pin the upstream kit still reads the changefeed at the
+bare `/sys/changes` path, which this provider now serves as the channel descriptor
+([#652](https://github.com/gastownhall/bdp/issues/652)).
 
 Upstream retired the stale manifest that previously stopped the v0.2 kit before the first
 endpoint request. The current read-only runner computes a verdict over the cases it executes and

@@ -24,16 +24,17 @@ import {
   type ScannedRecord,
 } from "./graph-scope/records.ts";
 import {
-  nodeTypeDef,
-  relationshipTypeDef,
-  type TypeDef,
+  JSON_SCHEMA_DIALECT,
+  nodeTypeSchema,
+  relationshipTypeSchema,
   typePathOf,
-} from "./graph-scope/type-defs.ts";
+  type TypeSchema,
+} from "./graph-scope/type-schemas.ts";
 
-// The package that names every exposed type, and the prefix of its type definitions.
+// The document that defines every exposed type, which each record names as its
+// authority, and the prefix under which each type's own schema is served.
 const PACKAGE_ID = "types";
-const PACKAGE_TYPE = "package-def";
-const TYPE_DEF_TYPE = "type-def";
+const SCHEMA_TYPE = "json-schema";
 const BATCH_SIZE = 64;
 const semVerPattern = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u;
 
@@ -42,7 +43,7 @@ type GraphReader = Pick<Store<GraphDef>, "graph" | "query">;
 
 export type GraphScopeOptions = Readonly<{
   store: GraphReader;
-  // The version the package of exposed types declares.
+  // The version the `types` document declares.
   semVer: string;
   // Whether the store's database runs in this process, which decides how its faults report.
   engine: "embedded" | "server";
@@ -178,42 +179,47 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
   };
   const authority = { id: PACKAGE_ID } as const;
 
-  const typeDefs: ReadonlyArray<
-    Readonly<{ path: string; def: TypeDef; description: string | undefined }>
+  const typeSchemas: ReadonlyArray<
+    Readonly<{
+      path: string;
+      schema: TypeSchema;
+      description: string | undefined;
+    }>
   > = [
     ...exposure.nodes.map(({ kind, type }) => ({
       path: pathOf(kind),
-      def: nodeTypeDef({ kind, shape: type.schema.shape }),
+      schema: nodeTypeSchema({ kind, schema: type.schema }),
       description: type.description,
     })),
     ...exposure.edges.map(({ kind, schema, description, pairs }) => ({
       path: pathOf(kind),
-      def: relationshipTypeDef({
+      schema: relationshipTypeSchema({
         kind,
-        shape: schema.shape,
+        schema,
         sources: pairs.map((pair) => pathOf(pair.from)),
         targets: pairs.map((pair) => pathOf(pair.to)),
       }),
       description,
     })),
   ];
-  const elements = typeDefs.map(
-    ({ path, def, description }) =>
-      [
-        path,
-        intrinsicResource({
-          id: `${PACKAGE_ID}/${path}`,
-          type: TYPE_DEF_TYPE,
-          body: def,
-          description,
-        }),
-      ] as const,
+  const typeResources = typeSchemas.map(({ path, schema, description }) =>
+    intrinsicResource({
+      id: `${PACKAGE_ID}/${path}`,
+      type: SCHEMA_TYPE,
+      body: { $schema: JSON_SCHEMA_DIALECT, ...schema },
+      metadata: description === undefined ? undefined : { description },
+    }),
   );
-  const typeResources = elements.map(([, resource]) => resource);
   const packageResource = intrinsicResource({
     id: PACKAGE_ID,
-    type: PACKAGE_TYPE,
-    body: { semVer, elements: Object.fromEntries(elements) },
+    type: SCHEMA_TYPE,
+    body: {
+      $schema: JSON_SCHEMA_DIALECT,
+      $defs: Object.fromEntries(
+        typeSchemas.map(({ path, schema }) => [path, schema]),
+      ),
+    },
+    metadata: { version: semVer },
   });
   const fixed = new Map(
     [packageResource, ...typeResources].map((resource) => [

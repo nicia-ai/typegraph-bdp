@@ -140,7 +140,7 @@ function pageRequest(
         action: "Pull",
         params: [cap, resume, from],
         request: { stream: kind, selection: "", cap, resume, from },
-        path: `sys/changes?${query.toString()}`,
+        path: `sys/changes/-/pull?${query.toString()}`,
       };
     }
   }
@@ -199,7 +199,7 @@ export async function tracePages(
             await bodyOf(reply, deleteResultSchema)
           : await bodyOf(reply, resourceRefSchema);
         const page = await bodyOf(
-          await send("sys/changes?limit=20"),
+          await send("sys/changes/-/pull?limit=20"),
           changePage,
         );
         expect(page.head).toBe(true);

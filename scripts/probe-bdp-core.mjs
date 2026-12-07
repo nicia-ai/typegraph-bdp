@@ -279,6 +279,7 @@ export async function probeBdpCore({
           object(channel.body.pullSchema),
           "missing change event schema",
         );
+        assert.deepEqual(channel, success(await request("sys/changes")));
         if (channel.id.rev !== undefined) {
           assert.deepEqual(
             channel,
@@ -358,8 +359,10 @@ export async function probeBdpCore({
         );
         return body.cursor;
       };
-      const cursor = await feed("sys/changes?limit=1");
-      await feed(`sys/changes?limit=1&after=${encodeURIComponent(cursor)}`);
+      const cursor = await feed("sys/changes/-/pull?limit=1");
+      await feed(
+        `sys/changes/-/pull?limit=1&after=${encodeURIComponent(cursor)}`,
+      );
     });
   }
   return report;

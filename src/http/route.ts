@@ -7,6 +7,8 @@ import { invalid, missing } from "./responses.ts";
 const scopeActions = ["list", "create", "export", "import"] as const;
 const resourceActions = [
   "revisions",
+  "pull",
+  "push",
   "call",
   "cancel",
   "get",
