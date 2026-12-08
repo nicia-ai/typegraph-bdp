@@ -135,6 +135,8 @@ const pointRead: Case = async (scope) => {
     });
     expect(await head.text()).toBe("");
   }
+  // No package is installed, so the installed-package subtree holds nothing.
+  expect((await send("sys/packages/local/reflect")).status).toBe(404);
   const headRefused = await send("-/create", { method: "HEAD" });
   expect(headRefused.status).toBe(405);
   expect(await headRefused.text()).toBe("");

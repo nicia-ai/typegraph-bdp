@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6",
-  "canonicalSourceRevision": "8bbd46c8a3c215a2c79b53204cc899cf38e85174",
+  "commit": "0a8d3e0290e9744e6006ca9756318759cc069e13",
+  "canonicalSourceRevision": "68af8b46d6fe2d72914d08929d7515fe47d23c7e",
   "version": "0.2.3",
   "stage": "draft",
   "files": [
@@ -9,8 +9,8 @@
       "path": "specs/src/core/core.lumen",
       "local": "core.lumen",
       "authority": "normative",
-      "gitBlob": "8b22202b7f8b8e80250e3bf9340e3eba25cb43f7",
-      "sha256": "223149c432827a8f262bc897238c6e0c6acfcaebe6d8c7098fcbfd5790ca126c"
+      "gitBlob": "8fc9abee80c3c104a0f8b0059c6d6afb012635f1",
+      "sha256": "d8d1ed67cb85eaddb3f87049f08c2c442dcdc3910b27af61b6b927ec146672e1"
     },
     {
       "path": "specs/src/bdp.md",

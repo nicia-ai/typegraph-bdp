@@ -51,6 +51,28 @@ const fence: Case = async (scope) => {
     const history = await send(`${escapedId}/-/revisions?limit=1`);
     expect((await bodyOf(history, pageSchema)).items[0]?.id.id).toBe(decodedId);
   }
+  // The reserved roots, the installed-package subtree among them, take no
+  // client writes, whether named by the URL or proposed to create.
+  for (const reserved of ["sys/packages/local/note", "sys/note", "bdp/note"]) {
+    await expectProblem(
+      await send(reserved, note({ title: "Reserved" })),
+      invalidParameter,
+      `put ${reserved}`,
+    );
+    if (advertises(scope, "core.create.clientProposedId"))
+      await expectProblem(
+        await send("-/create", {
+          method: "POST",
+          ...json({
+            type: "note",
+            body: {},
+            requestedId: { kind: "exact", value: reserved },
+          }),
+        }),
+        invalidParameter,
+        `create ${reserved}`,
+      );
+  }
 };
 
 const create: Case = async (scope) => {
