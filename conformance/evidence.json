@@ -139,7 +139,7 @@
   "wire.fence": {
     "case": "separates escaped resource segments from the last raw action fence",
     "requires": ["core.put"],
-    "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered."
+    "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered. A write to the reserved roots, the installed-package subtree sys/packages among them, is refused 400 invalid-parameter, by put and by a create that proposes the identity where clientProposedId is offered."
   },
   "wire.id-length": {
     "case": "stores the longest identifier and type and refuses longer ones with 400",
@@ -227,7 +227,7 @@
   "wire.read": {
     "case": "answers point reads, HEAD and missing resources under the revision model it advertises",
     "requires": [],
-    "observation": "Reads the sample resource, answers HEAD on the root, catalog and every offered read like GET without a body and refuses it on create, checks content type, the minted and caller-supplied cause, and the ETag against the revision model; the Problem for a missing resource and an unknown action; and a pinned read or its refusal."
+    "observation": "Reads the sample resource, answers HEAD on the root, catalog and every offered read like GET without a body and refuses it on create, checks content type, the minted and caller-supplied cause, and the ETag against the revision model; the Problem for a missing resource and an unknown action; and a pinned read or its refusal. With no package installed, a member address under sys/packages answers 404."
   },
   "wire.request-size": {
     "case": "refuses an oversized body or request context without committing",

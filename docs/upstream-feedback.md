@@ -1,14 +1,21 @@
 # BDP draft implementation findings
 
 As of December 8, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`ae2c501e`](https://github.com/gastownhall/bdp/tree/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6), the RC4 stamp that
-carries Reflection V1 ([#653](https://github.com/gastownhall/bdp/pull/653)). The canonical Core source last changed in
-[`8bbd46c8`](https://github.com/gastownhall/bdp/commit/8bbd46c8a3c215a2c79b53204cc899cf38e85174).
+[`0a8d3e02`](https://github.com/gastownhall/bdp/tree/0a8d3e0290e9744e6006ca9756318759cc069e13), the RC4 stamp that
+carries Reflection V1 ([#653](https://github.com/gastownhall/bdp/pull/653)) plus the `call` addressing ruling
+([#728](https://github.com/gastownhall/bdp/pull/728)). The canonical Core source last changed in
+[`68af8b46`](https://github.com/gastownhall/bdp/commit/68af8b46d6fe2d72914d08929d7515fe47d23c7e).
 [Source lock](../conformance/bdp-pin.json)
 
-## Changes adopted from the previous pin
+## Changes adopted from the previous pins
 
-The previous pin was [`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
+The previous pin was [`ae2c501e`](https://github.com/gastownhall/bdp/tree/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6).
+[#728](https://github.com/gastownhall/bdp/pull/728) rewords two clauses and needed no code change. `call` addresses an
+Operation by its path-from-root, with no short form; this provider offers no `call`. `/sys/packages/<binding>/<name…>`
+is now the reserved subtree where installed packages mount. The provider already refused client writes anywhere under
+`sys/` and installs no package, so a member address there answers `404`; both are now tested.
+
+The pin before that was [`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
 The wire changed under the same `0.2.3` version. These upstream changes alter what this provider serves:
 
 - `isType` takes a `TypeRef` and matches `exact` or `is-a`, the default; `prefix` is gone. No type here has a

@@ -1,5 +1,5 @@
 {
-  "commit": "ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6",
+  "commit": "0a8d3e0290e9744e6006ca9756318759cc069e13",
   "source": "specs/src/core/core.lumen",
   "obligations": [
     {
@@ -123,10 +123,14 @@
     {
       "id": "lumen:PathString:1",
       "lines": [285, 285],
-      "sha256": "fb37fe0de50066aa392a79dc0c468d6c88fd9dc3bd59049b2160dcc3cd22a52e",
-      "status": "partial",
-      "evidence": ["wire.discovery", "wire.intrinsics"],
-      "reason": "System resources and artifacts have the prescribed roots. No exhaustive reserved-ID claim test is mapped."
+      "sha256": "c62110b1171587d5d20fc3cf482c6e573db7b22bfebf9a82d73f1b7b4f1d2929",
+      "status": "covered",
+      "evidence": [
+        "wire.discovery",
+        "wire.intrinsics",
+        "wire.fence",
+        "wire.read"
+      ]
     },
     {
       "id": "lumen:PathString:2",
@@ -629,7 +633,7 @@
     {
       "id": "lumen:call:2",
       "lines": [1042, 1042],
-      "sha256": "9ecf2bee4fd2f8406cf55cb604d3c52a99c9c76465891f98b72d8c1531a6ae9a",
+      "sha256": "e96d36dbdc8e745fb161e3b0a1c5036eafd914aa4945d3f99bbf824cd752f6a5",
       "requires": ["core.call"],
       "status": "gap",
       "reason": "The provider does not offer Call or Cancel."

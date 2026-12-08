@@ -48,7 +48,7 @@
         "src/domain/resource-patch.ts": "79d3e1c7b1532cdec03482e2b83606930e35d269ef9c3307e294035cfebede9d",
         "src/domain/resource-value.ts": "f85333872d9e9e7600f2ab116a40103e51c85abde1a311a068c1c1289865529b",
         "src/graph.ts": "dfae01ecb1794a7d2b7a1f92a363936e084360c0860220ce784199acd2ec4505",
-        "src/http/discovery.ts": "b65c1c3f4514b62b4bdd132510527d6769d679d34f79d9da7dcb3dda927d9015",
+        "src/http/discovery.ts": "9f14064945b8590e5233aa4b59dbf4f2b6e6363a8521e55e1d6a7ce3f8d175b5",
         "src/http/handler.ts": "6d68da3dfdafcccd3aeb5bcfe85960606e76436be684c1be0e373351df4df676",
         "src/http/input.ts": "64cd6415c5155670ced7d31ed875f3a3f0ed5e08c75cf1c32c53fd68ba3e8dd1",
         "src/http/intrinsics.ts": "7520525eddd9f12bf8fb5188da942fe22ec3228236ed552d713de4b82ccca833",
