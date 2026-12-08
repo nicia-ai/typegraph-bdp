@@ -19,7 +19,7 @@ import { bodyOf, pageOf } from "./conformance-wire.ts";
 import type { StorageEngine } from "./storage-engines.ts";
 import { expectExtends } from "./tla-model.ts";
 
-export const listCap = 2;
+export const listCap = 1;
 type TraceId = "a" | "b";
 type Selection = "all" | "one" | "two";
 type Body = 0 | 1 | 2;
@@ -80,9 +80,9 @@ const bodyIs = (value: Body): Filter[number] => ({
 function filter(selection: Selection): Filter {
   switch (selection) {
     case "all":
-      return [{ kind: "is-type", type: traceTypeId, match: "exact" }];
+      return [{ kind: "is-type", type: { type: traceTypeId }, match: "exact" }];
     case "one":
-      return [{ kind: "is-type", type: traceTypeId }, bodyIs(1)];
+      return [{ kind: "is-type", type: { type: traceTypeId } }, bodyIs(1)];
     case "two":
       return [
         { kind: "compare", field: ["type"], op: "eq", value: traceType },

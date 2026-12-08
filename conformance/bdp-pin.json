@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2",
-  "canonicalSourceRevision": "c1ca4a28a6bce611a6d6e72e0fca2e05a6ec4325",
+  "commit": "ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6",
+  "canonicalSourceRevision": "8bbd46c8a3c215a2c79b53204cc899cf38e85174",
   "version": "0.2.3",
   "stage": "draft",
   "files": [
@@ -9,8 +9,8 @@
       "path": "specs/src/core/core.lumen",
       "local": "core.lumen",
       "authority": "normative",
-      "gitBlob": "dc0d62b82b8623249ca0c100ccdacb9c20dd3570",
-      "sha256": "0fddf0a7f95fcd587a973f44ba8e5dc878355e5e1f0b4a426196f14f85c11440"
+      "gitBlob": "8b22202b7f8b8e80250e3bf9340e3eba25cb43f7",
+      "sha256": "223149c432827a8f262bc897238c6e0c6acfcaebe6d8c7098fcbfd5790ca126c"
     },
     {
       "path": "specs/src/bdp.md",
@@ -23,15 +23,15 @@
       "path": "specs/generated/openapi/core.openapi.json",
       "local": "core.openapi.json",
       "authority": "generated",
-      "gitBlob": "3e3f277a9cca0ca8ebf84af9ed1567f12db47f2a",
-      "sha256": "1548ab37ac502ae8610928488a902869597898d4bbfe863e3f8000b3475cce3b"
+      "gitBlob": "22587a18fa64626a0a13290eb8a12db3965281a4",
+      "sha256": "10aa58d550823da0e279b1819c577471339994c9d0653ae0e339d8b02b1786ca"
     },
     {
       "path": "specs/generated/schema/core.schema.json",
       "local": "core.schema.json",
       "authority": "generated",
-      "gitBlob": "70272648890f2eaed1c6d30dd929ca8ea2f647ad",
-      "sha256": "ba986c35d55d720c7e5a32fb34d78b0374734c6d73d23cb428a0fdaec8005c37"
+      "gitBlob": "3427e1eb40bf114a46c52ed66a0c5197376a16b0",
+      "sha256": "8b4ad0d30b691ccffd9a4d989fdd0ab274e2da53c50adf4ff8ad6ce3cb530ba7"
     },
     {
       "path": "LICENSE",

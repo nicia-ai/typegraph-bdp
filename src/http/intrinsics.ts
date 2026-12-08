@@ -126,11 +126,17 @@ function capabilitiesBody(
   } as const;
 }
 
+// The changefeed is a Core channel member. Core names no member for it, so it
+// takes the path it is served at. Its events are the ChangeEvent schema in the
+// service description this scope serves.
 function channelBody(base: URL) {
   return {
+    memberName: changesId,
     direction: "source",
     pullSchema: {
-      $ref: localUrl(base, "bdp/openapi") + "#/components/schemas/ChangeEvent",
+      kind: "json-type",
+      jsonSchema: { kind: "url", url: localUrl(base, "bdp/openapi") },
+      id: "#/components/schemas/ChangeEvent",
     },
     retention: "forever",
     cardinality: "broadcast",

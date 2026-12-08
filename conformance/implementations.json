@@ -48,7 +48,7 @@
         "idModel": "permanent"
       }
     },
-    "features": ["provenance-principals"],
+    "features": ["bead-schemas", "provenance-principals"],
     "limits": {}
   },
   "pglite": {
@@ -100,7 +100,7 @@
         "idModel": "permanent"
       }
     },
-    "features": ["provenance-principals"],
+    "features": ["bead-schemas", "provenance-principals"],
     "limits": {
       "concurrent-stores": "PGlite admits one store per data directory, so two writers cannot race on one scope."
     }
@@ -154,7 +154,7 @@
         "idModel": "permanent"
       }
     },
-    "features": ["provenance-principals"],
+    "features": ["bead-schemas", "provenance-principals"],
     "limits": {},
     "gate": "BDP_TEST_POSTGRES_URL"
   },
@@ -207,7 +207,7 @@
         "idModel": "permanent"
       }
     },
-    "features": ["provenance-principals"],
+    "features": ["bead-schemas", "provenance-principals"],
     "limits": {
       "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope."
     }

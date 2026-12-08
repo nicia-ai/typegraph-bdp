@@ -1,7 +1,7 @@
 # Beads Protocol on TypeGraph
 
 An independent TypeScript implementation of the Beads Protocol (BDP) Core v0.2.3 draft, pinned to
-[`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
+[`ae2c501e`](https://github.com/gastownhall/bdp/tree/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6).
 It serves a single HTTP scope per process.
 
 | Mode | Scope | Operations |
@@ -159,11 +159,11 @@ it reports, or a `pg` `Pool` that the caller owns, listens on for `error` events
 is a resource `{type}/{id}` and each edge a relationship resource whose body carries `source` and `target`
 references. A record whose resource id, or either endpoint's, is not a BDP resource identifier, such as a node with id
 `..`, is neither listed nor served. The resource `types` is a JSON Schema document whose `$defs` hold each kind's
-schema, generated from its Zod schema, and every record names it as its authority. Each kind's schema is also served
-at `types/{type}`. A type is its kind's name in kebab
-case, so `IssueComment` becomes `issue-comment`. Pass the scope to `openBdpHandler` with
-`revisionModel: "unversioned"` and `idModel: "reusable"`. It reads through the store's `query()` API, so a list page is
-not a snapshot: a write between pages can appear in, or be absent from, the remaining pages.
+schema, generated from its Zod schema, and every record names it as its authority, qualified by the scope URL. Each
+kind's schema is also served at `types/{type}`. A type is its kind's name in kebab case, so `IssueComment` becomes
+`issue-comment`. Give `createGraphScope` the same `baseUrl` as `openBdpHandler`, and open the handler with
+`revisionModel: "unversioned"` and `idModel: "reusable"`. It reads through the store's `query()` API, so a list page
+is not a snapshot: a write between pages can appear in, or be absent from, the remaining pages.
 The packed package installs the `typegraph-bdp` binary with the same argument and environment contract as
 `pnpm start`. Run `typegraph-bdp --help` to see its usage.
 

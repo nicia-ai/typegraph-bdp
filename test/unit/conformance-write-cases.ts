@@ -12,6 +12,7 @@ import {
   advertises,
   bodyOf,
   type Case,
+  drain,
   expectProblem,
   feedHead,
   invalidParameter,
@@ -362,6 +363,59 @@ const authority: Case = async (scope) => {
       })
     ).status,
   ).toBe(400);
+  // A bare Core type path resolves to Core, so no write may mint one; the same
+  // path under the writer's own authority is a different type.
+  for (const type of ["channel", "beadtype/relationship-type", "alias"]) {
+    await expectProblem(await write({ type, body }), invalidParameter, type);
+    await expectProblem(
+      await send("-/create", { method: "POST", ...json({ type, body }) }),
+      invalidParameter,
+      `create ${type}`,
+    );
+  }
+  await expectProblem(
+    await send("a", {
+      method: "PATCH",
+      headers: { "Content-Type": PATCH_MEDIA_TYPE },
+      body: JSON.stringify([
+        { op: "remove", path: "/authority" },
+        { op: "replace", path: "/type", value: "capabilities" },
+      ]),
+    }),
+    invalidParameter,
+    "a patch onto a Core type",
+  );
+  expect(
+    (await write({ type: "channel", authority: supplied, body })).status,
+  ).toBe(200);
+  expect((await write({ type: "channel/custom", body })).status).toBe(200);
+  if (!advertises(scope, "core.list")) return;
+  // An is-type reference with an authority holds only of that authority's type.
+  const typed = "authority/plain";
+  expect(
+    (
+      await send(typed, {
+        method: "PUT",
+        body: JSON.stringify({ type: "text/plain", body: "hi" }),
+      })
+    ).status,
+  ).toBe(200);
+  const ofType = async (qualifier: unknown) =>
+    (
+      await drain(
+        scope,
+        `-/list?${query("where", [{ kind: "is-type", type: { type: "text/plain", authority: qualifier } }])}`,
+      )
+    ).map(({ id }) => id.id);
+  const iana = {
+    scope: "uri",
+    id: "https://www.iana.org/assignments/media-types",
+  };
+  expect(await ofType(iana)).toEqual([typed]);
+  expect(await ofType({ ...iana, rev: "0.0.0" })).toEqual([]);
+  expect(
+    await ofType({ scope: "uri", id: "https://example.test/types" }),
+  ).toEqual([]);
 };
 
 const lifecycle: Case = async (scope) => {

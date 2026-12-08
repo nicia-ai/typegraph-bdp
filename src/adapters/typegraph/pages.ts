@@ -4,6 +4,7 @@ import { asNodeId } from "@nicia-ai/typegraph";
 import { z } from "zod";
 
 import {
+  DEFAULT_TYPE_MATCH,
   type Fault,
   type Filter,
   type PageLimit,
@@ -101,7 +102,10 @@ function candidates(tx: GraphTransaction, input: Candidates) {
         firstOrdinal: i.firstOrdinal,
       }))
       .execute();
-  const keys = typeKeys({ type: typed.type, match: typed.match ?? "prefix" });
+  const keys = typeKeys({
+    type: typed.type.type,
+    match: typed.match ?? DEFAULT_TYPE_MATCH,
+  });
   return tx
     .query()
     .from("BdpTyped", "t")

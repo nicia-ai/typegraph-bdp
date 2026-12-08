@@ -72,9 +72,10 @@ creates its tables with `CREATE TABLE IF NOT EXISTS`, which is not safe against 
 
 Lists read an indexed inventory in identifier order. A list filtered by `is-type` reads its candidates from a type
 index instead: one row per type an identity has held, keyed by the type path and the identity's order key, so an exact
-type is one key and a prefix is one key range. Every condition is still checked against the state at the snapshot, so
-the index only narrows which identities are read. A signed continuation records the last key, selection,
-and snapshot, so interleaved writes cannot change the remaining pages. Revision history uses commit order. Scope
+type is one key and an `is-a` match, the type and every path beneath it, is one key range. Every condition is still
+checked against the state at the snapshot, so the index only narrows which identities are read. A signed
+continuation records the last key, selection, and snapshot, so interleaved writes cannot change the remaining pages.
+Revision history uses commit order. Scope
 capabilities and channel descriptors retain their own history across configuration changes and restarts. Their
 activation does not advance the user changefeed. At the head of the feed a cursor can resume when new writes arrive.
 

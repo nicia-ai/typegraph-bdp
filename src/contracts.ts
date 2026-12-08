@@ -272,6 +272,21 @@ export const jsonPatchSchema = z
   .readonly();
 export type JsonPatch = z.infer<typeof jsonPatchSchema>;
 
+// A type reference: a type path, qualified by the authority that defines it
+// when present. Without one it names the path under any authority.
+const typeRefSchema = z
+  .strictObject({
+    authority: resourceRefSchema.optional(),
+    type: resourceIdSchema,
+  })
+  .readonly();
+export type TypeRef = z.infer<typeof typeRefSchema>;
+
+// `is-a` holds for the type and every type that refines it, `exact` for the type alone.
+const TYPE_MATCHES = ["exact", "is-a"] as const;
+export type TypeMatch = (typeof TYPE_MATCHES)[number];
+export const DEFAULT_TYPE_MATCH: TypeMatch = "is-a";
+
 const fieldPathSchema = z
   .tuple([
     z.enum([
@@ -313,8 +328,8 @@ export const filterSchema = z
       z
         .strictObject({
           kind: z.literal("is-type"),
-          type: resourceIdSchema,
-          match: z.enum(["exact", "prefix"]).optional(),
+          type: typeRefSchema,
+          match: z.enum(TYPE_MATCHES).optional(),
         })
         .readonly(),
     ]),

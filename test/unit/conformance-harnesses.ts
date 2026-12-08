@@ -212,7 +212,12 @@ const graphScope: Harness = {
       scope: await scopeOf({
         implementation: "graph",
         model: projection(
-          createGraphScope({ store, semVer: GRAPH_SEMVER, engine: "embedded" }),
+          createGraphScope({
+            store,
+            baseUrl: BASE_URL,
+            semVer: GRAPH_SEMVER,
+            engine: "embedded",
+          }),
         ),
         sample: { id: "person/alice", type: "person" },
       }),
