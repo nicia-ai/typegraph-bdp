@@ -21,7 +21,7 @@ request opens again ([workerd test](../test/unit/worker.test.ts)).
 ## Resource lifecycle
 
 The model follows BDP Core 0.2.3, pinned at commit
-[`02c27aa3`](https://github.com/gastownhall/bdp/blob/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2/specs/src/core/core.lumen).
+[`ae2c501e`](https://github.com/gastownhall/bdp/blob/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6/specs/src/core/core.lumen).
 It uses one permanent, versioned scope, two resource IDs, two distinct live bodies, and one create replay key.
 A retired ID keeps its tombstone as the final revision. A pinned read can still resolve the tombstone and earlier
 revisions. A token for a different identity or an unminted revision yields `resource-not-found`.
@@ -43,8 +43,8 @@ do not consume user changefeed ordinals.
 The page model bounds user data to four writes across two IDs. List and revision cursors retain the snapshot cut
 captured on the first page and bind the stream and selection. Lists page through filtered live representations in
 identity order. Revision pages traverse history in commit order, including tombstones. A changefeed cursor tracks an
-ordinal in the live log and remains usable at the head, including after an empty page. The model also checks the
-configured list cap and the mutual exclusion of `after` and `from`.
+ordinal in the live log and remains usable at the head, including after an empty page. The model also checks that
+a list limit above the configured cap clamps to it rather than faulting, and the mutual exclusion of `after` and `from`.
 
 The HTTP trace driver sends actual continuation tokens, maps returned revision tokens to independently read changefeed
 events, and observes page contents, head flags, cursor presence, and problem replies. Scripted and generated traces

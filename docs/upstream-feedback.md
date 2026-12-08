@@ -1,40 +1,61 @@
 # BDP draft implementation findings
 
-As of December 6, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
-The canonical Core source last changed in
-[`c1ca4a28`](https://github.com/gastownhall/bdp/commit/c1ca4a28a6bce611a6d6e72e0fca2e05a6ec4325).
+As of December 8, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
+[`ae2c501e`](https://github.com/gastownhall/bdp/tree/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6), the RC4 stamp that
+carries Reflection V1 ([#653](https://github.com/gastownhall/bdp/pull/653)). The canonical Core source last changed in
+[`8bbd46c8`](https://github.com/gastownhall/bdp/commit/8bbd46c8a3c215a2c79b53204cc899cf38e85174).
 [Source lock](../conformance/bdp-pin.json)
 
 ## Changes adopted from the previous pin
 
-The previous pin was [`38eedfb4`](https://github.com/gastownhall/bdp/tree/38eedfb480ca6268894c121dc9281f521091e6f8).
-These upstream changes alter what this provider serves:
+The previous pin was [`02c27aa3`](https://github.com/gastownhall/bdp/tree/02c27aa3d44c4d36d6997a3ecc4b7b9e93e3a6b2).
+The wire changed under the same `0.2.3` version. These upstream changes alter what this provider serves:
 
-- `pull` moved to the action fence at `GET /{channel}/-/pull`, and `push` to `POST /{channel}/-/push`. A bare
-  `GET /sys/changes` is now a `get` of the channel descriptor, and a bare resource read refuses feed controls.
-- `ConditionKind` is advertised in its wire spelling, so List advertises `is-type`
-  ([#606](https://github.com/gastownhall/bdp/issues/606)).
-- `TypeDef`, `PackageDef` and the typed `/sys` discovery roots left Core; installed types are a future stdlib
-  profile's concern ([#601](https://github.com/gastownhall/bdp/issues/601)). The graph scope now publishes each kind
-  as a JSON Schema in its `types` document, which its records name as their authority.
-- `authority.rev` is optional, and a type is frozen at inception only when its authority is pinned. The text now
-  settles the conflict between the authority pin and an unversioned scope, which the graph scope's ledger exceptions
-  recorded, although [#619](https://github.com/gastownhall/bdp/issues/619) is still open.
+- `isType` takes a `TypeRef` and matches `exact` or `is-a`, the default; `prefix` is gone. No type here has a
+  `BeadType`, so a type's refinement chain is its path within one authority, which Core's type-path note states, and
+  `is-a` keeps the segment-bounded match. A reference with an authority matches only that authority's types, and pins
+  a revision only when it names one. A reference without one names its path under any authority.
+- `Channel` is a `PackageMember`, and its event schemas are `BeadSchema` values. The changefeed descriptor's
+  `memberName` is its served path, `sys/changes`, because Core names neither the member nor its own authority. Its
+  `pullSchema` is a `JsonType` whose `Url` source names this scope's service description, with
+  `id: "#/components/schemas/ChangeEvent"`. The scope resolves nothing, so the schema is opaque pass-through.
+- A `limit` above `maxLimit` clamps to it and pages on, instead of `limit-exceeded`. The Pagination model and its
+  mutation tests now check the clamp.
+- Create, put and patch refuse a bare `type` that is one of Core's reserved type paths with `400 invalid-parameter`
+  ([#608](https://github.com/gastownhall/bdp/issues/608)). A bare type resolves through Core first, so only a write
+  that supplies its own authority may use those paths. Core gives its own authority no value, so the intrinsics carry
+  none and no write can name it explicitly.
+- A served type reference normalises to an absolute authority ([#596](https://github.com/gastownhall/bdp/issues/596)).
+  The graph scope's records named their types document as `{ id: "types" }`, the spec's own example of a relative
+  authority. They now name it under the scope URL, so `createGraphScope` takes the handler's `baseUrl`, and an
+  `is-type` authority without a scope resolves against that URL.
 
-These upstream changes needed no code change: `ProjectedResource` keeps `id` and `type` under every
-projection ([#588](https://github.com/gastownhall/bdp/issues/588)); the discovery version key is `version`
-([#604](https://github.com/gastownhall/bdp/issues/604)); and List is page-only
-([#614](https://github.com/gastownhall/bdp/issues/614)). The patch ancestor rule
-([#593](https://github.com/gastownhall/bdp/issues/593)) reduces here to the root and envelope paths the provider
-already refuses, because no installed schema declares a nested non-settable member.
+These upstream changes needed no code change: `Vary` on negotiated reads
+([#602](https://github.com/gastownhall/bdp/issues/602), [#631](https://github.com/gastownhall/bdp/issues/631)), the
+`?format=` dual and the empty field path ([#630](https://github.com/gastownhall/bdp/issues/630)) already behaved as
+now specified, and are newly tested. The changefeed floor now binds only with `pull`
+([#618](https://github.com/gastownhall/bdp/issues/618)), so the read-only projections are out of its scope. Deep-partial
+projections ([#641](https://github.com/gastownhall/bdp/issues/641)) relax the schema this provider's nested selectors
+already produced. Aliases, export chunk framing and `call` are not offered.
 
-These upstream issues on behaviour this provider depends on are still open: `Vary` on negotiated reads
-([#602](https://github.com/gastownhall/bdp/issues/602), [#631](https://github.com/gastownhall/bdp/issues/631)),
-CORS ([#603](https://github.com/gastownhall/bdp/issues/603)), the undeclared `temporarily-unavailable` code
+These readings of the new text are this provider's own, and upstream has not confirmed them:
+
+- A `TypeRef` without an authority matches any authority. Core says only that a relative reference "resolves in-scope".
+- `is-a` over a type with no `BeadType` follows the path. Core defines `is-a` only through `supertypes`.
+- A client may still write `channel/custom` bare, and `is-a channel` then matches it beside `sys/changes`. Core
+  reserves only the exact identities, yet says an `isType` over a Core type "never mixes in client data".
+- The changefeed relays a written relative authority as written. Core requires a denormalized `ChangeEnvelope` type to
+  be absolute, but a point read of the same resource returns the written form.
+- The generated `Channel`, `BeadType` and `Operation` definitions are an `allOf` of separately closed records, and
+  `Bead` itself admits only `{}`, so no body validates against them. The conformance suite validates the descriptor's
+  `pullSchema` as a `BeadSchema` instead.
+
+These upstream issues on behaviour this provider depends on are still open: CORS
+([#603](https://github.com/gastownhall/bdp/issues/603)), the undeclared `temporarily-unavailable` code
 ([#615](https://github.com/gastownhall/bdp/issues/615)), intrinsic resources in a versioned scope
-([#617](https://github.com/gastownhall/bdp/issues/617), [#695](https://github.com/gastownhall/bdp/issues/695)), and
-the shape of the `BDP-Provenance` write header ([#641](https://github.com/gastownhall/bdp/issues/641)).
+([#617](https://github.com/gastownhall/bdp/issues/617), [#695](https://github.com/gastownhall/bdp/issues/695)), the
+authority pin in an unversioned scope ([#619](https://github.com/gastownhall/bdp/issues/619)), and the shape of the
+`BDP-Provenance` write header ([#641](https://github.com/gastownhall/bdp/issues/641)).
 
 ## Pinned source and automated evidence
 
@@ -77,8 +98,8 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
-On December 6, 2026, at the current pin, the built CLI ran over loopback HTTP on Node 24.23.0, and all 12 read-probe
-observations passed against the SQLite provider. The rest of this section was observed at the previous pin.
+On December 8, 2026, at the current pin, the built CLI ran over loopback HTTP on Node 24.23.0, and all 12 read-probe
+observations passed against the SQLite provider. The rest of this section was observed at earlier pins.
 
 The packed CLI ran over loopback HTTP on Node 24.23.0. All 12 read-probe observations passed against
 the SQLite provider, including both snapshot transport refusals, the 4096-byte request-context floor,

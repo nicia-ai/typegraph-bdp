@@ -50,13 +50,17 @@ const write: fc.Arbitrary<Write> = fc.oneof(
 );
 const condition: fc.Arbitrary<Condition> = fc.record({
   kind: fc.constant("is-type" as const),
-  type: fc.constantFrom(...TYPES).map((type) => resourceIdSchema.parse(type)),
-  match: fc.constantFrom("exact" as const, "prefix" as const),
+  type: fc
+    .constantFrom(...TYPES)
+    .map((type) => ({ type: resourceIdSchema.parse(type) })),
+  match: fc.constantFrom("exact" as const, "is-a" as const),
 });
 
-// The spec's is-type: an exact path, or the path and every path beneath it.
+// The spec's is-type over unqualified paths: the exact path, or for is-a the
+// path and every path that refines it beneath a segment boundary.
 const holds = (type: string, { type: wanted, match }: Condition): boolean =>
-  type === wanted || (match === "prefix" && type.startsWith(`${wanted}/`));
+  type === wanted.type ||
+  (match === "is-a" && type.startsWith(`${wanted.type}/`));
 
 // The live type of each identity after the writes, as a permanent-id scope
 // keeps it: a retired identity is never written again.
@@ -134,7 +138,7 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
         openapi: "{}",
       });
       const where = encodeURIComponent(
-        JSON.stringify([{ kind: "is-type", type }]),
+        JSON.stringify([{ kind: "is-type", type: { type } }]),
       );
       const response = await handle(
         new Request(`${baseUrl}-/list?where=${where}`),
@@ -197,7 +201,7 @@ describe("is-type list cost", () => {
         const page = success(
           await store.list({
             ...fullPage,
-            where: [{ kind: "is-type", type }],
+            where: [{ kind: "is-type", type: { type } }],
           }),
         );
         return { ids: page.items.map((item) => item.id.id), queries };

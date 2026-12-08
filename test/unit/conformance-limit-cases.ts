@@ -144,8 +144,8 @@ const idLength: Case = async (scope) => {
     type: widestType,
   });
   if (advertises(scope, "core.list")) {
-    for (const match of ["exact", "prefix"]) {
-      const where = [{ kind: "is-type", type: widestType, match }];
+    for (const match of ["exact", "is-a"]) {
+      const where = [{ kind: "is-type", type: { type: widestType }, match }];
       const listed = await drain(scope, `-/list?${query("where", where)}`);
       expect(listed.map(({ id }) => id.id)).toStrictEqual([longest]);
     }

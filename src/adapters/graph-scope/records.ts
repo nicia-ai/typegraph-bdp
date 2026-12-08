@@ -4,6 +4,7 @@ import {
   type Metadata,
   type Resource,
   resourceIdSchema,
+  type ResourceRef,
   resourceSchema,
 } from "../../contracts.ts";
 import { AppError } from "../../errors.ts";
@@ -20,7 +21,7 @@ export type ScannedRecord = Readonly<{
 // A kind's type path and the document that defines its type.
 export type RecordType = Readonly<{
   path: string;
-  authority: Readonly<{ id: string }>;
+  authority: ResourceRef;
 }>;
 
 export type EdgeEndpoints = Readonly<{

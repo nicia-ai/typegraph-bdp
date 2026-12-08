@@ -7,7 +7,11 @@ import {
 import { defineNodeIndex } from "@nicia-ai/typegraph/indexes";
 import { z } from "zod";
 
-import { type ResourceId, resourceIdSchema } from "./contracts.ts";
+import {
+  type ResourceId,
+  resourceIdSchema,
+  type TypeMatch,
+} from "./contracts.ts";
 
 // The persisted BDP graph. It names no storage engine, so any TypeGraph backend can hold a scope.
 
@@ -174,13 +178,13 @@ export function typeKey(type: string): string {
   return codeUnitKey(`${type}/`);
 }
 
-// The type keys an is-type condition matches: the closed path itself, or the
-// half-open range up to the path closed by the character after "/".
+// The type keys an is-type condition matches: the closed path itself, or, for
+// is-a, the half-open range up to the path closed by the character after "/".
 type TypeKeys =
   | Readonly<{ match: "exact"; key: string }>
-  | Readonly<{ match: "prefix"; from: string; to: string }>;
+  | Readonly<{ match: "is-a"; from: string; to: string }>;
 export function typeKeys(
-  input: Readonly<{ type: string; match: "exact" | "prefix" }>,
+  input: Readonly<{ type: string; match: TypeMatch }>,
 ): TypeKeys {
   const { type, match } = input;
   return match === "exact" ?

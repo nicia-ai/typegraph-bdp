@@ -59,14 +59,19 @@ describe("BDP wire number tokens", () => {
 // What a shared conformance case cannot reach: the same store served under a
 // changed configuration, and a store that has closed.
 describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
-  it("honors the advertised list cap when a limit is omitted", async () => {
+  it("honors the advertised list cap when a limit is omitted or exceeds it", async () => {
     await withStore(engine.open(), async (service) => {
       const send = await servedUnder(service, 1);
       for (const name of ["one", "two"])
         await send(name, { method: "PUT", body: '{"type":"note","body":1}' });
-      const first = await value(await send("-/list"), page);
-      expect(first.items).toHaveLength(1);
-      expect(first.cursor).toBeDefined();
+      for (const path of ["-/list", "-/list?limit=5"]) {
+        const first = await value(await send(path), page);
+        expect({
+          path,
+          items: first.items.length,
+          more: first.cursor !== undefined,
+        }).toStrictEqual({ path, items: 1, more: true });
+      }
     });
   });
   it("includes readable intrinsics in inventory and immutable history", async () => {
@@ -80,8 +85,11 @@ describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
       ]);
       expect(inventory.items[1]?.body).toMatchObject({
         direction: "source",
+        memberName: "sys/changes",
         pullSchema: {
-          $ref: baseUrl + "bdp/openapi#/components/schemas/ChangeEvent",
+          kind: "json-type",
+          jsonSchema: { kind: "url", url: baseUrl + "bdp/openapi" },
+          id: "#/components/schemas/ChangeEvent",
         },
       });
       const newer = await servedUnder(service, 3);

@@ -7,7 +7,11 @@ import type {
 } from "../contracts.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
 import type { DeleteMode, PutGuards, WriteGuards } from "../store.ts";
-import { resolveAuthority } from "./authority.ts";
+import {
+  claimsCoreType,
+  RESERVED_TYPE,
+  resolveAuthority,
+} from "./authority.ts";
 import { isReservedId, RESERVED_IDENTITY } from "./resource-id.ts";
 import { patchResource } from "./resource-patch.ts";
 import { canonicalWritable, matchesFilter } from "./resource-value.ts";
@@ -35,6 +39,8 @@ function propose<R extends Resource>(
   candidate: WritableResource,
 ): Result<ResourcePlan<R>, Fault> {
   const writable = resolveAuthority(candidate);
+  if (claimsCoreType(writable))
+    return err({ code: "invalid-parameter", detail: RESERVED_TYPE });
   if (
     current !== undefined &&
     canonicalWritable(current) === canonicalWritable(writable)

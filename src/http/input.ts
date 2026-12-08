@@ -186,7 +186,8 @@ function readPageControls(options: {
   });
 }
 
-// An omitted limit fills the page to the most the read allows.
+// An omitted limit fills the page to the most the read allows. The most is a
+// ceiling a read pages past, so a larger limit clamps to it.
 function readLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
   const raw = url.searchParams.get("limit");
   if (raw === null) return ok(maxLimit);
@@ -194,14 +195,7 @@ function readLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
   if (count === undefined || count < 1)
     return err(invalid("limit must be a positive integer"));
   const limit = pageLimitSchema.safeParse(count);
-  return limit.success && limit.data <= maxLimit ?
-      ok(limit.data)
-    : err(
-        problem({
-          code: "limit-exceeded",
-          detail: `limit must be at most ${String(maxLimit)}`,
-        }),
-      );
+  return ok(limit.success && limit.data <= maxLimit ? limit.data : maxLimit);
 }
 
 function readCursor(after: string): Input<PageCursor> {

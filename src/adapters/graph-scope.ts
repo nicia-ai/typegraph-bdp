@@ -6,13 +6,18 @@ import type { Fault, Filter, PageCursor, Resource } from "../contracts.ts";
 import { compareCodeUnits } from "../domain/compare.ts";
 import { pageOf } from "../domain/page.ts";
 import { isReservedId } from "../domain/resource-id.ts";
-import { canonicalFilter, matchesFilter } from "../domain/resource-value.ts";
+import {
+  anchorTypeRefs,
+  canonicalFilter,
+  matchesFilter,
+} from "../domain/resource-value.ts";
 import {
   AppError,
   guardLocal,
   guardUpstream,
   ValidationError,
 } from "../errors.ts";
+import { scopeBase } from "../http/discovery.ts";
 import { err, ok, type Result } from "../result.ts";
 import type { UnversionedStore } from "../store.ts";
 import { decodeCursor, encodeCursor } from "./graph-scope/cursor.ts";
@@ -43,6 +48,9 @@ type GraphReader = Pick<Store<GraphDef>, "graph" | "query">;
 
 export type GraphScopeOptions = Readonly<{
   store: GraphReader;
+  // The URL the handler serves this scope at. Every record names the types
+  // document under it, so a record's authority stays absolute wherever it goes.
+  baseUrl: string | URL;
   // The version the `types` document declares.
   semVer: string;
   // Whether the store's database runs in this process, which decides how its faults report.
@@ -177,7 +185,10 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
       throw new AppError("internal", `Kind ${kind} is not exposed`);
     return path;
   };
-  const authority = { id: PACKAGE_ID } as const;
+  const authority = {
+    scope: scopeBase(options.baseUrl).href,
+    id: PACKAGE_ID,
+  } as const;
 
   const typeSchemas: ReadonlyArray<
     Readonly<{
@@ -228,7 +239,7 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
     ]),
   );
   const probe = (path: string): Resource =>
-    projectResource({ id: { id: path }, type: path, body: {} });
+    projectResource({ id: { id: path }, type: path, authority, body: {} });
   const sections: ReadonlyArray<Section> = [
     {
       source: "types" as const,
@@ -396,7 +407,11 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
         : ok(found);
     },
 
-    async list({ after, limit, where = [] }) {
+    async list({ after, limit, where: requested = [] }) {
+      const where = anchorTypeRefs({
+        filter: requested,
+        scope: authority.scope,
+      });
       const selection = createHash("sha256")
         .update(canonicalFilter(where))
         .digest("base64url");

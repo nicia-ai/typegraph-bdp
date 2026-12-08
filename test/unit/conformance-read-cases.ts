@@ -1,9 +1,13 @@
 import { expect } from "vitest";
 import { z } from "zod";
 
-import { jsonValueSchema, resourceSchema } from "../../src/contracts.ts";
+import {
+  HTTP_STATUS,
+  jsonValueSchema,
+  resourceSchema,
+} from "../../src/contracts.ts";
 import type { ConformanceScope } from "./conformance-harnesses.ts";
-import { readPin } from "./conformance-model.ts";
+import { coreSchema, readPin } from "./conformance-model.ts";
 import {
   advertises,
   bodyOf,
@@ -187,6 +191,17 @@ const negotiation: Case = async (scope) => {
       path,
       status: 406,
     });
+    // A served page and a refused transport share a URI, so caches must key
+    // on the headers that chose between them.
+    for (const response of [await send(path), refused]) {
+      const varied = (response.headers.get("vary") ?? "")
+        .split(",")
+        .map((name) => name.trim().toLowerCase());
+      const missing = ["accept", "format"].filter(
+        (name) => !varied.includes(name),
+      );
+      expect({ path, missing }).toStrictEqual({ path, missing: [] });
+    }
   }
 };
 
@@ -295,7 +310,7 @@ const pages: Case = async (scope) => {
   expect(second.items.map(({ id }) => id.id)).not.toContain(
     first.items[0]?.id.id,
   );
-  const byType = [{ kind: "is-type", type: sample.type }];
+  const byType = [{ kind: "is-type", type: { type: sample.type } }];
   const byField = [
     { kind: "compare", field: ["type"], op: "eq", value: sample.type },
   ];
@@ -312,10 +327,17 @@ const pages: Case = async (scope) => {
   const maxLimit = z
     .object({ core: z.object({ list: z.object({ maxLimit: z.int() }) }) })
     .parse(profile.capabilities).core.list.maxLimit;
-  await expectProblem(await send(`-/list?limit=${String(maxLimit + 1)}`), {
-    status: 400,
-    code: "limit-exceeded",
-  });
+  // The advertised ceiling clamps a larger limit rather than refusing it.
+  const clamped = await send(`-/list?limit=${String(maxLimit + 1)}`);
+  expect(clamped.status).toBe(HTTP_STATUS.OK);
+  expect((await bodyOf(clamped, pageSchema)).items.length).toBeLessThanOrEqual(
+    maxLimit,
+  );
+  await expectProblem(
+    await send(`-/list?${query("where", [{ kind: "has", field: [] }])}`),
+    invalidParameter,
+    "an empty field path",
+  );
   // Snapshot reads are page-only and resume by cursor alone.
   const snapshots = [
     "-/list",
@@ -465,6 +487,12 @@ const transportQuery: Case = async (scope) => {
         format,
       );
   }
+  // The header and the query are one parameter, so two values conflict.
+  await expectProblem(
+    await send(`${sample.id}?format=jsonl`, { headers: { format: "page" } }),
+    invalidParameter,
+    "conflicting format values",
+  );
   await expectProblem(await send(`${sample.id}?limit=1`), {
     status: 400,
     code: "malformed-request",
@@ -482,8 +510,16 @@ const transportQuery: Case = async (scope) => {
     expect(descriptor).toMatchObject({
       id: { id: "sys/changes" },
       type: "channel",
-      body: { direction: "source" },
+      body: { direction: "source", memberName: "sys/changes" },
     });
+    // The generated Channel definition closes each of its allOf records, so no
+    // body satisfies it whole; its event schema is checked as a BeadSchema.
+    const { pullSchema } = z
+      .looseObject({ pullSchema: z.unknown() })
+      .parse(descriptor.body);
+    expect(
+      coreSchema("BeadSchema").safeParse(pullSchema).error,
+    ).toBeUndefined();
     await expectProblem(await send("sys/changes?from=0"), {
       status: 400,
       code: "malformed-request",

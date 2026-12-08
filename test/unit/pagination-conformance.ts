@@ -43,9 +43,9 @@ const mutations = [
     after: "cursor.stream # stream",
   },
   {
-    name: "CursorBinding",
-    before: 'stream = "list" /\\ cap > ListCap',
-    after: "FALSE",
+    name: "SnapshotWindow",
+    before: 'IF stream = "list" /\\ cap > ListCap THEN ListCap ELSE cap',
+    after: "cap",
   },
   {
     name: "SnapshotWindow",
@@ -111,7 +111,7 @@ const interleaved = [
 ] as const satisfies ReadonlyArray<PageCommand>;
 const writes = interleaved.filter((command) => command.kind === "write");
 
-const cap = fc.integer({ min: 1, max: listCap + 1 });
+const cap = fc.integer({ min: 1, max: listCap + 2 });
 const resume = fc.boolean();
 const read: fc.Arbitrary<PageRead> = fc.oneof(
   fc.record({

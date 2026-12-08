@@ -64,6 +64,7 @@ export const pinSchema = z
 const features = [
   "authorization-view",
   "bead-schemas",
+  "bead-types",
   "operation-roles",
   "provenance-principals",
   "rate-limits",
@@ -72,6 +73,7 @@ const features = [
 const featureNames = {
   "authorization-view": "a per-resource authorization view",
   "bead-schemas": "served BeadSchema values",
+  "bead-types": "served BeadType descriptors",
   "operation-roles": "operation-specific authorization roles",
   "provenance-principals": "provenance principals",
   "rate-limits": "origin rate limits",
@@ -369,7 +371,7 @@ function assessed(
   };
 }
 
-export function readConformance<S extends z.ZodType>(
+function readConformance<S extends z.ZodType>(
   file: string,
   schema: S,
 ): z.output<S> {
@@ -379,6 +381,15 @@ export function readConformance<S extends z.ZodType>(
   );
   if (!parsed.ok) throw new TypeError(`conformance/${file}: ${parsed.error}`);
   return parsed.value;
+}
+
+// One definition of the pinned Core JSON Schema, as a validator.
+export function coreSchema(definition: string): z.ZodType {
+  const core = readConformance(
+    "upstream/core.schema.json",
+    z.looseObject({ $defs: z.record(z.string(), z.looseObject({})) }),
+  );
+  return z.fromJSONSchema({ ...core, $ref: `#/$defs/${definition}` });
 }
 
 export const readPin = (): z.output<typeof pinSchema> =>

@@ -1,4 +1,13 @@
-import type { Filter, JsonValue, Metadata, Resource } from "../contracts.ts";
+import {
+  DEFAULT_TYPE_MATCH,
+  type Filter,
+  type JsonValue,
+  type Metadata,
+  type Resource,
+  type ResourceRef,
+  type TypeMatch,
+  type TypeRef,
+} from "../contracts.ts";
 import { assertNever } from "../result.ts";
 import { compareCodeUnits } from "./compare.ts";
 
@@ -107,13 +116,12 @@ export function canonicalWritable(
 }
 
 export function canonicalFilter(filter: Filter): string {
-  return canonicalJson(
-    filter.map((condition) =>
-      condition.kind === "is-type" ?
-        { ...condition, match: condition.match ?? "prefix" }
-      : condition,
-    ),
+  const explicit = filter.map((condition) =>
+    condition.kind === "is-type" ?
+      { ...condition, match: condition.match ?? DEFAULT_TYPE_MATCH }
+    : condition,
   );
+  return canonicalJson(toJson(explicit) ?? null);
 }
 
 function scalarText(value: unknown): string | undefined {
@@ -160,16 +168,65 @@ function compareCondition(
   }
 }
 
+// No type here is described by a BeadType, so a type's refinement chain is its
+// path: within one authority, `issue/task` refines `issue`. A reference without
+// an authority names its path under any authority, and one with an authority
+// pins its revision only when it names one.
+function isOfType(
+  resource: Pick<Resource, "authority" | "type">,
+  input: Readonly<{ wanted: TypeRef; match: TypeMatch }>,
+): boolean {
+  const { wanted, match } = input;
+  const pathMatches =
+    resource.type === wanted.type ||
+    (match === "is-a" && resource.type.startsWith(`${wanted.type}/`));
+  return (
+    pathMatches &&
+    (wanted.authority === undefined ||
+      namesAuthority({ actual: resource.authority, wanted: wanted.authority }))
+  );
+}
+
+// An absent scope and a null scope both name the local scope.
+function namesAuthority(
+  input: Readonly<{ actual: ResourceRef | undefined; wanted: ResourceRef }>,
+): boolean {
+  const { actual, wanted } = input;
+  return (
+    actual !== undefined &&
+    (actual.scope ?? null) === (wanted.scope ?? null) &&
+    actual.id === wanted.id &&
+    (wanted.rev === undefined || actual.rev === wanted.rev)
+  );
+}
+
+// A type reference whose authority names no scope resolves in the scope that
+// receives it, so a scope that names its own authorities absolutely anchors it.
+export function anchorTypeRefs(
+  input: Readonly<{ filter: Filter; scope: string }>,
+): Filter {
+  const { filter, scope } = input;
+  return filter.map((condition) => {
+    if (condition.kind !== "is-type") return condition;
+    const { authority } = condition.type;
+    return authority === undefined || (authority.scope ?? null) !== null ?
+        condition
+      : {
+          ...condition,
+          type: { ...condition.type, authority: { ...authority, scope } },
+        };
+  });
+}
+
 export function matchesFilter(resource: Resource, filter: Filter): boolean {
   const document = toJson(resource);
   return filter.every((condition) => {
     switch (condition.kind) {
       case "is-type":
-        return (
-          resource.type === condition.type ||
-          (condition.match !== "exact" &&
-            resource.type.startsWith(`${condition.type}/`))
-        );
+        return isOfType(resource, {
+          wanted: condition.type,
+          match: condition.match ?? DEFAULT_TYPE_MATCH,
+        });
       case "has":
         return valueAt(document, condition.field) !== undefined;
       case "missing":

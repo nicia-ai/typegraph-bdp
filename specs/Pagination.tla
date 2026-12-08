@@ -60,7 +60,6 @@ Read(stream, selection, cap, resume, from) ==
   /\ request' = [stream |-> stream, selection |-> selection, cap |-> cap, resume |-> resume, from |-> from]
   /\ UNCHANGED log
   /\ IF resume /\ from > 0 THEN ReadFault("malformed-request")
-     ELSE IF stream = "list" /\ cap > ListCap THEN ReadFault("limit-exceeded")
      ELSE IF resume /\ (cursor.stream # stream \/ cursor.selection # selection)
           THEN ReadFault("invalid-parameter")
      ELSE
@@ -70,7 +69,8 @@ Read(stream, selection, cap, resume, from) ==
                      [] stream = "revisions" -> ForId(selection, cut)
                      [] OTHER -> log
        IN IF stream = "revisions" /\ rows = <<>> THEN ReadFault("resource-not-found")
-          ELSE Window(rows, stream, selection, cut, offset, cap)
+          ELSE Window(rows, stream, selection, cut, offset,
+                      IF stream = "list" /\ cap > ListCap THEN ListCap ELSE cap)
 
 List(selection, cap, resume) == /\ selection \in Filters /\ Read("list", selection, cap, resume, 0)
 Revisions(id, cap, resume) == /\ id \in Range(Ids) /\ Read("revisions", id, cap, resume, 0)
@@ -78,7 +78,7 @@ Pull(cap, resume, from) == /\ cap > 0 /\ Read("changes", "", cap, resume, from)
 
 Next ==
   \/ \E id \in Range(Ids), body \in 0..2 : Write(id, body)
-  \/ \E cap \in 1..(ListCap + 1), resume \in BOOLEAN :
+  \/ \E cap \in 1..(ListCap + 2), resume \in BOOLEAN :
        \/ \E filter \in Filters : List(filter, cap, resume)
        \/ \E id \in Range(Ids) : Revisions(id, cap, resume)
        \/ \E from \in 0..(MaxWrites + 1) : Pull(cap, resume, from)
@@ -97,9 +97,7 @@ CursorBindingStep ==
   (UNCHANGED log /\ request'.stream \in Streams) =>
     LET r == request' IN
     /\ (r.resume /\ r.from > 0) => reply'.code = "malformed-request"
-    /\ (~(r.resume /\ r.from > 0) /\ r.stream = "list" /\ r.cap > ListCap) =>
-           reply'.code = "limit-exceeded"
-    /\ (r.resume /\ r.from = 0 /\ ~(r.stream = "list" /\ r.cap > ListCap) /\
+    /\ (r.resume /\ r.from = 0 /\
           (cursor.stream # r.stream \/ cursor.selection # r.selection)) =>
            reply'.code = "invalid-parameter"
     /\ reply'.code # "ok" => UNCHANGED cursor
@@ -113,7 +111,9 @@ SnapshotWindowStep ==
     IN
     /\ IF Len(reply'.items) > Len(rows) - offset THEN FALSE
        ELSE reply'.items = [i \in 1..Len(reply'.items) |-> rows[offset + i]]
-    /\ Len(reply'.items) = IF Len(rows) - offset < r.cap THEN Len(rows) - offset ELSE r.cap
+    \* The list cap is a ceiling a read pages past, never a refusal.
+    /\ LET want == IF r.stream = "list" /\ r.cap > ListCap THEN ListCap ELSE r.cap
+       IN Len(reply'.items) = IF Len(rows) - offset < want THEN Len(rows) - offset ELSE want
     /\ reply'.head = (offset + Len(reply'.items) = Len(rows))
     /\ reply'.cursor = ~reply'.head
     /\ reply'.cursor => cursor'.cut = cut /\ cursor'.offset = offset + Len(reply'.items)

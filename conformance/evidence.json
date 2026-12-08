@@ -9,19 +9,19 @@
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
     "implementations": ["graph"],
-    "observation": "Pages every exposed node, edge and type resource exactly once and narrows them by is-type and by body compare, has and missing conditions."
+    "observation": "Pages every exposed node, edge and type resource exactly once and narrows them by is-type, with the types authority named absolutely or relative to the scope, not by another scope's, and by body compare, has and missing conditions."
   },
   "graph.resources": {
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > serves nodes as typed resources and edges as relationships under the package authority",
     "implementations": ["graph"],
-    "observation": "Nodes read as resources of their kind's type under the package authority, edges carry source and target references, and absent or misaddressed identities answer 404."
+    "observation": "Nodes read as resources of their kind's type under the package authority, named absolutely under the scope URL, edges carry source and target references, and absent or misaddressed identities answer 404."
   },
   "graph.type-schemas": {
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope's type package > publishes each exposed kind's JSON Schema, and every served record satisfies its type's",
     "implementations": ["graph"],
-    "observation": "The types document holds a JSON Schema per exposed kind, each also served at types/{type}; every served node and relationship names types as its unpinned authority and satisfies its type's schema, and a relationship whose target has another type does not."
+    "observation": "The types document holds a JSON Schema per exposed kind, each also served at types/{type}; every served node and relationship names types, under the scope URL, as its unpinned authority and satisfies its type's schema, and a relationship whose target has another type does not."
   },
   "nicia.hidden": {
     "file": "test/unit/nicia.test.ts",
@@ -88,12 +88,12 @@
   "wire.accept": {
     "case": "negotiates acceptable representations on every read it offers",
     "requires": [],
-    "observation": "Point reads and every advertised List, Revisions and Pull accept wildcard, case-insensitive and weighted Accept values and refuse an explicit JSON exclusion with 406."
+    "observation": "Point reads and every advertised List, Revisions and Pull accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406, and name Accept and format in Vary whether they serve or refuse."
   },
   "wire.authority": {
     "case": "resolves registered media types and canonicalizes only protocol references",
     "requires": ["core.put"],
-    "observation": "A registered media type resolves to the pinned IANA authority, supplied authorities round-trip with null scope canonicalized, and a relative URI authority is refused."
+    "observation": "A registered media type resolves to the pinned IANA authority, supplied authorities round-trip with null scope canonicalized, and a relative URI authority is refused. Create, put and a patch that would mint a bare Core type path are refused 400 invalid-parameter, while the same path under a supplied authority and a path beneath one are accepted. Where List is offered, an is-type reference with the IANA authority selects the registered type, and one with another authority or revision selects nothing."
   },
   "wire.authorization": {
     "file": "test/unit/http.test.ts",
@@ -144,13 +144,13 @@
   "wire.id-length": {
     "case": "stores the longest identifier and type and refuses longer ones with 400",
     "requires": ["core.put"],
-    "observation": "An id and a type of 256 three-byte UTF-16 code units are written, read and listed by exact and prefix is-type; one unit more is refused 400 invalid-parameter for an id on read, write and create, and validation-failed for a type. A requested prefix with no room for an allocated segment is refused 400 and a short one allocates beneath it."
+    "observation": "An id and a type of 256 three-byte UTF-16 code units are written, read and listed by exact and is-a is-type; one unit more is refused 400 invalid-parameter for an id on read, write and create, and validation-failed for a type. A requested prefix with no room for an allocated segment is refused 400 and a short one allocates beneath it."
   },
   "wire.intrinsics": {
     "file": "test/unit/wire-regressions.test.ts",
     "test": "TypeGraph {name} BDP wire > includes readable intrinsics in inventory and immutable history",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store list both built-in resources, validate the change channel descriptor and pin old capabilities across configuration changes."
+    "observation": "Fetch handler and actual store list both built-in resources, validate the change channel descriptor as a Channel member whose event schema is a JsonType naming the served ChangeEvent schema, and pin old capabilities across configuration changes."
   },
   "wire.json-depth": {
     "case": "refuses JSON nested past its depth limit as a validation failure",
@@ -171,9 +171,9 @@
   },
   "wire.list-limit": {
     "file": "test/unit/wire-regressions.test.ts",
-    "test": "TypeGraph {name} BDP wire > honors the advertised list cap when a limit is omitted",
+    "test": "TypeGraph {name} BDP wire > honors the advertised list cap when a limit is omitted or exceeds it",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store omit List limit under a cap of one and verify exactly one item plus a continuation cursor."
+    "observation": "Fetch handler and actual store omit List limit, and ask for more than a cap of one, and verify exactly one item plus a continuation cursor."
   },
   "wire.method-allow": {
     "case": "names the methods a path serves in the Allow header of every 405",
@@ -200,7 +200,7 @@
   "wire.pages": {
     "case": "honors page controls and refuses controls and transports it does not advertise",
     "requires": ["core.list"],
-    "observation": "Pages List with a cursor, an is-type filter and a root-addressed compare to their end, refuses a non-envelope root and an over-cap limit, accepts the page format header, refuses from, after with from, and JSONL or SSE in either encoding on every snapshot read, and refuses the Pull selector, cursor and SSE options the profile declines."
+    "observation": "Pages List with a cursor, an is-type filter and a root-addressed compare to their end, refuses a non-envelope root and an empty field path, clamps an over-cap limit to the advertised maximum, accepts the page format header, refuses from, after with from, and JSONL or SSE in either encoding on every snapshot read, and refuses the Pull selector, cursor and SSE options the profile declines."
   },
   "wire.pagination-property": {
     "file": "test/unit/tla-conformance.test.ts",
@@ -252,7 +252,7 @@
   "wire.transport-query": {
     "case": "selects the same transport from the format query parameter as from the header",
     "requires": [],
-    "observation": "A point read of the sample with format page, jsonl or sse answers identically whether format rides the header or the query; page returns the resource as a plain read does, a streamed transport is refused 400 invalid-parameter and a feed control 400 malformed-request. The sample's pull fence is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not; where Pull is offered an absent channel is not found, and the bare changefeed path reads the channel descriptor and refuses feed controls."
+    "observation": "A point read of the sample with format page, jsonl or sse answers identically whether format rides the header or the query; page returns the resource as a plain read does, a streamed transport and a header that conflicts with the query are refused 400 invalid-parameter, and a feed control 400 malformed-request. The sample's pull fence is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not; where Pull is offered an absent channel is not found, and the bare changefeed path reads the channel descriptor, whose memberName is sys/changes and whose event schema is a BeadSchema under the pinned definition, and refuses feed controls."
   },
   "wire.unoffered": {
     "case": "refuses every core primitive it does not advertise without changing state",

@@ -26,7 +26,7 @@ import { openBdpHandler } from "../../src/http/handler.ts";
 import { localUrl } from "../../src/http/route.ts";
 import { parseJson, parseJsonWith } from "../../src/parsing.ts";
 import { requireDefined } from "../../src/result.ts";
-import { readConformance } from "./conformance-model.ts";
+import { coreSchema } from "./conformance-model.ts";
 import { pageSchema } from "./conformance-wire.ts";
 import {
   graph,
@@ -40,16 +40,11 @@ import { propertyRuns } from "./property-budget.ts";
 import { withStore } from "./storage-engines.ts";
 
 const baseUrl = "https://graph.example.test/";
+// The types document, named under the scope's own URL so it is absolute.
+const typesAuthority = { scope: baseUrl, id: "types" };
 
 // More pages than any listing here can take; reaching it means a cursor stopped advancing.
 const MAX_PAGES = 50;
-
-const core = readConformance(
-  "upstream/core.schema.json",
-  z.looseObject({ $defs: z.record(z.string(), z.looseObject({})) }),
-);
-const coreSchema = (definition: string): z.ZodType =>
-  z.fromJSONSchema({ ...core, $ref: `#/$defs/${definition}` });
 
 const engines = [
   {
@@ -65,10 +60,11 @@ const engines = [
 
 async function serve(
   store: GraphStore,
-  options: Partial<Omit<GraphScopeOptions, "store">> = {},
+  options: Partial<Omit<GraphScopeOptions, "store" | "baseUrl">> = {},
 ) {
   const service = createGraphScope({
     store,
+    baseUrl,
     semVer: "1.2.0",
     engine: "embedded",
     ...options,
@@ -168,7 +164,7 @@ describe("the graph scope's type package", () => {
         "team/graph",
       ]);
       for (const record of records) {
-        expect(record.authority).toEqual({ id: "types" });
+        expect(record.authority).toEqual(typesAuthority);
         const verdict = definitionIn(document, record.type).safeParse(
           record.body,
         );
@@ -278,6 +274,7 @@ describe("the graph scope's type package", () => {
         try {
           createGraphScope({
             store,
+            baseUrl,
             semVer: "1.0.0",
             engine: "embedded",
             ...options,
@@ -334,7 +331,12 @@ describe("the graph scope's type package", () => {
         { fulltext: false },
       );
       try {
-        createGraphScope({ store, semVer: "1.0.0", engine: "embedded" });
+        createGraphScope({
+          store,
+          baseUrl,
+          semVer: "1.0.0",
+          engine: "embedded",
+        });
         return "served";
       } catch (error) {
         return error instanceof ValidationError ? error.message : error;
@@ -364,7 +366,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
       expect(bob.body).toMatchObject({
         id: { id: "person/bob" },
         type: "person",
-        authority: { id: "types" },
+        authority: typesAuthority,
         body: { ...person("bob"), age: 41, nickname: "B" },
       });
       expect(resourceSchema.parse(bob.body).createdAt).toBeDefined();
@@ -372,7 +374,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
       expect(membership.body).toMatchObject({
         id: { id: "member-of/m1" },
         type: "member-of",
-        authority: { id: "types" },
+        authority: typesAuthority,
         body: {
           source: { id: "person/alice" },
           target: { id: "team/graph" },
@@ -419,12 +421,34 @@ describe.each(engines)("the graph scope on $name", (engine) => {
       ]);
       const people = await drain(
         send,
-        `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: "person" }]))}&limit=1`,
+        `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: { type: "person" } }]))}&limit=1`,
       );
       expect(people.map((resource) => resource.id.id)).toEqual([
         "person/alice",
         "person/bob",
       ]);
+      const byAuthority = async (authority: unknown) =>
+        (
+          await drain(
+            send,
+            `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: { type: "person", authority } }]))}`,
+          )
+        ).map((resource) => resource.id.id);
+      expect(await byAuthority(typesAuthority)).toEqual([
+        "person/alice",
+        "person/bob",
+      ]);
+      // A relative authority resolves in this scope, so it names the same document.
+      expect(await byAuthority({ id: "types" })).toEqual([
+        "person/alice",
+        "person/bob",
+      ]);
+      expect(
+        await byAuthority({
+          scope: "https://other.example.test/",
+          id: "types",
+        }),
+      ).toEqual([]);
       const leads = await drain(
         send,
         `where=${encodeURIComponent(JSON.stringify([{ kind: "compare", field: ["body", "role"], op: "eq", value: "lead" }]))}`,
@@ -445,7 +469,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
       const { send } = await serve(store);
       const first = pageSchema.parse((await send("-/list?limit=1")).body);
       const typed = encodeURIComponent(
-        JSON.stringify([{ kind: "is-type", type: "team" }]),
+        JSON.stringify([{ kind: "is-type", type: { type: "team" } }]),
       );
       expect(
         (
@@ -573,7 +597,12 @@ describe("the graph scope's addressing", () => {
       ["server", 502],
     ] as const) {
       const store = await openSqliteGraph();
-      const service = createGraphScope({ store, semVer: "1.0.0", engine });
+      const service = createGraphScope({
+        store,
+        baseUrl,
+        semVer: "1.0.0",
+        engine,
+      });
       await store.close();
       const failure = await service
         .get({ id: resourceIdSchema.parse("person/alice") })
