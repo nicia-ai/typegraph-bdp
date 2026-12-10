@@ -10,7 +10,7 @@ service and `BDP_TEST_POSTGRES_URL` set so every engine runs.
 | `pnpm lint:docs`, `pnpm format:check`, `pnpm deadcode` | Markdown, formatting, and file, export, and dependency reachability |
 | `pnpm check:bdp` | Vendored bytes, normative clause ledger, formal/OpenAPI/JSON Schema projections, each implementation's derived outcomes, and collection of linked test evidence |
 | `pnpm test` | The shared HTTP conformance suite on every implementation, architectural boundaries, parsing properties, real SQLite and PGlite storage, and Nicia response fixtures |
-| `pnpm spec` and `test/unit/tla-conformance.test.ts` | Exhaustive model checking within configured bounds, invariant and temporal mutations, API and port action mappings, AST source lock, and actual storage traces on each engine |
+| `pnpm spec` and `test/unit/tla-conformance.test.ts` | Exhaustive model checking within configured bounds, invariant and temporal mutations, API and port action mappings, AST source lock, a projected phase graph, and actual storage traces on each engine, checked against every invariant and action property |
 
 The shared conformance suite in `test/unit/conformance.test.ts` drives each implementation over HTTP through a harness
 that opens one scope holding a sample resource. A case runs wherever the implementation's profile in

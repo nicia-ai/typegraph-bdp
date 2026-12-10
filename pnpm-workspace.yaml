@@ -4,4 +4,4 @@ allowBuilds:
   better-sqlite3: true
   workerd: true
 minimumReleaseAgeExclude:
-  - everystate@0.4.6
+  - everystate@0.4.8

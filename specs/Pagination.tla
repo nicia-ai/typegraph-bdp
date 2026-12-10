@@ -5,6 +5,7 @@ CONSTANTS MaxWrites, ListCap
 VARIABLES log, cursor, request, reply
 
 Ids == <<"a", "b">>
+Range(seq) == {seq[i] : i \in DOMAIN seq}
 Streams == {"list", "revisions", "changes"}
 Filters == {"all", "one", "two"}
 vars == <<log, cursor, request, reply>>
@@ -83,7 +84,6 @@ Next ==
        \/ \E id \in Range(Ids) : Revisions(id, cap, resume)
        \/ \E from \in 0..(MaxWrites + 1) : Pull(cap, resume, from)
 
-Range(seq) == {seq[i] : i \in DOMAIN seq}
 Spec == Init /\ [][Next]_vars
 
 OrderedLog ==
