@@ -9,7 +9,7 @@ import {
   type TypeRef,
 } from "../contracts.ts";
 import { assertNever } from "../result.ts";
-import { compareCodeUnits } from "./compare.ts";
+import { compareCodePoints, compareCodeUnits } from "./compare.ts";
 
 export function isJsonArray(value: unknown): value is ReadonlyArray<JsonValue> {
   return Array.isArray(value);
@@ -124,47 +124,66 @@ export function canonicalFilter(filter: Filter): string {
   return canonicalJson(toJson(explicit) ?? null);
 }
 
-function scalarText(value: unknown): string | undefined {
-  if (value === null) return "null";
-  if (
-    typeof value === "number" ||
+type JsonScalar = string | number | boolean | null;
+
+function isJsonScalar(value: unknown): value is JsonScalar {
+  return (
+    value === null ||
     typeof value === "boolean" ||
+    typeof value === "number" ||
     typeof value === "string"
-  )
-    return String(value);
-  return undefined;
+  );
 }
 
+// The rank of each JSON scalar kind in the one total order filters compare by:
+// null, false, true, then numbers, then strings.
+function scalarRank(value: JsonScalar): number {
+  if (value === null) return 0;
+  if (typeof value === "boolean") return value ? 2 : 1;
+  return typeof value === "number" ? 3 : 4;
+}
+
+function compareScalars(left: JsonScalar, right: JsonScalar): number {
+  const rank = scalarRank(left) - scalarRank(right);
+  if (rank !== 0) return Math.sign(rank);
+  if (typeof left === "number" && typeof right === "number")
+    return Math.sign(left - right);
+  if (typeof left === "string" && typeof right === "string")
+    return compareCodePoints(left, right);
+  return 0;
+}
+
+const sameJson = (left: JsonValue, right: JsonValue): boolean =>
+  canonicalJson(left) === canonicalJson(right);
+
+// Equality is by JSON value, so `1` is not `"1"` and structured values compare
+// deeply. Only scalars are ordered; a structured value matches no ordering
+// operator, and an absent field matches nothing.
 function compareCondition(
-  found: unknown,
+  found: JsonValue | undefined,
   condition: Extract<Filter[number], { kind: "compare" }>,
 ): boolean {
-  const actual = scalarText(found);
-  if (actual === undefined) return false;
-  if (condition.op === "in") {
-    return (
-      isJsonArray(condition.value) &&
-      condition.value.some((item) => scalarText(item) === actual)
-    );
-  }
-  const target = scalarText(condition.value);
-  if (target === undefined) return false;
-  const order = compareCodeUnits(actual, target);
-  switch (condition.op) {
+  if (found === undefined) return false;
+  const { op, value } = condition;
+  switch (op) {
     case "eq":
-      return order === 0;
+      return sameJson(found, value);
     case "ne":
-      return order !== 0;
+      return !sameJson(found, value);
+    case "in":
+      return isJsonArray(value) && value.some((item) => sameJson(found, item));
     case "lt":
-      return order < 0;
     case "le":
-      return order <= 0;
     case "gt":
-      return order > 0;
-    case "ge":
-      return order >= 0;
+    case "ge": {
+      if (!isJsonScalar(found) || !isJsonScalar(value)) return false;
+      const order = compareScalars(found, value);
+      if (op === "lt") return order < 0;
+      if (op === "le") return order <= 0;
+      return op === "gt" ? order > 0 : order >= 0;
+    }
     default:
-      return assertNever(condition.op);
+      return assertNever(op);
   }
 }
 

@@ -1,7 +1,7 @@
 # Beads Protocol on TypeGraph
 
 An independent TypeScript implementation of the Beads Protocol (BDP) Core v0.2.3 draft, pinned to
-[`0a8d3e02`](https://github.com/gastownhall/bdp/tree/0a8d3e0290e9744e6006ca9756318759cc069e13).
+[`2092d822`](https://github.com/gastownhall/bdp/tree/2092d8220c938f2765b93d6be6f80495b2e9c5f2).
 It serves a single HTTP scope per process.
 
 | Mode | Scope | Operations |

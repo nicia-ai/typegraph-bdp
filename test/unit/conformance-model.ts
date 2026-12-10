@@ -38,14 +38,18 @@ export const pinSchema = z
           .strictObject({
             path: nonblank,
             local: z.enum([
+              "core.lumen.md",
               "core.lumen",
               "bdp.md",
               "core.openapi.json",
               "core.schema.json",
               "LICENSE",
             ]),
+            // The extract is the build's copy of the literate source's
+            // declarations, which carries their requirements line by line.
             authority: z.enum([
               "normative",
+              "extract",
               "narrative",
               "generated",
               "license",
@@ -55,7 +59,7 @@ export const pinSchema = z
           })
           .readonly(),
       )
-      .length(5)
+      .length(6)
       .readonly(),
   })
   .readonly();
@@ -257,7 +261,7 @@ export type Obligation = z.infer<typeof obligationSchema>;
 export const ledgerSchema = z
   .strictObject({
     commit: sha1,
-    source: nonblank,
+    sources: z.strictObject({ declarations: nonblank, prose: nonblank }),
     obligations: z.array(obligationSchema.readonly()).nonempty().readonly(),
   })
   .readonly();

@@ -4,6 +4,7 @@ import {
   capabilitiesId,
   changesId,
   intrinsicDescriptors,
+  isIntrinsicId,
 } from "../domain/intrinsic-lifecycle.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import type { ScopeModel } from "./handler.ts";
@@ -55,10 +56,7 @@ export async function openIntrinsics(
   if (configure !== undefined) {
     await configure(intrinsicDescriptors({ capabilities, changes }));
     return {
-      holderOf: (id) =>
-        isReservedId(id) && id !== capabilitiesId && id !== changesId ?
-          none
-        : store,
+      holderOf: (id) => (isReservedId(id) && !isIntrinsicId(id) ? none : store),
     };
   }
   return {

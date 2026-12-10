@@ -30,7 +30,7 @@ import {
 import type { ResourceProjection } from "../domain/selector.ts";
 import { parseJson, parseJsonWith, parseWith } from "../parsing.ts";
 import type { Result } from "../result.ts";
-import { err, ok } from "../result.ts";
+import { assertNever, err, ok } from "../result.ts";
 import type {
   DeleteMode,
   ExpectRevision,
@@ -128,6 +128,9 @@ export function readPin(url: URL): Input<Revision | undefined> {
 
 export const unpinnable = (): Response =>
   invalid("Pinned revisions require a versioned scope and a nonempty revision");
+
+export const intrinsicHistory = (): Response =>
+  invalid("An intrinsic resource keeps no revision history to pin or page");
 
 type PageControls = Readonly<{
   after?: string;
@@ -387,8 +390,9 @@ export function readCause(headers: Headers, mintedCause: string): Cause {
   return { kind: "supplied", id: cause };
 }
 
-// A well-formed body the provider cannot hold, a number it would round or
-// nesting it will not walk, is a validation failure, not a malformed body.
+// A well-formed body the provider cannot hold is not a malformed body. A
+// number it would round is an invalid value, refused rather than altered, and
+// nesting it will not walk is a validation failure.
 export async function readJsonBody(
   request: Request,
   malformedDetail?: string,
@@ -398,11 +402,16 @@ export async function readJsonBody(
   const raw = parseJson(text.value);
   if (raw.ok) return raw;
   const { kind, message } = raw.error;
-  return err(
-    kind === "syntax" ?
-      malformed(malformedDetail ?? message)
-    : problem({ code: "validation-failed", detail: message }),
-  );
+  switch (kind) {
+    case "syntax":
+      return err(malformed(malformedDetail ?? message));
+    case "precision":
+      return err(invalid(message));
+    case "depth":
+      return err(problem({ code: "validation-failed", detail: message }));
+    default:
+      return assertNever(kind);
+  }
 }
 
 const writeBodySchema = z

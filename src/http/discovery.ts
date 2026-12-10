@@ -6,7 +6,7 @@ import { localUrl } from "./route.ts";
 
 // The BDP release this scope's discovery document declares.
 const version = "0.2.3";
-const revision = "0a8d3e0290e9744e6006ca9756318759cc069e13";
+const revision = "2092d8220c938f2765b93d6be6f80495b2e9c5f2";
 
 export const scopeUrlSchema = z
   .url()

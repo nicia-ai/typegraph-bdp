@@ -26,7 +26,8 @@ representations, filters, and errors use the shared schemas in `src/contracts.ts
 The handler's options are a `ScopeModel`: a versioned scope, with permanent IDs, takes any subset of `BdpStore`; an
 unversioned scope takes an `UnversionedStore`, whose `get` accepts no pinned revision and which has no history,
 changefeed, write, or intrinsic primitives. So the handler offers history and store-kept intrinsics wherever the store
-has them, and refuses a pinned read on an unversioned scope before the store sees it.
+has them, and refuses a pinned read on an unversioned scope before the store sees it. It serves an intrinsic only as
+it is now: its rev is a validator for conditional reads, and a pinned read or its history is refused.
 
 Each write returns what happened: a `WriteOutcome` is `committed`, with the ref it left current and its transaction,
 or `unchanged`, for a replayed create or a write equal to the current state. A `DeleteOutcome` is one of those or a
@@ -56,8 +57,10 @@ Closing a TypeGraph store closes and releases its backend once, however often or
 | `src/adapters/graph-scope/type-schemas.ts` | Generate each kind's JSON Schema from its Zod schema and name types by the kebab-case kind path |
 | `src/parsing.ts` | Parse JSON once and validate it with the schema for its boundary |
 
-The JSON parser compares each numeric wire token with its serialized value. A write that would lose precision
-returns `validation-failed` before a transaction begins. Write equality treats an omitted or null scope as the same
+The JSON parser compares each numeric wire token with its serialized value. A write that would lose precision is
+refused `invalid-parameter` before a transaction begins, rather than stored altered. Filters compare values by their
+JSON type: equality by JSON value, and one order over scalars (null, false, true, numbers by value, strings by code
+point) in which structured values are unordered. Write equality treats an omitted or null scope as the same
 local reference and preserves the distinction inside opaque JSON bodies and metadata. Registered media types acquire
 an authority from the bundled IANA registry snapshot when the writer omits one.
 

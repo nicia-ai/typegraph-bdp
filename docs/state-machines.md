@@ -21,7 +21,7 @@ request opens again ([workerd test](../test/unit/worker.test.ts)).
 ## Resource lifecycle
 
 The model follows BDP Core 0.2.3, pinned at commit
-[`0a8d3e02`](https://github.com/gastownhall/bdp/blob/0a8d3e0290e9744e6006ca9756318759cc069e13/specs/src/core/core.lumen).
+[`2092d822`](https://github.com/gastownhall/bdp/blob/2092d8220c938f2765b93d6be6f80495b2e9c5f2/specs/src/core/core.lumen.md).
 It uses one permanent, versioned scope, two resource IDs, two distinct live bodies, and one create replay key.
 A retired ID keeps its tombstone as the final revision. A pinned read can still resolve the tombstone and earlier
 revisions. A token for a different identity or an unminted revision yields `resource-not-found`.
@@ -106,8 +106,12 @@ body differs from the configured one. Each effect carries what the shell writes:
 first activation, `end` names the stored revision it closes, and `append` holds the full representation to store.
 A different revision ends the active one and appends the new one. Withdrawal ends the active revision, and a later
 activation appends a fresh one. A reactivated descriptor revision that was stored before is appended under the fresh
-token, so earlier pinned reads keep resolving to their original body. Effects run in the activation transaction and
-advance the intrinsic cut, without consuming user changefeed ordinals, only when there is at least one.
+token, so no stored token ever names two bodies. Effects run in the activation transaction and advance the intrinsic
+cut, without consuming user changefeed ordinals, only when there is at least one.
+
+The store keeps these revisions so an intrinsic's rev stays stable across restarts and list snapshots, but the
+handler serves an intrinsic only as it is now. Core makes that rev a validator for conditional reads: it names no
+revision, so a pinned read or the history of an intrinsic is refused with `400 invalid-parameter`.
 
 ## Control-plane store
 

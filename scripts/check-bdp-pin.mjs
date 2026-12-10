@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +8,7 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 
 import { parseJsonWith } from "../src/parsing.ts";
+import { harvest, hash, routeTable } from "./bdp-harvest.mjs";
 import {
   applicability,
   collectedName,
@@ -25,8 +25,6 @@ import {
   suiteName,
 } from "../test/unit/conformance-model.ts";
 
-const hash = (bytes, algorithm = "sha256") =>
-  createHash(algorithm).update(bytes).digest("hex");
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const vitest = fileURLToPath(
   new URL("vitest.mjs", import.meta.resolve("vitest/package.json")),
@@ -51,144 +49,11 @@ function readJson(text, schema, label) {
   return result.value;
 }
 
-function collectSections(lines, pattern, prefix) {
-  const items = lines.flatMap((line, index) => {
-    const match = line.match(pattern);
-    return match === null ? [] : [{ id: prefix + match[1], start: index }];
-  });
-  return items.map(({ id, start }, index) => {
-    const end = items[index + 1]?.start ?? lines.length;
-    const section = lines.slice(start, end);
-    while (/^\/\/\s*$/.test(section.at(-1) ?? "")) section.pop();
-    return sourceRow(id, section, start);
-  });
-}
-
-function sourceRow(id, lines, start) {
-  return {
-    id,
-    lines: [start + 1, start + lines.length],
-    sha256: hash(lines.join("\n")),
-  };
-}
-
-function harvest(source) {
-  const lines = source.split("\n");
-  const sections = lines.flatMap((line, index) =>
-    line.startsWith("## ") ? [{ name: line.slice(3), start: index }] : [],
-  );
-  const annotations = sections.flatMap(({ name, start }, index) => {
-    const end = sections[index + 1]?.start ?? lines.length;
-    const matches = lines
-      .slice(start, end)
-      .flatMap((line, offset) =>
-        /^\s*\/\/\/ normative: /.test(line) ? [start + offset] : [],
-      );
-    return matches.map((first, annotation) => {
-      let end = first + 1;
-      while (/^\s*\/\/\/\s{2,}\S/.test(lines[end] ?? "")) end++;
-      return sourceRow(
-        `lumen:${name}:${annotation + 1}`,
-        lines.slice(first, end),
-        first,
-      );
-    });
-  });
-  const httpStart = lines.indexOf("// Appendix D. The HTTP/BDP binding");
-  const guaranteesStart = lines.indexOf(
-    "// Appendix E. Conformance — what a Core service MUST provide",
-  );
-  assert.ok(
-    httpStart > 0 && guaranteesStart > httpStart,
-    "missing normative appendices",
-  );
-  const http = collectSections(
-    lines.slice(0, guaranteesStart - 1),
-    /^\/\/ --- D\.([1-9]) /,
-    "http:D.",
-  );
-  const statusSection = http.find(({ id }) => id === "http:D.8");
-  assert.ok(statusSection, "missing HTTP status clauses");
-  const [statusStart, statusEnd] = statusSection.lines;
-  const statuses = [];
-  const taggedClauses = [];
-  for (let index = statusStart; index < statusEnd; index++) {
-    const line = lines[index];
-    const status = /^\/\/ {3}(20[012]|4\d{2}|4xx|5xx) {2}/.exec(line);
-    if (status !== null) {
-      const annotated = /^\/\/\/ id: /.test(lines[index - 1]);
-      statuses.push({ name: status[1], start: annotated ? index - 1 : index });
-    }
-    const clause = /^\/\/\/ id: (\S+)$/.exec(line);
-    if (clause !== null) taggedClauses.push({ name: clause[1], start: index });
-  }
-  const statusRows = statuses.map(({ name, start }, index) =>
-    sourceRow(
-      `http:D.8:${name}`,
-      lines.slice(start, statuses[index + 1]?.start ?? statusEnd),
-      start,
-    ),
-  );
-  const taggedRows = taggedClauses.map(({ name, start }, index) => {
-    const taggedEnd = taggedClauses[index + 1]?.start ?? statusEnd;
-    const nextStatus = statuses.find((status) => status.start > start);
-    const end = Math.min(taggedEnd, nextStatus?.start ?? statusEnd);
-    return sourceRow(`http:D.8:${name}`, lines.slice(start, end), start);
-  });
-  const sortClauses = [
-    ["lumen:list:sort-option", /^\s+\/\/\/ description: Server-side ordering /],
-    [
-      "lumen:ListCaps:sort",
-      /^\s+\/\/\/ description: Whether server-side `sort` /,
-    ],
-  ].map(([id, pattern]) => {
-    const start = lines.findIndex((line) => pattern.test(line));
-    assert.ok(start >= 0, `missing ${id}`);
-    return sourceRow(id, lines.slice(start, start + 2), start);
-  });
-  const guaranteesEnd = lines.indexOf(
-    "// Discovery advertises, per scope: the primitives offered; whether history / patch /",
-    guaranteesStart,
-  );
-  const guarantees = collectSections(
-    lines.slice(0, guaranteesEnd),
-    /^\/\/\s{1,2}(\d+)\. /,
-    "guarantee:E.",
-  ).filter((entry) => entry.lines[0] > guaranteesStart);
-  assert.deepEqual(
-    guarantees.map(({ id }) => id),
-    Array.from({ length: 14 }, (_, index) => `guarantee:E.${index + 1}`),
-  );
-  assert.equal(http.length, 9, "missing normative HTTP binding sections");
-  const guaranteesTail = lines.findIndex(
-    (line, index) => index > guaranteesEnd && line.startsWith("// ==="),
-  );
-  assert.ok(guaranteesTail > guaranteesEnd, "missing discovery guarantees");
-  return [
-    ...annotations,
-    ...sortClauses,
-    ...http,
-    ...statusRows,
-    ...taggedRows,
-    ...guarantees,
-    sourceRow(
-      "guarantee:E.discovery",
-      lines.slice(guaranteesEnd, guaranteesTail),
-      guaranteesEnd,
-    ),
-  ];
-}
-
-function checkProjections(source, openapi, schema) {
+function checkProjections({ source, routes, openapi, schema }) {
   const formalOps = [
     ...source.matchAll(/^\/\/\/ openapi = \{ operationId = "([^"]+)"(.*)$/gm),
   ];
   assert.ok(formalOps.length > 0, "missing formal OpenAPI annotations");
-  const formalRoutes = new Map(
-    [...source.matchAll(/^\/\/   (\w+) +([A-Z]+) +(\/\S*) +\S/gm)].map(
-      ([, id, method, path]) => [id, { method, path }],
-    ),
-  );
   const projectedOps = Object.entries(openapi.paths).flatMap(
     ([path, members]) =>
       Object.entries(members).flatMap(([method, op]) =>
@@ -216,7 +81,7 @@ function checkProjections(source, openapi, schema) {
     const { method, path, responses } = projectedById.get(id);
     assert.deepEqual(
       { method, path },
-      formalRoutes.get(id),
+      routes.get(id),
       `${id} route projection`,
     );
     const statuses = [
@@ -469,17 +334,18 @@ const schema = readJson(
 );
 assert.equal(openapi.info.version, pin.version);
 const source = assets.get("core.lumen");
-const opportunities = harvest(source);
+const prose = assets.get("core.lumen.md");
+const opportunities = harvest({ declarations: source, prose });
 const ledger = readJson(
   readFileSync(obligationsPath, "utf8"),
   ledgerSchema,
   "BDP obligation ledger",
 );
 assert.equal(ledger.commit, pin.commit);
-assert.equal(
-  ledger.source,
-  pin.files.find(({ authority }) => authority === "normative").path,
-);
+assert.deepEqual(ledger.sources, {
+  declarations: pin.files.find(({ local }) => local === "core.lumen").path,
+  prose: pin.files.find(({ local }) => local === "core.lumen.md").path,
+});
 assert.deepEqual(
   ledger.obligations.map(({ id, lines, sha256 }) => ({ id, lines, sha256 })),
   opportunities,
@@ -497,7 +363,12 @@ const profiles = readJson(
 );
 const counts = checkLedger(ledger, registry, profiles);
 const collection = checkCollection(registry, profiles);
-const operations = checkProjections(source, openapi, schema);
+const operations = checkProjections({
+  source,
+  routes: routeTable(prose),
+  openapi,
+  schema,
+});
 const outcomes = implementations.map((name) => {
   const count = counts[name];
   return `${profiles[name].name}: ${count.covered} covered, ${count.partial} partial, ${count.gap} gaps, ${count["not-applicable"]} not applicable`;

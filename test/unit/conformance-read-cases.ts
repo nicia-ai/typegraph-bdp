@@ -238,6 +238,9 @@ const pointSelector: Case = async (scope) => {
     [query("select", { include: ["/body"], omit: ["/body"] }), envelope],
     ["omit=/body", withoutBody],
     [`${pinned}omit=/body`, withoutBody],
+    // A pointer that resolves nowhere selects and removes nothing.
+    ["include=/absent", envelope],
+    ["omit=/absent", resource],
   ] as const) {
     const projected = await send(`${sample.id}?${selector}`);
     expect({ selector, status: projected.status }).toStrictEqual({
@@ -412,6 +415,24 @@ const conditionalGet: Case = async (scope) => {
   expect((await revalidate(MISSING_ID, "*")).status).toBe(404);
 };
 
+// An intrinsic's rev validates its current representation and names no
+// revision: it is neither pinned nor paged through, whichever rev is named.
+const intrinsicHistory: Case = async (scope) => {
+  const { send } = scope;
+  const { rev } = (await read(scope, "sys/capabilities")).id;
+  for (const revision of [rev ?? "current", "former"])
+    await expectProblem(
+      await send(`sys/capabilities?revision=${revision}`),
+      invalidParameter,
+      revision,
+    );
+  if (advertises(scope, "core.revisions"))
+    await expectProblem(
+      await send("sys/capabilities/-/revisions"),
+      invalidParameter,
+    );
+};
+
 const allowed = (response: Response): ReadonlyArray<string> =>
   (response.headers.get("allow") ?? "")
     .split(",")
@@ -539,6 +560,7 @@ export const readCases: Readonly<Record<string, Case>> = {
   "wire.pages": pages,
   "wire.sort-refusal": sortRefusal,
   "wire.conditional-get": conditionalGet,
+  "wire.intrinsic-history": intrinsicHistory,
   "wire.method-allow": methodAllow,
   "wire.transport-query": transportQuery,
 };

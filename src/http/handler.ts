@@ -1,6 +1,6 @@
 import type { PageLimit, ResourceId } from "../contracts.ts";
 import { defaultPageLimit } from "../contracts.ts";
-import { changesId } from "../domain/intrinsic-lifecycle.ts";
+import { changesId, isIntrinsicId } from "../domain/intrinsic-lifecycle.ts";
 import { isReservedId, RESERVED_IDENTITY } from "../domain/resource-id.ts";
 import { type FaultReporter, reportToConsole } from "../errors.ts";
 import { assertNever } from "../result.ts";
@@ -15,6 +15,7 @@ import {
 } from "./discovery.ts";
 import type { Cause } from "./input.ts";
 import {
+  intrinsicHistory,
   readCause,
   readDeleteMode,
   readFeedControls,
@@ -246,6 +247,8 @@ async function handleGet(
   const { scope, request, url } = exchange;
   if (read.kind === "pinned" && scope.getPinned === undefined)
     return unpinnable();
+  if (read.kind === "pinned" && isIntrinsicId(read.id))
+    return intrinsicHistory();
   const projection = readSelector(url);
   if (!projection.ok) return projection.error;
   const holder = scope.intrinsics.holderOf(read.id);
@@ -253,11 +256,7 @@ async function handleGet(
     case "none":
       return missing();
     case "handler":
-      return (
-          read.kind === "pinned" && read.revision !== holder.resource.id.rev
-        ) ?
-          missing()
-        : serveResource(holder.resource, request, projection.value);
+      return serveResource(holder.resource, request, projection.value);
     case "store": {
       const result =
         read.kind === "resource" || scope.getPinned === undefined ?
@@ -313,26 +312,12 @@ async function handleRevisions(
   const projection = readSelector(url);
   if (!projection.ok) return projection.error;
   const holder = scope.intrinsics.holderOf(id);
-  switch (holder.kind) {
-    case "none":
-      return missing();
-    case "handler":
-      // An intrinsic answered from memory has a one-revision history.
-      return controls.value.after === undefined ?
-          serveResourcePage(
-            { items: [holder.resource], head: true },
-            projection.value,
-          )
-        : invalid("Invalid intrinsic history cursor");
-    case "store": {
-      const result = await scope.service.revisions({ id, ...controls.value });
-      return result.ok ?
-          serveResourcePage(result.value, projection.value)
-        : problem(result.error);
-    }
-    default:
-      return assertNever(holder);
-  }
+  if (holder.kind === "none") return missing();
+  if (holder.kind === "handler" || isIntrinsicId(id)) return intrinsicHistory();
+  const result = await scope.service.revisions({ id, ...controls.value });
+  return result.ok ?
+      serveResourcePage(result.value, projection.value)
+    : problem(result.error);
 }
 
 // `GET /{channel}/-/pull`. Only the changefeed is pullable; any other existing
