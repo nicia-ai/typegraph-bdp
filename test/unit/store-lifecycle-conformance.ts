@@ -5,9 +5,12 @@ import type {
   StoreShell,
   StoreStorage,
 } from "../../src/control-plane/store-shell.ts";
-import type {
-  StoreEffect,
-  StoreEventKind,
+import {
+  type StoreEffect,
+  type StoreEvent,
+  type StoreEventKind,
+  type StoreState,
+  transitionStore,
 } from "../../src/domain/store-lifecycle.ts";
 import { assertNever, requireDefined } from "../../src/result.ts";
 import { propertyRuns } from "./property-budget.ts";
@@ -234,6 +237,59 @@ describeModelChecks({
     stepActions,
   ],
   mutations,
+});
+
+// One state of each phase, an opening one for each trigger, and every event.
+const storeStates: ReadonlyArray<StoreState<string>> = [
+  { phase: "starting" },
+  { phase: "absent" },
+  { phase: "opening", trigger: "start" },
+  { phase: "opening", trigger: "create" },
+  { phase: "opening", trigger: "request" },
+  { phase: "open", handle: "h" },
+  { phase: "failed" },
+];
+const storeEvents: ReadonlyArray<StoreEvent<string>> = [
+  { kind: "started", record: "stored" },
+  { kind: "started", record: "none" },
+  { kind: "create" },
+  { kind: "opened", handle: "h" },
+  { kind: "open-failed" },
+  { kind: "request" },
+  { kind: "destroy" },
+];
+// The spec's `down` is an evicted object, which the shell models and the
+// transition never sees.
+const evicted = '"down"';
+const unquote = (value: string): string => value.slice(1, -1);
+
+describe("StoreLifecycle phase graph", () => {
+  it("changes phase exactly as the transition does, through an action its event maps to", () => {
+    const spec = new Map(
+      model
+        .project("phase")
+        .edges.filter(({ from, to }) => from !== evicted && to !== evicted)
+        .map(({ from, to, actions }) => [
+          `${unquote(from)} -> ${unquote(to)}`,
+          actions,
+        ]),
+    );
+    const code = new Set<string>();
+    for (const state of storeStates) {
+      for (const event of storeEvents) {
+        const step = transitionStore(state, event);
+        if (!step.ok || step.value.next.phase === state.phase) continue;
+        const edge = `${state.phase} -> ${step.value.next.phase}`;
+        code.add(edge);
+        const mapped = new Set<string>(eventActions[event.kind]);
+        expect(
+          (spec.get(edge) ?? []).filter((action) => mapped.has(action)),
+          `${edge} on ${event.kind} is taken by none of ${[...mapped].join(", ")}`,
+        ).not.toEqual([]);
+      }
+    }
+    expect([...code].toSorted()).toEqual([...spec.keys()].toSorted());
+  });
 });
 
 describe("StoreLifecycle trace conformance", () => {

@@ -155,5 +155,7 @@ every storage call, and check at `hidden: 0` a create, serve, restart, and delet
 recovery; every failing create step; failed presence reads; an eviction before each storage call; random calls,
 outcomes, and evictions; and a forged trace in which a failed create keeps its tables. The matrix test checks every
 phase against every event for the next phase, the ordered effects, purity, schema validity, and coverage of every
-refusal, effect, and reply. The workerd tests break a store's graph schema through the harness's SQL access to drive
+refusal, effect, and reply. The phase graph test projects the model's reachable states onto `phase` and requires
+the same phase changes as the transition, apart from eviction, each taken by a spec action its event maps to. The
+workerd tests break a store's graph schema through the harness's SQL access to drive
 the failed phase, its `503`, its recovery once the schema is repaired, and its deletion.

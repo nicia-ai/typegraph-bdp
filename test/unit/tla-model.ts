@@ -7,6 +7,7 @@ import {
   conform,
   type ConformResult,
   type Observation,
+  type ProjectedGraph,
 } from "everystate";
 import { describe, expect, it } from "vitest";
 
@@ -38,6 +39,8 @@ export type TlaModel = Readonly<{
   root: string;
   source: string;
   explore: () => CheckResult;
+  // The reachable state graph merged on the values of one variable.
+  project: (variable: string) => ProjectedGraph;
   checkMutant: (mutation: Mutation, constants?: Constants) => CheckResult;
   // What `checkMutant` finds when the mutant's invariant or property catches it.
   caught: (mutation: Mutation) => Pick<CheckResult, "status" | "name">;
@@ -115,6 +118,12 @@ export function tlaModel(
     root,
     source,
     explore: () => check({ root, modules: { [root]: source }, config }).result,
+    project: (variable) =>
+      requireDefined(
+        check({ root, modules: { [root]: source }, config, graph: variable })
+          .graph,
+        `${root} projects no graph on ${variable}`,
+      ),
     checkMutant(mutation, constants = {}) {
       const { name, alongside = [] } = mutation;
       let buggy = source;

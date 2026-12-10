@@ -210,8 +210,8 @@ importers:
         specifier: ^14.0.0
         version: 14.0.0(eslint@10.16.0(jiti@2.7.0)(supports-color@10.2.2))
       everystate:
-        specifier: ^0.4.6
-        version: 0.4.6
+        specifier: ^0.4.8
+        version: 0.4.8
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
@@ -1591,8 +1591,8 @@ packages:
     resolution: {integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==}
     engines: {node: '>=6'}
 
-  everystate@0.4.6:
-    resolution: {integrity: sha512-F3hYKL4Bwme4twBvSo5rJQMqZGMjXxG8Ov7jO9Qhirvgi8qJ6Ugp3cGcG4oTlRqR1qr3EQZU0XMMq8OIVVQlqw==}
+  everystate@0.4.8:
+    resolution: {integrity: sha512-qt8IYnG5wEPFkkQhsZMWhy7HKYFKvfdTi5zQ/rkAiiIxQo9TielihYJGqVcE0l5Zf2+ibUfmHegKvVVI6rhaUw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -3520,7 +3520,7 @@ snapshots:
 
   event-target-shim@5.0.1: {}
 
-  everystate@0.4.6: {}
+  everystate@0.4.8: {}
 
   expect-type@1.4.0: {}
 
