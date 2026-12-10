@@ -106,7 +106,10 @@ function applyOperation(
             canonicalJson(actual) === canonicalJson(operation.value)
         ) ?
           ok(target)
-        : patchFault("JSON Patch test did not match");
+        : err({
+            code: "precondition-failed",
+            detail: "JSON Patch test did not match",
+          });
     }
     case "copy":
     case "move": {

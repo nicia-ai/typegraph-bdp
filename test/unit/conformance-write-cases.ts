@@ -59,6 +59,22 @@ const fence: Case = async (scope) => {
       invalidParameter,
       `put ${reserved}`,
     );
+    if (advertises(scope, "core.patch"))
+      await expectProblem(
+        await send(reserved, {
+          method: "PATCH",
+          headers: { "Content-Type": PATCH_MEDIA_TYPE },
+          body: "[]",
+        }),
+        invalidParameter,
+        `patch ${reserved}`,
+      );
+    if (advertises(scope, "core.delete"))
+      await expectProblem(
+        await send(reserved, { method: "DELETE" }),
+        invalidParameter,
+        `delete ${reserved}`,
+      );
     if (advertises(scope, "core.create.clientProposedId"))
       await expectProblem(
         await send("-/create", {
@@ -270,6 +286,18 @@ const patch: Case = async (scope) => {
     }),
     malformedRequest,
   );
+  // A failed test operation is a state precondition the resource does not meet.
+  await expectProblem(
+    await send(sample.id, {
+      method: "PATCH",
+      headers: { "Content-Type": PATCH_MEDIA_TYPE },
+      body: JSON.stringify([
+        { op: "test", path: "/body", value: { unmatched: true } },
+        { op: "replace", path: "/body", value: "Changed" },
+      ]),
+    }),
+    { status: 412, code: "precondition-failed" },
+  );
   expect(await read(scope, sample.id)).toStrictEqual(before);
 };
 
@@ -326,11 +354,7 @@ const numbers: Case = async (scope) => {
       method: "PUT",
       body: '{"type":"note","body":' + number + "}",
     });
-    await expectProblem(
-      refused,
-      { status: 400, code: "validation-failed" },
-      number,
-    );
+    await expectProblem(refused, invalidParameter, number);
     expect(refused.headers.has("BDP-Transaction")).toBe(false);
   }
   expect((await send("size")).headers.get("ETag")).toBe(
@@ -342,6 +366,56 @@ const numbers: Case = async (scope) => {
     );
     expect((await bodyOf(after, changePageSchema)).items).toStrictEqual([]);
   }
+};
+
+// Filters compare by each value's own JSON type: equality by JSON value, and
+// one total order over scalars, null < false < true < numbers < strings, with
+// numbers by value and strings by code point. Structured values are unordered.
+const comparison: Case = async (scope) => {
+  const { send } = scope;
+  const values = {
+    null: null,
+    true: true,
+    two: 2,
+    ten: 10,
+    text: "10",
+    last: "\uFFFF",
+    astral: "\u{1F600}",
+    object: { deep: 1 },
+  } as const;
+  for (const [name, value] of Object.entries(values))
+    expect(
+      (
+        await send(`compared/${name}`, {
+          method: "PUT",
+          ...json({ type: "compared", body: { n: value } }),
+        })
+      ).status,
+    ).toBe(200);
+  const matching = async (op: string, value: unknown) => {
+    const where = [
+      { kind: "is-type", type: { type: "compared" }, match: "exact" },
+      { kind: "compare", field: ["body", "n"], op, value },
+    ];
+    const items = await drain(scope, `-/list?${query("where", where)}`);
+    return items.map(({ id }) => id.id.slice("compared/".length)).toSorted();
+  };
+  for (const [op, value, expected] of [
+    ["gt", 3, ["astral", "last", "ten", "text"]],
+    ["lt", 3, ["null", "true", "two"]],
+    ["le", true, ["null", "true"]],
+    ["eq", 10, ["ten"]],
+    ["ne", 10, ["astral", "last", "null", "object", "text", "true", "two"]],
+    ["in", [2, "10"], ["text", "two"]],
+    ["eq", { deep: 1 }, ["object"]],
+    ["lt", { deep: 2 }, []],
+    ["gt", "\uFFFF", ["astral"]],
+  ] as const)
+    expect({ op, value, ids: await matching(op, value) }).toStrictEqual({
+      op,
+      value,
+      ids: expected,
+    });
 };
 
 const authority: Case = async (scope) => {
@@ -507,6 +581,7 @@ export const writeCases: Readonly<Record<string, Case>> = {
   "wire.patch": patch,
   "wire.delete": deletion,
   "wire.numbers": numbers,
+  "wire.comparison": comparison,
   "wire.authority": authority,
   "wire.lifecycle": lifecycle,
   ...limitCases,

@@ -108,10 +108,15 @@
     ],
     "observation": "The shared Fetch handler with a stubbed store answers an unauthorized request with the 401 the authorizer returns without calling the store, and serves the authorized read."
   },
+  "wire.comparison": {
+    "case": "compares filter values by their JSON type, ordering scalars by one total order",
+    "requires": ["core.put", "core.list"],
+    "observation": "Lists bodies holding null, true, 2, 10, \"10\", U+FFFF, U+1F600 and an object through compare conditions: numbers order by value, a string orders above every number, strings order by code point, eq and in match by JSON value with structured values compared deeply, and an ordering operator never matches a structured value."
+  },
   "wire.conditional-get": {
     "case": "revalidates point reads against the selected representation",
     "requires": ["scope.revisionModel=versioned"],
-    "observation": "Strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
+    "observation": "Revalidates the intrinsic sys/capabilities: strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
   },
   "wire.create": {
     "case": "returns a create ref, canonical Location, the caller's cause and a replayable transaction",
@@ -139,18 +144,23 @@
   "wire.fence": {
     "case": "separates escaped resource segments from the last raw action fence",
     "requires": ["core.put"],
-    "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered. A write to the reserved roots, the installed-package subtree sys/packages among them, is refused 400 invalid-parameter, by put and by a create that proposes the identity where clientProposedId is offered."
+    "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered. A write to the reserved roots, the installed-package subtree sys/packages among them, is refused 400 invalid-parameter: by put, by patch and delete where offered, and by a create that proposes the identity where clientProposedId is offered."
   },
   "wire.id-length": {
     "case": "stores the longest identifier and type and refuses longer ones with 400",
     "requires": ["core.put"],
     "observation": "An id and a type of 256 three-byte UTF-16 code units are written, read and listed by exact and is-a is-type; one unit more is refused 400 invalid-parameter for an id on read, write and create, and validation-failed for a type. A requested prefix with no room for an allocated segment is refused 400 and a short one allocates beneath it."
   },
+  "wire.intrinsic-history": {
+    "case": "refuses pinned reads and history of an intrinsic",
+    "requires": [],
+    "observation": "A pinned read of sys/capabilities at its current rev or another is refused 400 invalid-parameter, and so is its history where Revisions is offered."
+  },
   "wire.intrinsics": {
     "file": "test/unit/wire-regressions.test.ts",
-    "test": "TypeGraph {name} BDP wire > includes readable intrinsics in inventory and immutable history",
+    "test": "TypeGraph {name} BDP wire > lists intrinsics whose validator follows their content, without history or changes",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store list both built-in resources, validate the change channel descriptor as a Channel member whose event schema is a JsonType naming the served ChangeEvent schema, and pin old capabilities across configuration changes."
+    "observation": "Fetch handler and actual store list both built-in resources and validate the change channel descriptor as a Channel member whose event schema is a JsonType naming the served ChangeEvent schema. Across a configuration change the capabilities rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the changefeed stays empty."
   },
   "wire.json-depth": {
     "case": "refuses JSON nested past its depth limit as a validation failure",
@@ -195,7 +205,7 @@
   "wire.numbers": {
     "case": "refuses lossy JSON numbers without publishing a change",
     "requires": ["core.put"],
-    "observation": "Unrepresentable integers, decimals and exponents are refused with validation-failed and no transaction; the ETag and any changefeed are unchanged."
+    "observation": "Unrepresentable integers, decimals and exponents are refused 400 invalid-parameter with no transaction, rather than stored altered; the ETag and any changefeed are unchanged."
   },
   "wire.pages": {
     "case": "honors page controls and refuses controls and transports it does not advertise",
@@ -217,7 +227,7 @@
   "wire.patch": {
     "case": "refuses the wrong PATCH media type and invalid guards before mutation",
     "requires": ["core.patch"],
-    "observation": "A missing or merge-patch media type is refused with 415, If-None-Match and a non-array body with 400, and the sample is unchanged."
+    "observation": "A missing or merge-patch media type is refused with 415, If-None-Match and a non-array body with 400, a failed test operation with 412 precondition-failed, and the sample is unchanged."
   },
   "wire.put": {
     "case": "applies write guards and ignores service-managed put members",
@@ -237,7 +247,7 @@
   "wire.selector": {
     "case": "projects point reads through each selector encoding and refuses malformed selectors",
     "requires": ["core.get.selector=true"],
-    "observation": "Projects the sample, pinned where the scope is versioned, through include, unrooted and comma-separated include, include with omit, select and omit with the unprojected ETag, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
+    "observation": "Projects the sample, pinned where the scope is versioned, through include, unrooted and comma-separated include, include with omit, select and omit with the unprojected ETag, a pointer that resolves nowhere selecting and removing nothing, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
   },
   "wire.selector-pages": {
     "case": "projects every page item and refuses selectors it does not honor",

@@ -80,6 +80,24 @@ function problem(reply, status, code) {
   );
 }
 
+// An intrinsic's rev is a validator, not a revision. Core names no status for
+// a read that pins one or pages its history (bdp#695), so a portable check
+// takes a refusal, or the current representation for a pinned read.
+function refusedOrCurrent(reply, current) {
+  if (reply.status === 200 && current !== undefined) {
+    assert.deepEqual(success(reply), current);
+    return;
+  }
+  assert.ok(
+    reply.status >= 400 && reply.status < 500,
+    `expected a refusal or the current representation, received ${reply.status}`,
+  );
+  assert.ok(
+    reply.mediaType === "application/problem+json",
+    "expected a Problem media type",
+  );
+}
+
 function page(body) {
   closed(body, ["items"], ["items", "head", "cursor"]);
   assert.ok(Array.isArray(body.items), "Page.items must be an array");
@@ -253,23 +271,15 @@ export async function probeBdpCore({
     await run("intrinsic-inventory", async () => {
       const listed = await inventoryItem("sys/capabilities");
       assert.deepEqual(listed, success(await request("sys/capabilities")));
-      if (capabilities.revisions !== undefined) {
-        const history = success(
-          await request("sys/capabilities/-/revisions?limit=1"),
-        );
-        page(history);
-        assert.equal(history.items.length, 1);
-        const first = history.items[0];
-        representation(first, "sys/capabilities");
-        assert.deepEqual(
-          first,
-          success(
-            await request(
-              "sys/capabilities?revision=" + encodeURIComponent(first.id.rev),
-            ),
+      if (listed.id.rev !== undefined)
+        refusedOrCurrent(
+          await request(
+            "sys/capabilities?revision=" + encodeURIComponent(listed.id.rev),
           ),
+          listed,
         );
-      }
+      if (capabilities.revisions !== undefined)
+        refusedOrCurrent(await request("sys/capabilities/-/revisions"));
     });
     if (capabilities.pull !== undefined) {
       await run("channel-descriptor", async () => {
@@ -280,16 +290,13 @@ export async function probeBdpCore({
           "missing change event schema",
         );
         assert.deepEqual(channel, success(await request("sys/changes")));
-        if (channel.id.rev !== undefined) {
-          assert.deepEqual(
-            channel,
-            success(
-              await request(
-                "sys/changes?revision=" + encodeURIComponent(channel.id.rev),
-              ),
+        if (channel.id.rev !== undefined)
+          refusedOrCurrent(
+            await request(
+              "sys/changes?revision=" + encodeURIComponent(channel.id.rev),
             ),
+            channel,
           );
-        }
       });
     } else skip("channel-descriptor", "requires an advertised changefeed");
   } else {

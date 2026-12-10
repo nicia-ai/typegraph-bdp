@@ -9,3 +9,16 @@ export function compareCodeUnits(left: string, right: string): number {
     : 0
   );
 }
+
+// Unicode code point order, which BDP prescribes for comparing JSON strings in
+// filters. Equal prefixes span equal code units, so one index walks both.
+export function compareCodePoints(left: string, right: string): number {
+  let index = 0;
+  while (index < left.length && index < right.length) {
+    const leftPoint = left.codePointAt(index) ?? 0;
+    const rightPoint = right.codePointAt(index) ?? 0;
+    if (leftPoint !== rightPoint) return leftPoint < rightPoint ? -1 : 1;
+    index += leftPoint > 0xffff ? 2 : 1;
+  }
+  return Math.sign(left.length - right.length);
+}

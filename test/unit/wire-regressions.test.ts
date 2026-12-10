@@ -6,7 +6,12 @@ import { HTTP_STATUS, resourceSchema } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
 import { parseJsonWith } from "../../src/parsing.ts";
 import type { BdpStore } from "../../src/store.ts";
-import { bodyOf as value, pageSchema as page } from "./conformance-wire.ts";
+import {
+  bodyOf as value,
+  expectProblem,
+  invalidParameter,
+  pageSchema as page,
+} from "./conformance-wire.ts";
 import { SCOPE_URL as baseUrl, type Send, serve } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
 import { limitOf, storageEngines, withStore } from "./storage-engines.ts";
@@ -74,7 +79,7 @@ describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
       }
     });
   });
-  it("includes readable intrinsics in inventory and immutable history", async () => {
+  it("lists intrinsics whose validator follows their content, without history or changes", async () => {
     await withStore(engine.open(), async (service) => {
       const first = await servedUnder(service, 2);
       const old = await value(await first("sys/capabilities"), resourceSchema);
@@ -93,32 +98,20 @@ describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
         },
       });
       const newer = await servedUnder(service, 3);
-      expect(
-        (await value(await newer("sys/capabilities"), resourceSchema)).id.rev,
-      ).not.toBe(old.id.rev);
-      const pin = await value(
-        await newer("sys/capabilities?revision=" + String(old.id.rev)),
+      const current = await value(
+        await newer("sys/capabilities"),
         resourceSchema,
       );
-      expect(pin).toEqual(old);
-      const history = await value(
-        await newer("sys/capabilities/-/revisions"),
-        page,
-      );
-      expect(history.items).toHaveLength(2);
-      expect(history.items[0]).toEqual(old);
-      // A capability can disappear while clients still hold a channel revision.
-      const { pull: _removed, ...remaining } = service;
-      const { send: withoutFeed } = await serve({ service: remaining });
-      const formerChannel = inventory.items[1];
-      const archived = await withoutFeed(
-        "sys/changes?revision=" + String(formerChannel?.id.rev),
-      );
-      expect(await value(archived, resourceSchema)).toEqual(formerChannel);
-      const priorChannel = await withoutFeed("sys/changes/-/revisions");
-      expect((await value(priorChannel, page)).items).toContainEqual(
-        formerChannel,
-      );
+      expect(current.id.rev).not.toBe(old.id.rev);
+      for (const path of [
+        "sys/capabilities?revision=" + String(old.id.rev),
+        "sys/capabilities?revision=" + String(current.id.rev),
+        "sys/capabilities/-/revisions",
+      ])
+        await expectProblem(await newer(path), invalidParameter, path);
+      // Reconfiguring the scope publishes nothing on the changefeed.
+      const feed = await value(await newer("sys/changes/-/pull?from=0"), page);
+      expect(feed.items).toStrictEqual([]);
     });
   });
   it("answers a closed store with a reported fault of the engine's kind", async () => {

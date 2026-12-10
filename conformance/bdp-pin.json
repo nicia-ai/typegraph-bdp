@@ -1,16 +1,23 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "0a8d3e0290e9744e6006ca9756318759cc069e13",
-  "canonicalSourceRevision": "68af8b46d6fe2d72914d08929d7515fe47d23c7e",
+  "commit": "2092d8220c938f2765b93d6be6f80495b2e9c5f2",
+  "canonicalSourceRevision": "cf22c9f1cd54b156e0cc9b859e3d4576f30b72cc",
   "version": "0.2.3",
   "stage": "draft",
   "files": [
     {
-      "path": "specs/src/core/core.lumen",
-      "local": "core.lumen",
+      "path": "specs/src/core/core.lumen.md",
+      "local": "core.lumen.md",
       "authority": "normative",
-      "gitBlob": "8fc9abee80c3c104a0f8b0059c6d6afb012635f1",
-      "sha256": "d8d1ed67cb85eaddb3f87049f08c2c442dcdc3910b27af61b6b927ec146672e1"
+      "gitBlob": "6550fe5ecc6f78e82eb86df6bfeafcd9a9f3d683",
+      "sha256": "5850812db7eeabd928fd9650e5a3f864e863005e0c1589ecda5f292329352768"
+    },
+    {
+      "path": "specs/generated/core.lumen",
+      "local": "core.lumen",
+      "authority": "extract",
+      "gitBlob": "9aa24bf52a517e3e4b17912ada9ffb4f14248058",
+      "sha256": "1d04ae140f52492646c10bbab6257fe5fd1250fe40620d73c91030d1087b9931"
     },
     {
       "path": "specs/src/bdp.md",
@@ -23,15 +30,15 @@
       "path": "specs/generated/openapi/core.openapi.json",
       "local": "core.openapi.json",
       "authority": "generated",
-      "gitBlob": "22587a18fa64626a0a13290eb8a12db3965281a4",
-      "sha256": "10aa58d550823da0e279b1819c577471339994c9d0653ae0e339d8b02b1786ca"
+      "gitBlob": "71f6dd50a58f1f1cb9081de457c2b61d88528b34",
+      "sha256": "db2443fd49831ae52da67962951f7442ba86fe7a4e5a10dc02b6c6501ce59432"
     },
     {
       "path": "specs/generated/schema/core.schema.json",
       "local": "core.schema.json",
       "authority": "generated",
-      "gitBlob": "3427e1eb40bf114a46c52ed66a0c5197376a16b0",
-      "sha256": "8b4ad0d30b691ccffd9a4d989fdd0ab274e2da53c50adf4ff8ad6ce3cb530ba7"
+      "gitBlob": "1aca01ef506c0a5a7af545135ea9cbe67e68a9b3",
+      "sha256": "72c61b89c2087db0eecc65c1866a63bbb392264d7cc8b269bdbdd94859244baa"
     },
     {
       "path": "LICENSE",

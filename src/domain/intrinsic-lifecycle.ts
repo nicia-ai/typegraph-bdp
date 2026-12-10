@@ -8,6 +8,12 @@ import { canonicalWritable } from "./resource-value.ts";
 export const capabilitiesId = "sys/capabilities";
 export const changesId = "sys/changes";
 
+const intrinsicIds: ReadonlySet<string> = new Set([capabilitiesId, changesId]);
+
+// An intrinsic is computed by the service. Its rev validates the current
+// representation; it names no revision a client can pin or page through.
+export const isIntrinsicId = (id: string): boolean => intrinsicIds.has(id);
+
 // A configured or stored intrinsic revision: local, versioned, and live.
 export type VersionedIntrinsic<Id extends string = string> = Resource &
   Readonly<{

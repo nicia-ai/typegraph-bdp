@@ -81,18 +81,21 @@ describe("pinned BDP artifacts", () => {
     expect(result.status).toBe(0);
   });
 
-  it("rejects changed normative source bytes before reading any extracted obligations", () => {
-    const copy = mkdtempSync(join(tmpdir(), "typegraph-bdp-pin-"));
-    try {
-      cpSync(conformanceFile("upstream/"), copy, { recursive: true });
-      appendFileSync(join(copy, "core.lumen"), "\n// Drift witness\n");
-      const result = runChecker({ upstream: copy });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain("core.lumen SHA-256 drift");
-    } finally {
-      rmSync(copy, { recursive: true, force: true });
-    }
-  });
+  it.each(["core.lumen.md", "core.lumen"])(
+    "rejects changed %s bytes before reading any extracted obligations",
+    (source) => {
+      const copy = mkdtempSync(join(tmpdir(), "typegraph-bdp-pin-"));
+      try {
+        cpSync(conformanceFile("upstream/"), copy, { recursive: true });
+        appendFileSync(join(copy, source), "\n// Drift witness\n");
+        const result = runChecker({ upstream: copy });
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`${source} SHA-256 drift`);
+      } finally {
+        rmSync(copy, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each<[string, Change]>([
     ["a stale top-level clause", staleClause("lumen:Principal:1")],

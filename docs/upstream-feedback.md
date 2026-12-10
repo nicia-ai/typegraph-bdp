@@ -1,15 +1,46 @@
 # BDP draft implementation findings
 
-As of December 8, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`0a8d3e02`](https://github.com/gastownhall/bdp/tree/0a8d3e0290e9744e6006ca9756318759cc069e13), the RC4 stamp that
-carries Reflection V1 ([#653](https://github.com/gastownhall/bdp/pull/653)) plus the `call` addressing ruling
-([#728](https://github.com/gastownhall/bdp/pull/728)). The canonical Core source last changed in
-[`68af8b46`](https://github.com/gastownhall/bdp/commit/68af8b46d6fe2d72914d08929d7515fe47d23c7e).
+As of December 9, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
+[`2092d822`](https://github.com/gastownhall/bdp/tree/2092d8220c938f2765b93d6be6f80495b2e9c5f2). Core is now written
+as literate Lumen, `core.lumen.md`, which last changed in
+[`cf22c9f1`](https://github.com/gastownhall/bdp/commit/cf22c9f1cd54b156e0cc9b859e3d4576f30b72cc).
 [Source lock](../conformance/bdp-pin.json)
 
 ## Changes adopted from the previous pins
 
-The previous pin was [`ae2c501e`](https://github.com/gastownhall/bdp/tree/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6).
+The previous pin was [`0a8d3e02`](https://github.com/gastownhall/bdp/tree/0a8d3e0290e9744e6006ca9756318759cc069e13).
+Core moved to `specs/src/core/core.lumen.md`. Its prose carries Appendix D, the §4 guarantees and the field clauses,
+and the build extracts its declarations into `specs/generated/core.lumen`, whose `/// normative:` lines are the
+per-declaration requirements. The pin holds both, and the ledger locates each clause in the one that states it. The
+generated schemas only inline record spreads, and `revisions` now declares `include`, `omit` and `expand`, which it
+already accepted. The wire changed again under `0.2.3`:
+
+- Filters compare by each value's own JSON type, no longer as text. Equality is by JSON value, so `1` is not `"1"`
+  and structured values compare deeply. `lt`, `le`, `gt` and `ge` use one order over scalars: null, false, true,
+  numbers by value, then strings by code point. Structured values are unordered and never match an ordering operator.
+  The same rule holds for a write's `precondition`. Sort is still not offered.
+- A body number the store would alter is refused `400 invalid-parameter`, not `validation-failed`
+  ([#611](https://github.com/gastownhall/bdp/issues/611)).
+- A failed JSON Patch `test` operation is `412 precondition-failed`, not `400 invalid-parameter`.
+- `sys/capabilities` and `sys/changes` are `Intrinsic`: their rev is a validator for conditional reads, with no
+  history and no pinned read ([#617](https://github.com/gastownhall/bdp/issues/617)). Both are refused
+  `400 invalid-parameter`. The stores still keep the descriptors' revisions, which keeps the validator stable across
+  restarts and list snapshots, and those never reach the changefeed.
+
+These upstream changes needed no code change, and are newly tested where noted:
+
+- Writes under the reserved `sys` and `bdp` roots are refused unless their owner sanctions them; only aliases are
+  sanctioned, and this provider offers none. Patch and delete there are now tested beside put and create.
+- A pinned read on an unversioned scope is refused `400 invalid-parameter`, as it already was.
+- Selector combine rules: include then omit, compacted arrays, absent pointers that select and remove nothing (now
+  tested), refused expansion, and exclusive encodings.
+- An authority relaxes to unpinned on an unversioned scope ([#619](https://github.com/gastownhall/bdp/issues/619));
+  no unversioned scope here accepts writes.
+- `/bdp/openapi` is optional; this provider serves it. The request-context maximum is no longer advertised, which
+  matches this provider.
+- Aliases are stored client data, and `call` returns `200` with its outcome; neither is offered.
+
+The pin before that was [`ae2c501e`](https://github.com/gastownhall/bdp/tree/ae2c501e22a4f38270dc1329f2e6926dd5fc6ea6).
 [#728](https://github.com/gastownhall/bdp/pull/728) rewords two clauses and needed no code change. `call` addresses an
 Operation by its path-from-root, with no short form; this provider offers no `call`. `/sys/packages/<binding>/<name…>`
 is now the reserved subtree where installed packages mount. The provider already refused client writes anywhere under
@@ -47,6 +78,12 @@ already produced. Aliases, export chunk framing and `call` are not offered.
 
 These readings of the new text are this provider's own, and upstream has not confirmed them:
 
+- A pinned read of an intrinsic is refused even at its current rev, and so is its history, both `400
+  invalid-parameter`. Core names no status, and a list item's `id` carries the rev, so a client following it is
+  refused ([#695](https://github.com/gastownhall/bdp/issues/695)).
+- An unversioned scope serves its intrinsics without a rev, as it serves every resource, so they cannot be
+  revalidated there. Core gives an intrinsic a validator and an unversioned scope no `rev` anywhere.
+
 - A `TypeRef` without an authority matches any authority. Core says only that a relative reference "resolves in-scope".
 - `is-a` over a type with no `BeadType` follows the path. Core defines `is-a` only through `supertypes`.
 - A client may still write `channel/custom` bare, and `is-a channel` then matches it beside `sys/changes`. Core
@@ -59,16 +96,16 @@ These readings of the new text are this provider's own, and upstream has not con
 
 These upstream issues on behaviour this provider depends on are still open: CORS
 ([#603](https://github.com/gastownhall/bdp/issues/603)), the undeclared `temporarily-unavailable` code
-([#615](https://github.com/gastownhall/bdp/issues/615)), intrinsic resources in a versioned scope
-([#617](https://github.com/gastownhall/bdp/issues/617), [#695](https://github.com/gastownhall/bdp/issues/695)), the
-authority pin in an unversioned scope ([#619](https://github.com/gastownhall/bdp/issues/619)), and the shape of the
-`BDP-Provenance` write header ([#641](https://github.com/gastownhall/bdp/issues/641)).
+([#615](https://github.com/gastownhall/bdp/issues/615)), how an intrinsic answers a pinned read and its history
+([#695](https://github.com/gastownhall/bdp/issues/695)), and the shape of the `BDP-Provenance` write header
+([#641](https://github.com/gastownhall/bdp/issues/641)).
 
 ## Pinned source and automated evidence
 
-`pnpm check:bdp` verifies the five vendored artifacts by Git blob ID and SHA-256, extracts the Core
-`normative` annotations including indented field annotations, records the two List sort clauses,
-and checks Appendix D's bindings and nested status clauses and Appendix E's guarantees. It checks
+`pnpm check:bdp` verifies the six vendored artifacts by Git blob ID and SHA-256. It extracts the
+`normative` annotations, including indented field annotations, from the declarations extract, and records
+the two List sort clauses, Appendix D's bindings and status clauses, and the §4 guarantees from the
+literate source. It checks
 operation routes, statuses, Problem media types and codes, the open-union projections and the
 optional SortKey projection against the pin.
 [Obligation ledger](../conformance/obligations.json)
@@ -105,8 +142,9 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
-On December 8, 2026, at the current pin, the built CLI ran over loopback HTTP on Node 24.23.0, and all 12 read-probe
-observations passed against the SQLite provider. The rest of this section was observed at earlier pins.
+On December 9, 2026, at the current pin, the built CLI ran over loopback HTTP on Node 24.24.0, and all 12 read-probe
+observations passed against the SQLite provider. Core names no status for a pinned read of an intrinsic, so the probe
+takes either a refusal or the current representation there. The rest of this section was observed at earlier pins.
 
 The packed CLI ran over loopback HTTP on Node 24.23.0. All 12 read-probe observations passed against
 the SQLite provider, including both snapshot transport refusals, the 4096-byte request-context floor,
