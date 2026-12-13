@@ -49,7 +49,7 @@ export type TlaModel = Readonly<{
   match: (trace: Observation[], constants?: Constants) => Verdict;
 }>;
 
-// How a trace fared, and the full diagnosis when it does not conform.
+// How a trace fared, and the full diagnosis when it does not conform cleanly.
 export type Verdict = Pick<ConformResult, "status" | "matched" | "ignored"> &
   Partial<ConformResult>;
 
@@ -111,8 +111,12 @@ export function tlaModel(
       hidden: 0,
       limit: 5,
     });
-    const { status, matched, ignored } = result;
-    return status === "conforms" ? { status, matched, ignored } : result;
+    const { status, matched, ignored, notes } = result;
+    // A pass with notes leaves something open, such as a violation in only
+    // some of the behaviours the trace matches, so it is not a clean pass.
+    return status === "conforms" && notes === undefined ?
+        { status, matched, ignored }
+      : result;
   };
   return {
     root,
