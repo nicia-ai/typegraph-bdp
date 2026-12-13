@@ -56,7 +56,9 @@ Each model lives in `test/unit/<name>-conformance.ts`, imported by `tla-conforma
 exact distinct state count, action maps whose operations cover exactly the actions of `Next`, and one mutant per
 entry that the named invariant or property must reject, its kind read from the `.cfg`. A model declares its action
 maps, each typed against the API or port it covers, and its mutants. Its traces assert
-`expect(model.match(trace)).toEqual(conforms(trace))`, which prints everystate's diagnosis on a mismatch. A new model
+`expect(model.match(trace)).toEqual(conforms(trace))`, which prints everystate's diagnosis on a mismatch. A pass that
+carries notes also fails, since a note can report a violation in only some of the behaviours the trace matches; log
+the variables that settle it. A new model
 also needs its sources in `SPEC_SOURCES` in `test/unit/spec-lock.ts`, its `.tla` in `pnpm spec`, and an entry in the
 registry. `test/unit/storage.test.ts` keeps only the store behavior the traces leave out: identity order, page
 windows, intrinsic descriptors across reopen, signed cursor binding, concurrent opens, and patches.
