@@ -63,19 +63,20 @@ These readings of the new text are this provider's own, and upstream has not con
 
 ## Upstream feedback at this pin
 
-Not yet raised upstream:
+Raised upstream on December 13, 2026, or sent by email:
 
-- **Enumerate on an unversioned scope** (to comment on [#946](https://github.com/gastownhall/bdp/issues/946)).
+- **Enumerate on an unversioned scope** (commented on [#946](https://github.com/gastownhall/bdp/issues/946)).
   `req:enumerate-channel-factory` says a position the channel has delivered is fixed, and a pull from the beginning
   "reads as before". A scope with no revisions cannot hold that. #946 says the cut needs no point-in-time snapshot; does
   the channel still need one?
-- **Channels and `storageClasses`** (to comment on [#942](https://github.com/gastownhall/bdp/issues/942)). Offering
+- **Channels and `storageClasses`** (commented on [#942](https://github.com/gastownhall/bdp/issues/942)). Offering
   `enumerate` makes `ephemeral` resources exist, so a scope must advertise it. Is a factory's channel an `enumerate`
   member of its scope, and who may pull it? This provider lists none and authorizes a pull like any read.
-- **D.10's header lists** (new issue). `Access-Control-Allow-Headers` omits `transport`, a request header a browser
-  must send, and `Access-Control-Expose-Headers` omits `Retry-After` and `Allow`.
-- **`revive` and the envelope** (new issue). Does a revived resource keep its `createdAt`, and what does `ifAbsent`
-  with `revive` do on a deleted id?
+- **D.10's header lists** ([#955](https://github.com/gastownhall/bdp/issues/955)). `Access-Control-Allow-Headers` omits
+  `transport`, a request header a browser must send, and `Access-Control-Expose-Headers` omits `Retry-After` and
+  `Allow`.
+- **`revive` and the envelope** ([#956](https://github.com/gastownhall/bdp/issues/956)). Does a revived resource keep
+  its `createdAt`, and what does `ifAbsent` with `revive` do on a deleted id?
 - **`Accept` after `transport`** (email). Core no longer gives `Accept` a role. Is `406` still expected for an
   `Accept` excluding JSON?
 - **Open discovery on a multi-scope host** (email). Answering `/` without credentials tells an anonymous client that a
