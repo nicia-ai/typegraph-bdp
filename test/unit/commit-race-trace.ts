@@ -99,7 +99,7 @@ async function readDurable(store: BdpStore, scenario: Scenario) {
       expect(success(current)).toEqual(expected.at(-1));
     }
   }
-  expect(success(await store.list(fullPage)).items).toEqual([
+  expect(success(await store.enumerate(fullPage)).items).toEqual([
     ...new Map(
       createdOrUpdated.map((resource) => [resource.id.id, resource]),
     ).values(),

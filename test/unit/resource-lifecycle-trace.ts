@@ -137,7 +137,7 @@ async function observeStore(store: BdpStore) {
     }
   }
 
-  const liveRows = success(await store.list(fullPage)).items;
+  const liveRows = success(await store.enumerate(fullPage)).items;
   const liveHeads = ids.flatMap((id) => {
     const head = rows[id].at(-1);
     return head === undefined || head.retired === true ? [] : [head];

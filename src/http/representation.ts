@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   changeEventSchema,
+  type ChannelDescriptor,
+  channelDescriptorSchema,
   deleteResultSchema,
   HTTP_STATUS,
   type Resource,
@@ -13,12 +15,7 @@ import {
   projectResource,
   type ResourceProjection,
 } from "../domain/selector.ts";
-import type {
-  ChangePage,
-  DeleteOutcome,
-  SnapshotPage,
-  WriteOutcome,
-} from "../store.ts";
+import type { ChangePage, DeleteOutcome, WriteOutcome } from "../store.ts";
 
 function pageSchema<S extends z.ZodType>(
   item: S,
@@ -26,6 +23,7 @@ function pageSchema<S extends z.ZodType>(
   Readonly<{
     items: ReadonlyArray<z.output<S>>;
     cursor?: string | undefined;
+    channel?: string | undefined;
     head?: boolean | undefined;
   }>
 > {
@@ -33,10 +31,19 @@ function pageSchema<S extends z.ZodType>(
     .strictObject({
       items: z.array(item).readonly(),
       cursor: z.string().min(1).optional(),
+      channel: z.string().min(1).optional(),
       head: z.boolean().optional(),
     })
     .readonly();
 }
+
+// A window of resources: an enumeration's or a history's first answer, which
+// names the channel holding the rest, or a later pull of that channel.
+export type ResourceWindow = Readonly<{
+  items: ReadonlyArray<Resource>;
+  cursor?: string;
+  channel?: string;
+}>;
 
 const resourcePageSchema = pageSchema(resourceSchema);
 const changePageSchema = pageSchema(changeEventSchema);
@@ -51,7 +58,7 @@ function project(
 }
 
 export function serveResourcePage(
-  page: SnapshotPage<Resource>,
+  page: ResourceWindow,
   projection?: ResourceProjection,
 ): Response {
   const valid = resourcePageSchema.parse(page);
@@ -65,6 +72,21 @@ export function serveChangePage(page: ChangePage): Response {
   return Response.json(changePageSchema.parse(page));
 }
 
+// Whether `If-None-Match` names the representation `tag` validates, or any
+// representation at all.
+function unmodified(request: Request, tag: string | undefined): boolean {
+  const condition = request.headers.get("If-None-Match");
+  if (condition === "*") return true;
+  // An opaque tag can contain commas. Compare whole tags using weak comparison for GET.
+  const candidates = condition?.match(/(?:W\/)?"[^"]*"/gu);
+  return (
+    tag !== undefined &&
+    candidates?.some(
+      (candidate) => candidate === tag || candidate === `W/${tag}`,
+    ) === true
+  );
+}
+
 export function serveResource(
   value: Resource,
   request: Request,
@@ -75,18 +97,28 @@ export function serveResource(
   const tag =
     resource.id.rev === undefined ? undefined : `"${resource.id.rev}"`;
   if (tag !== undefined) headers.set("etag", tag);
-  const condition = request.headers.get("If-None-Match");
-  // An opaque tag can contain commas. Compare whole tags using weak comparison for GET.
-  const candidates = condition?.match(/(?:W\/)?"[^"]*"/gu);
-  if (
-    condition === "*" ||
-    (tag !== undefined &&
-      candidates?.some(
-        (candidate) => candidate === tag || candidate === `W/${tag}`,
-      ) === true)
-  )
+  if (unmodified(request, tag))
     return new Response(null, { status: HTTP_STATUS.NOT_MODIFIED, headers });
   return Response.json(project(resource, projection), { headers });
+}
+
+// A channel names no revision, and each request that opened one named its own,
+// so no cache may keep its descriptor.
+export function serveChannel(
+  value: ChannelDescriptor,
+  request: Request,
+  projection?: ResourceProjection,
+): Response {
+  const descriptor = channelDescriptorSchema.parse(value);
+  const headers = new Headers({ "cache-control": "no-store" });
+  if (unmodified(request, undefined))
+    return new Response(null, { status: HTTP_STATUS.NOT_MODIFIED, headers });
+  return Response.json(
+    projection === undefined ? descriptor : (
+      projectResource(descriptor, projection)
+    ),
+    { headers },
+  );
 }
 
 // A write's reply names the revision it left current, and the transaction only

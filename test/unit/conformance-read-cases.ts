@@ -2,10 +2,13 @@ import { expect } from "vitest";
 import { z } from "zod";
 
 import {
+  channelDescriptorSchema,
   HTTP_STATUS,
   jsonValueSchema,
   resourceSchema,
 } from "../../src/contracts.ts";
+import { CORE_AUTHORITY } from "../../src/domain/authority.ts";
+import { requireDefined } from "../../src/result.ts";
 import type { ConformanceScope } from "./conformance-harnesses.ts";
 import { coreSchema, readPin } from "./conformance-model.ts";
 import {
@@ -14,6 +17,7 @@ import {
   type Case,
   drain,
   expectProblem,
+  hasChangefeed,
   invalidParameter,
   isVersioned,
   pageOf,
@@ -30,7 +34,7 @@ const notPullable = { status: 405, code: "channel-not-pullable" } as const;
 // Each primitive whose absence from `core` capabilities a request can witness,
 // with a request that would invoke it on the sample.
 const primitives = {
-  list: () => ["-/list"],
+  enumerate: () => ["-/enumerate"],
   create: () => [
     "-/create",
     { method: "POST", body: '{"type":"note","body":{}}' },
@@ -51,7 +55,6 @@ const primitives = {
   revisions: (id: string) => [`${id}/-/revisions`],
   pull: (id: string) => [`${id}/-/pull`],
   call: (id: string) => [`${id}/-/call`, { method: "POST", body: "{}" }],
-  cancel: (id: string) => [`${id}/-/cancel`, { method: "POST" }],
   export: () => ["-/export"],
   import: () => ["-/import", { method: "POST", body: "" }],
   push: () => ["sys/changes/-/push", { method: "POST", body: "" }],
@@ -62,18 +65,16 @@ const primitives = {
 // The reads a scope offers on the sample, beyond the point read itself.
 const offeredReads = (scope: ConformanceScope): ReadonlyArray<string> => [
   scope.sample.id,
-  ...(advertises(scope, "core.list") ? ["-/list"] : []),
+  ...(advertises(scope, "core.enumerate") ? ["-/enumerate"] : []),
   ...(advertises(scope, "core.revisions") ?
     [`${scope.sample.id}/-/revisions`]
   : []),
-  ...(advertises(scope, "core.pull") ?
-    ["sys/changes", "sys/changes/-/pull"]
-  : []),
+  ...(hasChangefeed(scope) ? ["sys/changes", "sys/changes/-/pull"] : []),
 ];
 
 const discovery: Case = async (scope) => {
   const { base, profile, send } = scope;
-  const changes = advertises(scope, "core.pull");
+  const changes = hasChangefeed(scope);
   const root = await send("");
   expect(root.status).toBe(200);
   const link = root.headers.get("link") ?? "";
@@ -96,13 +97,18 @@ const discovery: Case = async (scope) => {
   expect(capabilities).toMatchObject({
     id: { id: "sys/capabilities" },
     type: "capabilities",
+    authority: {
+      scope: "uri",
+      id: CORE_AUTHORITY.id,
+      rev: pin.commit,
+    },
     storageClass: "intrinsic",
     body: profile.capabilities,
   });
   expect(capabilities.body).toStrictEqual(profile.capabilities);
-  expect(response.headers.get("etag")).toBe(
-    isVersioned(scope) ? `"${String(capabilities.id.rev)}"` : null,
-  );
+  // An intrinsic's rev validates its content, whatever the revision model.
+  expect(capabilities.id.rev).toBeTruthy();
+  expect(response.headers.get("etag")).toBe(`"${String(capabilities.id.rev)}"`);
   expect(await (await send("bdp/openapi")).text()).toBe(scope.openapi);
   // A sibling path sharing the base's prefix lies outside the scope, even
   // where its tail past that prefix names the sample.
@@ -199,7 +205,7 @@ const negotiation: Case = async (scope) => {
       const varied = (response.headers.get("vary") ?? "")
         .split(",")
         .map((name) => name.trim().toLowerCase());
-      const missing = ["accept", "format"].filter(
+      const missing = ["accept", "transport"].filter(
         (name) => !varied.includes(name),
       );
       expect({ path, missing }).toStrictEqual({ path, missing: [] });
@@ -273,15 +279,24 @@ const projectedPage = pageOf(z.record(z.string(), z.unknown()));
 
 const pageSelector: Case = async (scope) => {
   const { sample, send } = scope;
-  const list = await bodyOf(
-    await send("-/list?limit=5&include=/type"),
+  const first = await bodyOf(
+    await send("-/enumerate?limit=1&include=/type"),
     projectedPage,
   );
-  expect(list.items.length).toBeGreaterThan(0);
-  for (const item of list.items)
+  expect(first.items).toHaveLength(1);
+  // The projection travels once, on the opening request, and holds for every
+  // window the channel serves.
+  const rest = await bodyOf(
+    await send(
+      `${String(first.channel)}/-/pull?after=${encodeURIComponent(String(first.cursor))}`,
+    ),
+    projectedPage,
+  );
+  expect(rest.items.length).toBeGreaterThan(0);
+  for (const item of [...first.items, ...rest.items])
     expect(Object.keys(item).toSorted()).toStrictEqual(["id", "type"]);
   await expectProblem(
-    await send("-/list?include=/body&expand=author"),
+    await send("-/enumerate?include=/body&expand=author"),
     invalidParameter,
   );
   if (advertises(scope, "core.revisions.selector=true")) {
@@ -300,77 +315,106 @@ const pageSelector: Case = async (scope) => {
   }
 };
 
+const directives = (response: Response): ReadonlyArray<string> =>
+  (response.headers.get("cache-control") ?? "")
+    .split(",")
+    .map((directive) => directive.trim().toLowerCase());
+
 const pages: Case = async (scope) => {
   const { sample, send, profile } = scope;
-  const first = await bodyOf(
-    await send("-/list?limit=1", { headers: { format: "page" } }),
-    pageSchema,
-  );
+  // `transport` belongs to `pull`; an opening request does not read it.
+  const opened = await send("-/enumerate?limit=1", {
+    headers: { transport: "jsonl" },
+  });
+  expect(opened.status).toBe(HTTP_STATUS.OK);
+  expect(directives(opened)).toContain("no-store");
+  const first = await bodyOf(opened, pageSchema);
   expect(first.items).toHaveLength(1);
-  const after = encodeURIComponent(String(first.cursor));
+  const channel = requireDefined(
+    first.channel,
+    "A partial answer names a channel",
+  );
+  const after = encodeURIComponent(requireDefined(first.cursor, "cursor"));
   const second = await bodyOf(
-    await send(`-/list?limit=1&after=${after}`),
+    await send(`${channel}/-/pull?limit=1&after=${after}`),
     pageSchema,
   );
+  expect(second.channel).toBeUndefined();
   expect(second.items.map(({ id }) => id.id)).not.toContain(
     first.items[0]?.id.id,
   );
+  // The channel holds every match from the first, so a pull with no cursor
+  // starts there, and its last window carries no cursor.
+  const whole = await drain(scope, "-/enumerate");
+  const fromStart = await drain(scope, "-/enumerate?limit=0");
+  expect(fromStart.map(({ id }) => id.id)).toStrictEqual(
+    whole.map(({ id }) => id.id),
+  );
+  const fitted = await bodyOf(await send("-/enumerate"), pageSchema);
+  expect({ cursor: fitted.cursor, channel: fitted.channel }).toStrictEqual({
+    cursor: undefined,
+    channel: undefined,
+  });
+  const none = await bodyOf(await send("-/enumerate?limit=0"), pageSchema);
+  expect({
+    items: none.items,
+    cursor: none.cursor,
+    named: none.channel !== undefined,
+  }).toStrictEqual({ items: [], cursor: undefined, named: true });
   const byType = [{ kind: "is-type", type: { type: sample.type } }];
   const byField = [
     { kind: "compare", field: ["type"], op: "eq", value: sample.type },
   ];
   for (const where of [byType, byField]) {
-    const typed = await drain(scope, `-/list?limit=1&${query("where", where)}`);
+    const typed = await drain(
+      scope,
+      `-/enumerate?limit=1&${query("where", where)}`,
+    );
     expect(typed.map(({ id }) => id.id)).toContain(sample.id);
     for (const item of typed) expect(item.type).toBe(sample.type);
   }
   await expectProblem(
-    await send(`-/list?${query("where", [{ kind: "has", field: ["title"] }])}`),
+    await send(
+      `-/enumerate?${query("where", [{ kind: "has", field: ["title"] }])}`,
+    ),
     invalidParameter,
     "a field outside the envelope",
   );
   const maxLimit = z
-    .object({ core: z.object({ list: z.object({ maxLimit: z.int() }) }) })
-    .parse(profile.capabilities).core.list.maxLimit;
+    .object({
+      core: z.object({ enumerate: z.object({ maxLimit: z.int() }) }),
+    })
+    .parse(profile.capabilities).core.enumerate.maxLimit;
   // The advertised ceiling clamps a larger limit rather than refusing it.
-  const clamped = await send(`-/list?limit=${String(maxLimit + 1)}`);
+  const clamped = await send(`-/enumerate?limit=${String(maxLimit + 1)}`);
   expect(clamped.status).toBe(HTTP_STATUS.OK);
   expect((await bodyOf(clamped, pageSchema)).items.length).toBeLessThanOrEqual(
     maxLimit,
   );
   await expectProblem(
-    await send(`-/list?${query("where", [{ kind: "has", field: [] }])}`),
+    await send(`-/enumerate?${query("where", [{ kind: "has", field: [] }])}`),
     invalidParameter,
     "an empty field path",
   );
-  // Snapshot reads are page-only and resume by cursor alone.
-  const snapshots = [
-    "-/list",
+  await channelPulls(scope, channel);
+  // An opening request carries its selection and a window size only: where
+  // to resume belongs to the pull of the channel it names.
+  const openings = [
+    "-/enumerate",
     ...(advertises(scope, "core.revisions") ?
       [`${sample.id}/-/revisions`]
     : []),
   ];
-  for (const path of snapshots) {
-    await expectProblem(await send(`${path}?from=2`), invalidParameter, path);
-    await expectProblem(
-      await send(`${path}?from=2&after=next`),
-      { status: 400, code: "malformed-request" },
-      path,
-    );
-    for (const format of ["jsonl", "sse"]) {
+  for (const path of openings) {
+    await expectProblem(await send(`${path}?limit=-1`), invalidParameter, path);
+    for (const control of ["from=2", "after=next"])
       await expectProblem(
-        await send(`${path}?format=${format}`),
-        invalidParameter,
-        `${path} as ${format}`,
+        await send(`${path}?${control}`),
+        { status: 400, code: "malformed-request" },
+        `${path}?${control}`,
       );
-      await expectProblem(
-        await send(path, { headers: { format } }),
-        invalidParameter,
-        `${path} as ${format}`,
-      );
-    }
   }
-  if (advertises(scope, "core.pull")) {
+  if (hasChangefeed(scope)) {
     const feed = await send("sys/changes/-/pull?from=0&limit=2");
     expect(
       (await bodyOf(feed, z.looseObject({ cursor: z.string() }))).cursor,
@@ -384,17 +428,80 @@ const pages: Case = async (scope) => {
         await send("sys/changes/-/pull?from=0&include=/type"),
         invalidParameter,
       );
-    if (!advertises(scope, "core.pull.sse"))
-      await expectProblem(
-        await send("sys/changes/-/pull", { headers: { format: "sse" } }),
-        invalidParameter,
-      );
   }
 };
 
+// A pull of a channel an enumeration opened: its descriptor, the transports it
+// refuses, and the cursors and tokens it never issued.
+async function channelPulls(
+  scope: ConformanceScope,
+  channel: string,
+): Promise<void> {
+  const { send } = scope;
+  const shown = await send(channel);
+  expect(directives(shown)).toContain("no-store");
+  const descriptor = await bodyOf(shown, channelDescriptorSchema);
+  expect(descriptor).toMatchObject({
+    id: { id: channel },
+    type: "channel",
+    storageClass: "ephemeral",
+    authority: { scope: "uri", id: CORE_AUTHORITY.id },
+    body: { direction: "source", finite: true },
+  });
+  expect(
+    coreSchema("Channel").safeParse(descriptor.body).error,
+  ).toBeUndefined();
+  for (const transport of ["jsonl", "sse"]) {
+    if (advertises(scope, `core.pull.${transport}`)) continue;
+    await expectProblem(
+      await send(`${channel}/-/pull`, { headers: { transport } }),
+      invalidParameter,
+      `${channel} as ${transport}`,
+    );
+  }
+  // The header and the query are one parameter, so two values conflict.
+  await expectProblem(
+    await send(`${channel}/-/pull?transport=jsonl`, {
+      headers: { transport: "page" },
+    }),
+    invalidParameter,
+    "conflicting transport values",
+  );
+  for (const refused of ["from=1", "where=[]", "include=/type"])
+    await expectProblem(
+      await send(`${channel}/-/pull?${refused}`),
+      invalidParameter,
+      refused,
+    );
+  await expectProblem(
+    await send(`${channel}/-/pull?after=not-a-cursor`),
+    invalidParameter,
+    "a cursor the channel never issued",
+  );
+  for (const forged of [
+    "sys/enumerations/not-a-token",
+    `sys/enumerations/${Buffer.from("{}").toString("base64url")}`,
+  ]) {
+    await expectProblem(
+      await send(`${forged}/-/pull`),
+      { status: 404, code: "resource-not-found" },
+      forged,
+    );
+    await expectProblem(
+      await send(forged),
+      { status: 404, code: "resource-not-found" },
+      forged,
+    );
+  }
+  expect((await send(channel, { method: "DELETE" })).status).toBe(405);
+}
+
 const sortRefusal: Case = async (scope) => {
   const sort = query("sort", [{ field: ["body"], direction: "desc" }]);
-  await expectProblem(await scope.send(`-/list?${sort}`), invalidParameter);
+  await expectProblem(
+    await scope.send(`-/enumerate?${sort}`),
+    invalidParameter,
+  );
 };
 
 const conditionalGet: Case = async (scope) => {
@@ -450,7 +557,7 @@ const methodAllow: Case = async (scope) => {
   const paths = [
     ["", "DELETE", reads],
     ["bdp/openapi", "POST", reads],
-    ["-/list", "POST", offered("list", reads)],
+    ["-/enumerate", "POST", offered("enumerate", reads)],
     ["-/create", "GET", offered("create", ["POST"])],
     [`${sample.id}/-/revisions`, "POST", offered("revisions", reads)],
     [`${sample.id}/-/pull`, "POST", offered("pull", reads)],
@@ -481,11 +588,11 @@ const methodAllow: Case = async (scope) => {
   }
 };
 
-// The `format` binding is a header; its query spelling selects the same
-// transport, so the two answer a read alike. A bare path is always `get`: it
-// serves JSON only and takes no feed controls. The feed is read through the
-// `pull` fence, where a resource that is not a source channel refuses it, and
-// a scope without Pull refuses the primitive.
+// `transport` is a parameter of `pull` only, carried by a header whose query
+// spelling selects the same pattern. A bare path is always `show`: it serves
+// JSON only and takes no feed controls. A pull through the fence of a stored
+// resource that is not a source channel refuses it, and a scope without Pull
+// refuses the primitive.
 const transportQuery: Case = async (scope) => {
   const { sample, send } = scope;
   const plain = await send(sample.id);
@@ -495,27 +602,15 @@ const transportQuery: Case = async (scope) => {
     body: await response.text(),
   });
   const expected = await reply(plain);
-  for (const format of ["page", "jsonl", "sse"]) {
-    const byHeader = await reply(
-      await send(sample.id, { headers: { format } }),
-    );
-    const byQuery = await reply(await send(`${sample.id}?format=${format}`));
-    expect({ format, byQuery }).toStrictEqual({ format, byQuery: byHeader });
-    if (format === "page")
-      expect({ format, byQuery }).toStrictEqual({ format, byQuery: expected });
-    else
-      await expectProblem(
-        await send(`${sample.id}?format=${format}`),
-        invalidParameter,
-        format,
-      );
-  }
-  // The header and the query are one parameter, so two values conflict.
-  await expectProblem(
-    await send(`${sample.id}?format=jsonl`, { headers: { format: "page" } }),
-    invalidParameter,
-    "conflicting format values",
-  );
+  for (const transport of ["page", "jsonl", "sse"])
+    expect({
+      transport,
+      shown: await reply(await send(sample.id, { headers: { transport } })),
+    }).toStrictEqual({ transport, shown: expected });
+  await expectProblem(await send(`${sample.id}?transport=page`), {
+    status: 400,
+    code: "malformed-request",
+  });
   await expectProblem(await send(`${sample.id}?limit=1`), {
     status: 400,
     code: "malformed-request",
@@ -524,30 +619,40 @@ const transportQuery: Case = async (scope) => {
     await send(`${sample.id}/-/pull`),
     advertises(scope, "core.pull") ? notPullable : unsupported,
   );
-  if (advertises(scope, "core.pull")) {
-    await expectProblem(await send(`${MISSING_ID}/-/pull`), {
-      status: 404,
-      code: "resource-not-found",
-    });
-    const descriptor = await bodyOf(await send("sys/changes"), resourceSchema);
-    expect(descriptor).toMatchObject({
-      id: { id: "sys/changes" },
-      type: "channel",
-      body: { direction: "source", memberName: "sys/changes" },
-    });
-    // The generated Channel definition closes each of its allOf records, so no
-    // body satisfies it whole; its event schema is checked as a BeadSchema.
-    const { pullSchema } = z
-      .looseObject({ pullSchema: z.unknown() })
-      .parse(descriptor.body);
-    expect(
-      coreSchema("BeadSchema").safeParse(pullSchema).error,
-    ).toBeUndefined();
-    await expectProblem(await send("sys/changes?from=0"), {
-      status: 400,
-      code: "malformed-request",
-    });
+  if (!hasChangefeed(scope)) return;
+  const feed = "sys/changes/-/pull?from=0";
+  const byHeader = await reply(
+    await send(feed, { headers: { transport: "page" } }),
+  );
+  expect(await reply(await send(`${feed}&transport=page`))).toStrictEqual(
+    byHeader,
+  );
+  expect(await reply(await send(feed))).toStrictEqual(byHeader);
+  for (const transport of ["jsonl", "sse"]) {
+    if (advertises(scope, `core.pull.${transport}`)) continue;
+    await expectProblem(
+      await send(`${feed}&transport=${transport}`),
+      invalidParameter,
+      transport,
+    );
   }
+  await expectProblem(await send(`${MISSING_ID}/-/pull`), {
+    status: 404,
+    code: "resource-not-found",
+  });
+  const descriptor = await bodyOf(await send("sys/changes"), resourceSchema);
+  expect(descriptor).toMatchObject({
+    id: { id: "sys/changes" },
+    type: "channel",
+    body: { direction: "source", memberName: "sys/changes" },
+  });
+  expect(
+    coreSchema("Channel").safeParse(descriptor.body).error,
+  ).toBeUndefined();
+  await expectProblem(await send("sys/changes?from=0"), {
+    status: 400,
+    code: "malformed-request",
+  });
 };
 
 export const readCases: Readonly<Record<string, Case>> = {

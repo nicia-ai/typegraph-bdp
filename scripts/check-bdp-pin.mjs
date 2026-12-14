@@ -108,7 +108,7 @@ function checkProjections({ source, routes, openapi, schema }) {
       );
     }
   }
-  const codeDeclaration = /^type ProblemCode = (.+)$/m.exec(source);
+  const codeDeclaration = /^type ProblemCode is (.+)$/m.exec(source);
   assert.ok(codeDeclaration, "missing formal ProblemCode");
   const codes = [...codeDeclaration[1].matchAll(/"([^"]+)"/g)].map(
     ([, code]) => code,
@@ -144,13 +144,13 @@ function checkProjections({ source, routes, openapi, schema }) {
     assert.deepEqual(projection.SortKey.required, ["field"]);
   }
   assert.ok(
-    openapi.paths["/-/list"].get.parameters.some(
+    openapi.paths["/-/enumerate"].get.parameters.some(
       (parameter) =>
         parameter.name === "sort" &&
         parameter.in === "query" &&
         parameter.required === false,
     ),
-    "missing optional list sort query projection",
+    "missing optional enumerate sort query projection",
   );
   return projectedOps.length;
 }

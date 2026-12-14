@@ -65,7 +65,7 @@ function crossOrigin(headers: Headers) {
 const expectedCrossOrigin = {
   allowOrigin: "*",
   expose: CORS_RESPONSE_HEADERS.join(", "),
-  vary: "Accept, format",
+  vary: "Accept, transport",
 };
 
 function sourceFiles(dir: string): string[] {

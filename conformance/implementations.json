@@ -3,10 +3,10 @@
     "name": "SQLite",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
@@ -27,7 +27,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -43,7 +44,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable"],
+        "storageClasses": ["durable", "ephemeral"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -55,10 +56,10 @@
     "name": "PGlite",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
@@ -79,7 +80,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -95,7 +97,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable"],
+        "storageClasses": ["durable", "ephemeral"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -109,10 +111,10 @@
     "name": "PostgreSQL",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
@@ -133,7 +135,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -149,7 +152,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable"],
+        "storageClasses": ["durable", "ephemeral"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -162,10 +165,10 @@
     "name": "Durable Object",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
@@ -186,7 +189,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -202,7 +206,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable"],
+        "storageClasses": ["durable", "ephemeral"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -216,7 +220,7 @@
     "name": "Nicia",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         }
       },
@@ -233,19 +237,25 @@
     "name": "graph scope",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
           "maxLimit": 200
+        },
+        "pull": {
+          "sse": false,
+          "jsonl": false,
+          "filter": false,
+          "selector": false
         }
       },
       "scope": {
-        "storageClasses": ["durable"],
+        "storageClasses": ["durable", "ephemeral"],
         "revisionModel": "unversioned",
         "idModel": "reusable"
       }

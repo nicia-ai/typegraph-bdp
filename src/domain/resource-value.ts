@@ -9,11 +9,9 @@ import {
   type TypeRef,
 } from "../contracts.ts";
 import { assertNever } from "../result.ts";
+import { isCoreType } from "./authority.ts";
 import { compareCodePoints, compareCodeUnits } from "./compare.ts";
-
-export function isJsonArray(value: unknown): value is ReadonlyArray<JsonValue> {
-  return Array.isArray(value);
-}
+import { isJsonArray, isJsonObject } from "./json.ts";
 
 export function canonicalJson(value: JsonValue): string {
   if (isJsonArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
@@ -135,21 +133,18 @@ function isJsonScalar(value: unknown): value is JsonScalar {
   );
 }
 
-// The rank of each JSON scalar kind in the one total order filters compare by:
-// null, false, true, then numbers, then strings.
-function scalarRank(value: JsonScalar): number {
-  if (value === null) return 0;
-  if (typeof value === "boolean") return value ? 2 : 1;
-  return typeof value === "number" ? 3 : 4;
-}
+const jsonType = (value: JsonScalar): string =>
+  value === null ? "null" : typeof value;
 
-function compareScalars(left: JsonScalar, right: JsonScalar): number {
-  const rank = scalarRank(left) - scalarRank(right);
-  if (rank !== 0) return Math.sign(rank);
+// Orders two scalars of one JSON type: false before true, numbers by value,
+// strings by code point.
+function compareSameType(left: JsonScalar, right: JsonScalar): number {
   if (typeof left === "number" && typeof right === "number")
     return Math.sign(left - right);
   if (typeof left === "string" && typeof right === "string")
     return compareCodePoints(left, right);
+  if (typeof left === "boolean" && typeof right === "boolean")
+    return Number(left) - Number(right);
   return 0;
 }
 
@@ -157,8 +152,9 @@ const sameJson = (left: JsonValue, right: JsonValue): boolean =>
   canonicalJson(left) === canonicalJson(right);
 
 // Equality is by JSON value, so `1` is not `"1"` and structured values compare
-// deeply. Only scalars are ordered; a structured value matches no ordering
-// operator, and an absent field matches nothing.
+// deeply. An ordering operator matches only a scalar of its operand's JSON
+// type; a structured value or another type is no match, and an absent field
+// matches nothing.
 function compareCondition(
   found: JsonValue | undefined,
   condition: Extract<Filter[number], { kind: "compare" }>,
@@ -176,8 +172,13 @@ function compareCondition(
     case "le":
     case "gt":
     case "ge": {
-      if (!isJsonScalar(found) || !isJsonScalar(value)) return false;
-      const order = compareScalars(found, value);
+      if (
+        !isJsonScalar(found) ||
+        !isJsonScalar(value) ||
+        jsonType(found) !== jsonType(value)
+      )
+        return false;
+      const order = compareSameType(found, value);
       if (op === "lt") return order < 0;
       if (op === "le") return order <= 0;
       return op === "gt" ? order > 0 : order >= 0;
@@ -188,7 +189,8 @@ function compareCondition(
 }
 
 // No type here is described by a BeadType, so a type's refinement chain is its
-// path: within one authority, `issue/task` refines `issue`. A reference without
+// path: within one authority, `issue/task` refines `issue`. A type with no
+// authority never refines a Core type, whatever its path. A reference without
 // an authority names its path under any authority, and one with an authority
 // pins its revision only when it names one.
 function isOfType(
@@ -198,7 +200,9 @@ function isOfType(
   const { wanted, match } = input;
   const pathMatches =
     resource.type === wanted.type ||
-    (match === "is-a" && resource.type.startsWith(`${wanted.type}/`));
+    (match === "is-a" &&
+      resource.type.startsWith(`${wanted.type}/`) &&
+      !(resource.authority === undefined && isCoreType(wanted.type)));
   return (
     pathMatches &&
     (wanted.authority === undefined ||
@@ -217,24 +221,6 @@ function namesAuthority(
     actual.id === wanted.id &&
     (wanted.rev === undefined || actual.rev === wanted.rev)
   );
-}
-
-// A type reference whose authority names no scope resolves in the scope that
-// receives it, so a scope that names its own authorities absolutely anchors it.
-export function anchorTypeRefs(
-  input: Readonly<{ filter: Filter; scope: string }>,
-): Filter {
-  const { filter, scope } = input;
-  return filter.map((condition) => {
-    if (condition.kind !== "is-type") return condition;
-    const { authority } = condition.type;
-    return authority === undefined || (authority.scope ?? null) !== null ?
-        condition
-      : {
-          ...condition,
-          type: { ...condition.type, authority: { ...authority, scope } },
-        };
-  });
 }
 
 export function matchesFilter(resource: Resource, filter: Filter): boolean {
@@ -256,8 +242,4 @@ export function matchesFilter(resource: Resource, filter: Filter): boolean {
         return assertNever(condition);
     }
   });
-}
-
-export function isJsonObject(value: JsonValue): value is Metadata {
-  return value !== null && typeof value === "object" && !isJsonArray(value);
 }

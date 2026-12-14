@@ -63,7 +63,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       let after: PageCursor | undefined;
       do {
         const page = success(
-          await store.list({
+          await store.enumerate({
             limit: limitOf(1),
             ...(after === undefined ? {} : { after }),
           }),
@@ -98,12 +98,12 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       );
       const firstHistory = success(await store.revisions({ ...fullPage, id }));
       for (const page of [
-        success(await store.list(fullPage)),
+        success(await store.enumerate(fullPage)),
         firstHistory,
         success(await store.pull(wholeFeed)),
       ]) {
         expect(page.items).toHaveLength(LIMITS.pageMaximum);
-        expect(page.head).toBe(false);
+        expect(page.cursor).toBeDefined();
       }
       const tail = success(
         await store.revisions({
@@ -115,7 +115,10 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           ),
         }),
       );
-      expect(tail).toStrictEqual({ items: [expect.any(Object)], head: true });
+      expect(tail).toStrictEqual({
+        items: [expect.any(Object)],
+        origin: firstHistory.origin,
+      });
     });
   });
 
@@ -169,7 +172,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           expect(
             success(await first.revisions({ ...fullPage, id })).items,
           ).toEqual([initial]);
-          const list = success(await first.list({ limit: limitOf(1) }));
+          const list = success(await first.enumerate({ limit: limitOf(1) }));
           expect(list.items.map((item) => item.id.id)).toEqual(["ordinary"]);
           failCommit = true;
           await expect(
@@ -199,7 +202,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           ),
         ).toEqual(initial);
         expect(
-          success(await reopened.list({ ...fullPage, after: saved.list }))
+          success(await reopened.enumerate({ ...fullPage, after: saved.list }))
             .items,
         ).toEqual([initial, channel]);
         expect(await reopened.get({ id: channelId })).toEqual({
@@ -223,7 +226,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           },
         ]);
         expect(
-          success(await reopened.list({ ...fullPage, where })).items,
+          success(await reopened.enumerate({ ...fullPage, where })).items,
         ).toEqual([changed]);
         const firstHistory = success(
           await reopened.revisions({ id, limit: limitOf(1) }),
@@ -241,7 +244,10 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
             ),
           }),
         );
-        expect(resumed).toEqual({ items: [changed], head: true });
+        expect(resumed).toEqual({
+          items: [changed],
+          origin: firstHistory.origin,
+        });
         const reactivated = success(await reopened.get({ id }));
         expect(reactivated.body).toEqual(initial.body);
         expect(reactivated.id.rev).not.toBe(initial.id.rev);
@@ -273,19 +279,21 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
             }),
           );
         const after = requireDefined(
-          cursorOf(success(await store.list({ where, limit: limitOf(1) }))),
+          cursorOf(
+            success(await store.enumerate({ where, limit: limitOf(1) })),
+          ),
           "Snapshot cursor missing",
         );
         expect(
-          success(await store.list({ ...fullPage, where, after })).items.map(
-            (item) => item.id.id,
-          ),
+          success(
+            await store.enumerate({ ...fullPage, where, after }),
+          ).items.map((item) => item.id.id),
         ).toEqual(["b"]);
         expect({
-          selection: await store.list({ ...fullPage, after }),
+          selection: await store.enumerate({ ...fullPage, after }),
           stream: await store.pull(feedAfter(after)),
-          scope: await other.list({ ...fullPage, where, after }),
-          altered: await store.list({
+          scope: await other.enumerate({ ...fullPage, where, after }),
+          altered: await store.enumerate({
             ...fullPage,
             where,
             after: pageCursorSchema.parse(`${after}x`),

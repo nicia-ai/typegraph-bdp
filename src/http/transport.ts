@@ -3,6 +3,9 @@ import { err, ok, type Result } from "../result.ts";
 import { invalid, problem } from "./responses.ts";
 
 export type Transport = "page" | "sse" | "jsonl";
+
+const TRANSPORTS: ReadonlyArray<string> = ["page", "sse", "jsonl"];
+
 type MediaRange = Readonly<{ type: string; weight: number }>;
 
 function mediaRanges(accept: string): MediaRange[] {
@@ -32,40 +35,31 @@ function weightForJson(ranges: ReadonlyArray<MediaRange>): number {
   return 0;
 }
 
+// A pull's pattern, carried by the `transport` header or query parameter as
+// one parameter. An omitted transport is `page`, which every scope offers.
 export function readTransport(
   request: Request,
   url: URL,
 ): Result<Transport, Response> {
-  const header = request.headers.get("format");
-  const query = url.searchParams.get("format");
+  const header = request.headers.get("transport");
+  const query = url.searchParams.get("transport");
   if (header !== null && query !== null && header !== query)
-    return err(invalid("Conflicting format values"));
-  const explicit = header ?? query;
-  if (
-    explicit !== null &&
-    explicit !== "page" &&
-    explicit !== "sse" &&
-    explicit !== "jsonl"
-  ) {
-    return err(invalid("Unknown read format"));
-  }
-  if (explicit === "sse" || explicit === "jsonl") return ok(explicit);
+    return err(invalid("Conflicting transport values"));
+  const explicit = header ?? query ?? "page";
+  return isTransport(explicit) ?
+      ok(explicit)
+    : err(invalid("Unknown transport"));
+}
+
+const isTransport = (value: string): value is Transport =>
+  TRANSPORTS.includes(value);
+
+// Every read but a streamed pull answers JSON, so an Accept that excludes
+// JSON is refused rather than ignored.
+export function acceptJson(request: Request): Result<undefined, Response> {
   const accept = request.headers.get("accept");
-  if (accept === null) return ok("page");
-  const ranges = mediaRanges(accept);
-  // Page is the only offered encoding. Prefer it whenever the client accepts it.
-  if (weightForJson(ranges) > 0) return ok("page");
-  if (explicit === null) {
-    const stream = ranges
-      .filter(
-        ({ type, weight }) =>
-          weight > 0 &&
-          (type === "application/jsonl" || type === "text/event-stream"),
-      )
-      .toSorted((left, right) => right.weight - left.weight)[0];
-    if (stream !== undefined)
-      return ok(stream.type === "application/jsonl" ? "jsonl" : "sse");
-  }
+  if (accept === null || weightForJson(mediaRanges(accept)) > 0)
+    return ok(undefined);
   return err(
     problem(
       { code: "invalid-parameter", detail: "No acceptable representation" },

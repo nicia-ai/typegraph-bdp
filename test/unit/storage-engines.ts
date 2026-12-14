@@ -35,7 +35,7 @@ export const wholeFeed = {
 export const feedAfter = (after: PageCursor) =>
   ({ start: { kind: "cursor", after }, limit: defaultPageLimit }) as const;
 export const cursorOf = <T>(page: SnapshotPage<T>): PageCursor | undefined =>
-  page.head ? undefined : page.cursor;
+  page.cursor;
 
 export function success<T, E>(result: Result<T, E>): T {
   if (result.ok) return result.value;

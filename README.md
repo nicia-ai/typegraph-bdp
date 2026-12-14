@@ -1,15 +1,15 @@
 # Beads Protocol on TypeGraph
 
 An independent TypeScript implementation of the Beads Protocol (BDP) Core v0.2.3 draft, pinned to
-[`2092d822`](https://github.com/gastownhall/bdp/tree/2092d8220c938f2765b93d6be6f80495b2e9c5f2).
+[`00080a9f`](https://github.com/gastownhall/bdp/tree/00080a9f404792bf73d5213c0998ff3213ab18b5).
 It serves a single HTTP scope per process.
 
 | Mode | Scope | Operations |
 | --- | --- | --- |
-| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Current and pinned reads, filtered list, revision history, paged changefeed, create with replay keys, guarded put/patch/delete, and delete dry runs |
+| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Current and pinned reads, filtered enumeration, revision history, paged changefeed, create with replay keys, guarded put/patch/delete, and delete dry runs |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same operations from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
 | `nicia` | Unversioned, reusable IDs | Current point reads with a Nicia Brain receipt on each read |
-| Graph scope (package only) | Unversioned, reusable IDs | Point reads and filtered list over an existing TypeGraph graph, with each kind published as a JSON Schema |
+| Graph scope (package only) | Unversioned, reusable IDs | Point reads and filtered enumeration over an existing TypeGraph graph, with each kind published as a JSON Schema |
 
 The versioned modes run the same TypeGraph scope on different engines: a SQLite file, an embedded PGlite
 data directory, a PostgreSQL server you already run, or a Cloudflare Durable Object.
@@ -158,12 +158,12 @@ it reports, or a `pg` `Pool` that the caller owns, listens on for `error` events
 `createGraphScope` from `@nicia-ai/typegraph-bdp/graph-scope` serves an existing TypeGraph store read-only. Each node
 is a resource `{type}/{id}` and each edge a relationship resource whose body carries `source` and `target`
 references. A record whose resource id, or either endpoint's, is not a BDP resource identifier, such as a node with id
-`..`, is neither listed nor served. The resource `types` is a JSON Schema document whose `$defs` hold each kind's
+`..`, is neither enumerated nor served. The resource `types` is a JSON Schema document whose `$defs` hold each kind's
 schema, generated from its Zod schema, and every record names it as its authority, qualified by the scope URL. Each
 kind's schema is also served at `types/{type}`. A type is its kind's name in kebab case, so `IssueComment` becomes
 `issue-comment`. Give `createGraphScope` the same `baseUrl` as `openBdpHandler`, and open the handler with
-`revisionModel: "unversioned"` and `idModel: "reusable"`. It reads through the store's `query()` API, so a list page
-is not a snapshot: a write between pages can appear in, or be absent from, the remaining pages.
+`revisionModel: "unversioned"` and `idModel: "reusable"`. It reads through the store's `query()` API, so the channel an
+enumeration opens is not a snapshot: a write between pulls can appear in, or be absent from, the remaining pages.
 The packed package installs the `typegraph-bdp` binary with the same argument and environment contract as
 `pnpm start`. Run `typegraph-bdp --help` to see its usage.
 

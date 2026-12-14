@@ -4,6 +4,7 @@ import type {
   Filter,
   IdempotencyKey,
   JsonPatch,
+  Metadata,
   PageCursor,
   PageLimit,
   RequestedId,
@@ -12,7 +13,6 @@ import type {
 } from "../contracts.ts";
 import {
   filterSchema,
-  HTTP_STATUS,
   idempotencyKeySchema,
   jsonPatchSchema,
   LIMITS,
@@ -34,21 +34,17 @@ import { assertNever, err, ok } from "../result.ts";
 import type {
   DeleteMode,
   ExpectRevision,
-  FeedStart,
   PutGuards,
-  SnapshotRequest,
   WriteContext,
   WriteGuards,
 } from "../store.ts";
 import { readBodyText } from "./body.ts";
 import { invalid, malformed, problem } from "./responses.ts";
-import { readTransport, type Transport } from "./transport.ts";
 
 export type Input<T> = Result<T, Response>;
 
 const contextHeaders = ["BDP-Cause", "BDP-Provenance", "BDP-Metadata"] as const;
 const projections = ["select", "include", "omit", "expand"] as const;
-const readControls = ["after", "limit", "format"] as const;
 const managedFields: ReadonlyArray<string> = [
   "id",
   "provenance",
@@ -86,7 +82,9 @@ function baselineList(url: URL, name: string): string[] | undefined {
     );
 }
 
-// This scope declares no named references, so every `expand` name is refused.
+// This scope declares no named references, and the envelope's `authority`, a
+// name every scope knows, is always absolute here, so no name is expandable:
+// an unknown and an unexpandable name alike are refused.
 export function readSelector(url: URL): Input<ResourceProjection | undefined> {
   const select = url.searchParams.get("select");
   const baseline = baselineSelectors.filter((name) =>
@@ -110,16 +108,13 @@ export function readSelector(url: URL): Input<ResourceProjection | undefined> {
   if (!selector.ok) return err(invalid(selector.error));
   const [expansion] = selector.value.expand ?? [];
   if (expansion !== undefined)
-    return err(invalid(`Unknown expansion: ${expansion}`));
+    return err(invalid(`Unexpandable name: ${expansion}`));
   const { include, omit } = selector.value;
   return ok({ include, omit });
 }
 
-// The revision a resource read pins, if any. The handler has already read the
-// `format` transport selector.
+// The revision a `show` pins, if any.
 export function readPin(url: URL): Input<Revision | undefined> {
-  const query = validateQuery(url, ["revision", "format", ...projections]);
-  if (!query.ok) return query;
   const raw = url.searchParams.get("revision");
   if (raw === null) return ok(undefined);
   const revision = revisionSchema.safeParse(raw);
@@ -132,66 +127,84 @@ export const unpinnable = (): Response =>
 export const intrinsicHistory = (): Response =>
   invalid("An intrinsic resource keeps no revision history to pin or page");
 
-type PageControls = Readonly<{
-  after?: string;
+// The request that opens an enumeration or a history. Its selection and
+// projection travel once, here, and a `limit` of 0 opens the channel alone.
+// `transport` belongs to `pull` and is not read.
+export function readOpening(options: {
+  url: URL;
+  operation: "enumerate" | "revisions";
+  maxLimit: PageLimit;
+}): Input<Readonly<{ limit: number }>> {
+  const { url, operation, maxLimit } = options;
+  const query = validateQuery(url, [
+    "limit",
+    "transport",
+    ...projections,
+    ...(operation === "enumerate" ? ["where", "sort"] : []),
+  ]);
+  if (!query.ok) return query;
+  if (url.searchParams.has("sort"))
+    return err(invalid("Server-side sort is not offered"));
+  const raw = url.searchParams.get("limit");
+  if (raw === null) return ok({ limit: maxLimit });
+  const count = unsignedInteger(raw);
+  if (count === undefined)
+    return err(invalid("limit must be a nonnegative integer"));
+  return ok({ limit: Math.min(count, maxLimit) });
+}
+
+export type PullControls = Readonly<{
+  after?: PageCursor;
   from?: number;
   limit: PageLimit;
 }>;
 
-function readPageControls(options: {
-  request: Request;
+// A pull carries only a position and a window size: a cursor or a starting
+// ordinal, never both, and neither to start at the channel's first item.
+export function readPullControls(options: {
   url: URL;
-  mode: "list" | "revisions" | "pull";
-  transport?: Transport;
   maxLimit: PageLimit;
-}): Input<PageControls> {
-  const { request, url, mode, maxLimit } = options;
+}): Input<PullControls> {
+  const { url, maxLimit } = options;
   const query = validateQuery(url, [
-    ...readControls,
-    ...projections,
+    "after",
     "from",
+    "limit",
+    "transport",
+    ...projections,
     "filter",
     "where",
-    ...(mode === "list" ? ["sort"] : []),
   ]);
   if (!query.ok) return query;
-  if (url.searchParams.has("after") && url.searchParams.has("from")) {
+  if (url.searchParams.has("after") && url.searchParams.has("from"))
     return err(malformed("after and from are mutually exclusive"));
-  }
   if (
-    (mode === "pull" &&
-      projections.some((name) => url.searchParams.has(name))) ||
-    url.searchParams.has("filter") ||
-    url.searchParams.has("sort") ||
-    (mode !== "list" && url.searchParams.has("where"))
-  ) {
-    return err(invalid("This read option is unsupported"));
-  }
-  const transport =
-    options.transport === undefined ?
-      readTransport(request, url)
-    : ok(options.transport);
-  if (!transport.ok) return transport;
-  if (transport.value !== "page")
-    return err(invalid("Only page format is supported"));
-  const after = url.searchParams.get("after");
+    [...projections, "filter", "where"].some((name) =>
+      url.searchParams.has(name),
+    )
+  )
+    return err(invalid("A pull carries no selection or projection"));
   const from = url.searchParams.get("from");
   const ordinal = from === null ? undefined : unsignedInteger(from);
-  if (from !== null && (mode !== "pull" || ordinal === undefined)) {
-    return err(invalid("from requires a nonnegative integer on a changefeed"));
-  }
-  const limit = readLimit(url, maxLimit);
+  if (from !== null && ordinal === undefined)
+    return err(invalid("from requires a nonnegative integer"));
+  const limit = readPullLimit(url, maxLimit);
   if (!limit.ok) return limit;
-  return ok({
-    ...(after === null ? {} : { after }),
-    ...(ordinal === undefined ? {} : { from: ordinal }),
-    limit: limit.value,
-  });
+  const after = url.searchParams.get("after");
+  if (after === null)
+    return ok({
+      ...(ordinal === undefined ? {} : { from: ordinal }),
+      limit: limit.value,
+    });
+  const cursor = pageCursorSchema.safeParse(after);
+  return cursor.success ?
+      ok({ after: cursor.data, limit: limit.value })
+    : err(invalid("after must be a nonempty cursor"));
 }
 
-// An omitted limit fills the page to the most the read allows. The most is a
-// ceiling a read pages past, so a larger limit clamps to it.
-function readLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
+// An omitted limit fills the window to the most a pull allows. The most is a
+// ceiling a pull pages past, so a larger limit clamps to it.
+function readPullLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
   const raw = url.searchParams.get("limit");
   if (raw === null) return ok(maxLimit);
   const count = unsignedInteger(raw);
@@ -199,45 +212,6 @@ function readLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
     return err(invalid("limit must be a positive integer"));
   const limit = pageLimitSchema.safeParse(count);
   return ok(limit.success && limit.data <= maxLimit ? limit.data : maxLimit);
-}
-
-function readCursor(after: string): Input<PageCursor> {
-  const cursor = pageCursorSchema.safeParse(after);
-  return cursor.success ?
-      ok(cursor.data)
-    : err(invalid("after must be a nonempty cursor"));
-}
-
-export function readSnapshotControls(options: {
-  request: Request;
-  url: URL;
-  mode: "list" | "revisions";
-  maxLimit: PageLimit;
-}): Input<SnapshotRequest> {
-  const controls = readPageControls(options);
-  if (!controls.ok) return controls;
-  const { after, limit } = controls.value;
-  if (after === undefined) return ok({ limit });
-  const cursor = readCursor(after);
-  return cursor.ok ? ok({ after: cursor.value, limit }) : cursor;
-}
-
-// A changefeed read with neither cursor nor ordinal starts at the first commit.
-export function readFeedControls(options: {
-  request: Request;
-  url: URL;
-  transport: Transport;
-  maxLimit: PageLimit;
-}): Input<Readonly<{ start: FeedStart; limit: PageLimit }>> {
-  const controls = readPageControls({ ...options, mode: "pull" });
-  if (!controls.ok) return controls;
-  const { after, from = 0, limit } = controls.value;
-  if (after === undefined)
-    return ok({ start: { kind: "ordinal", from }, limit });
-  const cursor = readCursor(after);
-  return cursor.ok ?
-      ok({ start: { kind: "cursor", after: cursor.value }, limit })
-    : cursor;
 }
 
 function unsignedInteger(raw: string): number | undefined {
@@ -293,8 +267,10 @@ export function readPutGuards(options: {
   url: URL;
 }): Input<PutGuards> {
   const { request, url } = options;
-  const query = validateQuery(url, ["precondition"]);
+  const query = validateQuery(url, ["precondition", "revive"]);
   if (!query.ok) return query;
+  const revive = readRevive(url);
+  if (!revive.ok) return revive;
   const guards = readGuards(request, url);
   if (!guards.ok) return guards;
   const noneMatch = request.headers.get("If-None-Match");
@@ -303,6 +279,20 @@ export function readPutGuards(options: {
   if (guards.value.expect !== undefined)
     return err(invalid("If-Match and If-None-Match are mutually exclusive"));
   return ok({ ...guards.value, expect: { kind: "absent" } });
+}
+
+// This scope advertises `revive: false`, so a put that asks to revive is
+// refused rather than treated as an ordinary put.
+function readRevive(url: URL): Input<undefined> {
+  const revive = url.searchParams.get("revive");
+  if (revive === null || revive === "false") return ok(undefined);
+  return err(
+    invalid(
+      revive === "true" ?
+        "revive is not offered"
+      : "revive must be true or false",
+    ),
+  );
 }
 
 export function readDeleteMode(url: URL): Input<DeleteMode> {
@@ -335,10 +325,7 @@ export function readWriteContext(
     provenanceInputSchema,
   );
   if (!provenance.ok) return provenance;
-  const metadata = readContextJson(
-    request.headers.get("BDP-Metadata"),
-    metadataSchema,
-  );
+  const metadata = readMetadata(request.headers.get("BDP-Metadata"));
   if (!metadata.ok) return metadata;
   return ok({
     cause,
@@ -371,6 +358,18 @@ function readContextJson<S extends z.ZodType>(
   return parsed.ok ? ok(parsed.value) : err(invalid(parsed.error));
 }
 
+// Metadata is part of the representation, so a number it would round fails
+// validation, as one in a body does.
+function readMetadata(raw: string | null): Input<Metadata | undefined> {
+  if (raw === null) return ok(undefined);
+  const json = parseJson(raw);
+  if (!json.ok && json.error.kind === "precision")
+    return err(
+      problem({ code: "validation-failed", detail: json.error.message }),
+    );
+  return readContextJson(raw, metadataSchema);
+}
+
 // The cause a reply carries: the caller's when it is a single bare token, and
 // otherwise a minted one. A malformed caller cause is refused, and the refusal
 // carries the minted cause.
@@ -390,9 +389,9 @@ export function readCause(headers: Headers, mintedCause: string): Cause {
   return { kind: "supplied", id: cause };
 }
 
-// A well-formed body the provider cannot hold is not a malformed body. A
-// number it would round is an invalid value, refused rather than altered, and
-// nesting it will not walk is a validation failure.
+// A well-formed body the provider cannot hold is not a malformed body: a
+// number it would round, refused rather than altered, and nesting it will not
+// walk both fail validation.
 export async function readJsonBody(
   request: Request,
   malformedDetail?: string,
@@ -406,7 +405,6 @@ export async function readJsonBody(
     case "syntax":
       return err(malformed(malformedDetail ?? message));
     case "precision":
-      return err(invalid(message));
     case "depth":
       return err(problem({ code: "validation-failed", detail: message }));
     default:
@@ -478,13 +476,10 @@ export async function readPatch(request: Request): Promise<Input<JsonPatch>> {
     .toLowerCase();
   if (mediaType !== "application/json-patch+json") {
     return err(
-      problem(
-        {
-          code: "invalid-parameter",
-          detail: "PATCH requires application/json-patch+json",
-        },
-        HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
-      ),
+      problem({
+        code: "unsupported-media-type",
+        detail: "PATCH requires application/json-patch+json",
+      }),
     );
   }
   const raw = await readJsonBody(request);

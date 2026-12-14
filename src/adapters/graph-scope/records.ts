@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { z } from "zod";
 
 import {
@@ -77,9 +79,13 @@ export function intrinsicResource(
   }>,
 ): Resource {
   const { metadata, ...resource } = input;
+  // Even an unversioned scope gives an intrinsic a validator revision.
+  const rev = createHash("sha256")
+    .update(JSON.stringify(input))
+    .digest("base64url");
   return projectResource({
     ...resource,
-    id: { id: input.id },
+    id: { id: input.id, rev },
     storageClass: "intrinsic",
     ...(metadata === undefined ? {} : { metadata }),
   });

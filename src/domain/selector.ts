@@ -1,11 +1,11 @@
-import type { JsonValue, Metadata, Resource } from "../contracts.ts";
-import {
-  decodePointer,
-  entry,
-  isJsonArray,
-  isJsonObject,
-  toJson,
-} from "./resource-value.ts";
+import type {
+  ChannelDescriptor,
+  JsonValue,
+  Metadata,
+  Resource,
+} from "../contracts.ts";
+import { isJsonArray, isJsonObject } from "./json.ts";
+import { decodePointer, entry, toJson } from "./resource-value.ts";
 
 // The include/omit part of a BDP selector. Pointers are RFC 6901 JSON Pointers.
 export type ResourceProjection = Readonly<{
@@ -82,7 +82,7 @@ function omit(source: JsonValue, selection: Selection): JsonValue | undefined {
 
 // Applies `include` first and then `omit`. `id` and `type` are never dropped.
 export function projectResource(
-  resource: Resource,
+  resource: Resource | ChannelDescriptor,
   projection: ResourceProjection,
 ): ProjectedResource {
   const document = toJson(resource);

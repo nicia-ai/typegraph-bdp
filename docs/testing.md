@@ -40,9 +40,9 @@ Use `pnpm fix` for formatting and safe lint fixes. Increase property-test runs w
 When changing the modeled implementation, review the model and trace coverage before refreshing `pnpm spec:lock`.
 [Resource lifecycle bounds](./state-machines.md)
 
-The lifecycle model checks pinned reads after updates and retirement. The pagination model checks stable list and
-history snapshots and resumable changefeed heads against real HTTP responses, with lists filtered both through the
-`is-type` index and row by row. The commit-race model checks two
+The lifecycle model checks pinned reads after updates and retirement. The pagination model checks the channels
+`enumerate` and `revisions` open, held at their snapshot across writes, and resumable changefeed heads against real HTTP
+responses, with enumerations filtered both through the `is-type` index and row by row. The commit-race model checks two
 connections competing on one revision guard or create key, including rollback, restart, and retry after
 a lost reply. The data directory lock model checks two PGlite processes that contend for one data directory, crash
 before any step, and reclaim a dead holder's lock, against the real lock driven step by step over a real directory.

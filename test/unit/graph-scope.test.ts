@@ -96,19 +96,21 @@ async function drain(
   const limit = Number(
     new URLSearchParams(query).get("limit") ?? LIMITS.pageDefault,
   );
-  let cursor: string | undefined;
-  do {
-    const after =
-      cursor === undefined ? "" : `&after=${encodeURIComponent(cursor)}`;
-    const { status, body } = await send(`-/list?${query}${after}`);
+  // The first window comes from the enumeration, the rest from the channel
+  // it names, pulled with the same window size until a window ends it.
+  let path = `-/enumerate?${query}`;
+  let channel: string | undefined;
+  for (;;) {
+    const { status, body } = await send(path);
     expect({ status, body }).toMatchObject({ status: 200 });
     const page = pageSchema.parse(body);
     expect(page.items.length).toBeLessThanOrEqual(limit);
     items.push(...page.items);
-    cursor = page.cursor;
+    channel ??= page.channel;
     expect(items.length).toBeLessThan(MAX_PAGES * 10);
-  } while (cursor !== undefined);
-  return items;
+    if (page.cursor === undefined || channel === undefined) return items;
+    path = `${channel}/-/pull?limit=${String(limit)}&after=${encodeURIComponent(page.cursor)}`;
+  }
 }
 
 // Validates a value against one definition of a published JSON Schema document.
@@ -467,18 +469,23 @@ describe.each(engines)("the graph scope on $name", (engine) => {
   it("binds a cursor to its filter and refuses one it did not issue", async () => {
     await withStore(seeded(engine.open), async (store) => {
       const { send } = await serve(store);
-      const first = pageSchema.parse((await send("-/list?limit=1")).body);
+      const first = pageSchema.parse((await send("-/enumerate?limit=1")).body);
+      const channel = requireDefined(first.channel, "Channel missing");
       const typed = encodeURIComponent(
         JSON.stringify([{ kind: "is-type", type: { type: "team" } }]),
       );
+      const teams = requireDefined(
+        pageSchema.parse(
+          (await send(`-/enumerate?limit=0&where=${typed}`)).body,
+        ).channel,
+        "Typed channel missing",
+      );
       expect(
-        (
-          await send(
-            `-/list?limit=1&where=${typed}&after=${first.cursor ?? ""}`,
-          )
-        ).status,
+        (await send(`${teams}/-/pull?after=${first.cursor ?? ""}`)).status,
       ).toBe(400);
-      expect((await send("-/list?after=not-a-cursor!")).status).toBe(400);
+      expect((await send(`${channel}/-/pull?after=not-a-cursor!`)).status).toBe(
+        400,
+      );
       const issued = parseJsonWith(
         Buffer.from(first.cursor ?? "", "base64url").toString(),
         z.looseObject({ selection: z.string() }),
@@ -491,7 +498,9 @@ describe.each(engines)("the graph scope on $name", (engine) => {
           after: "",
         }),
       ).toString("base64url");
-      expect((await send(`-/list?after=${foreign}`)).status).toBe(400);
+      expect((await send(`${channel}/-/pull?after=${foreign}`)).status).toBe(
+        400,
+      );
     });
   });
 });

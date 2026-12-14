@@ -38,7 +38,7 @@ import { intrinsicAt } from "./intrinsics.ts";
 import { changeEventOf, currentAt, resourceFrom } from "./revision.ts";
 import { scopeState } from "./scope.ts";
 
-type Snapshot<S extends "list" | "revisions"> = Readonly<{
+type Snapshot<S extends "enumerate" | "revisions"> = Readonly<{
   snapshot: number;
   intrinsicSnapshot: number;
   limit: PageLimit;
@@ -47,7 +47,7 @@ type Snapshot<S extends "list" | "revisions"> = Readonly<{
 }>;
 
 // The first page captures the snapshot cut; a continuation reuses the one in its cursor.
-async function readSnapshot<S extends "list" | "revisions">(
+async function readSnapshot<S extends "enumerate" | "revisions">(
   tx: GraphTransaction,
   request: SnapshotRequest & Readonly<{ stream: Stream<S> }>,
 ): Promise<Result<Snapshot<S>, Fault>> {
@@ -126,13 +126,13 @@ function candidates(tx: GraphTransaction, input: Candidates) {
     .execute();
 }
 
-export async function listPage(
+export async function enumeratePage(
   tx: GraphTransaction,
-  input: Parameters<BdpStore["list"]>[0],
+  input: Parameters<BdpStore["enumerate"]>[0],
 ): Promise<Result<SnapshotPage<Resource>, Fault>> {
   const filter = input.where ?? [];
   const stream = {
-    stream: "list",
+    stream: "enumerate",
     selection: createHash("sha256")
       .update(canonicalFilter(filter))
       .digest("base64url"),
@@ -141,7 +141,7 @@ export async function listPage(
   if (!resolved.ok) return resolved;
   const { snapshot, intrinsicSnapshot, limit, key, resume } = resolved.value;
   const batchSize = Math.min(limit + 1, 64);
-  let after = resume === undefined ? "" : orderKey(resume.afterId);
+  let after = resume?.afterId === undefined ? "" : orderKey(resume.afterId);
   const rows: Resource[] = [];
   while (rows.length <= limit) {
     const batch = await candidates(tx, { filter, after, limit: batchSize });
@@ -187,6 +187,7 @@ export async function listPage(
           },
           key,
         ),
+      origin: encodeCursor({ ...stream, snapshot, intrinsicSnapshot }, key),
     }),
   );
 }
@@ -253,6 +254,10 @@ export async function revisionsPage(
           },
           key,
         ),
+      origin: encodeCursor(
+        { ...stream, snapshot, intrinsicSnapshot, afterOrdinal: 0 },
+        key,
+      ),
     }),
   );
 }

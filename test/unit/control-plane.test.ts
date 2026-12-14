@@ -87,8 +87,13 @@ describe("control plane Worker", () => {
     const other = await openStore();
     for (const refusedToken of [undefined, TOKEN, other.token])
       await expectBearerRefusal(
-        await nodeFetch(runtime.fetch, refusedToken)(endpoint),
+        await nodeFetch(runtime.fetch, refusedToken)(`${endpoint}-/enumerate`),
       );
+    // Discovery and the capabilities document answer without credentials.
+    for (const path of ["", "sys/capabilities"])
+      expect(
+        (await nodeFetch(runtime.fetch)(`${endpoint}${path}`)).status,
+      ).toBe(200);
     const client = nodeFetch(runtime.fetch, token);
     const discovery = await client(endpoint);
     expect(discovery.status).toBe(200);
@@ -209,7 +214,12 @@ describe("control plane Worker", () => {
     for (const [label, reply, status] of [
       ["store read", read, 200],
       ["store absent", await send("edge/absent", withCause()), 404],
-      ["store anonymous", await anonymous(endpoint, withCause()), 401],
+      [
+        "store anonymous",
+        await anonymous(`${endpoint}sys/changes`, withCause()),
+        401,
+      ],
+      ["store discovery", await anonymous(endpoint, withCause()), 200],
       [
         "store preflight",
         await anonymous(endpoint, withCause({ method: "OPTIONS" })),

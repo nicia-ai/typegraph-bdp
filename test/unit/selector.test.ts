@@ -7,7 +7,7 @@ import {
   metadataSchema,
   type Resource,
 } from "../../src/contracts.ts";
-import { isJsonObject } from "../../src/domain/resource-value.ts";
+import { isJsonObject } from "../../src/domain/json.ts";
 import { projectResource } from "../../src/domain/selector.ts";
 import { parseJson } from "../../src/parsing.ts";
 import { propertyRuns } from "./property-budget.ts";

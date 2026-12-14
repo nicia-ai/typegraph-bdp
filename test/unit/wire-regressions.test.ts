@@ -64,12 +64,12 @@ describe("BDP wire number tokens", () => {
 // What a shared conformance case cannot reach: the same store served under a
 // changed configuration, and a store that has closed.
 describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
-  it("honors the advertised list cap when a limit is omitted or exceeds it", async () => {
+  it("honors the advertised enumerate cap when a limit is omitted or exceeds it", async () => {
     await withStore(engine.open(), async (service) => {
       const send = await servedUnder(service, 1);
       for (const name of ["one", "two"])
         await send(name, { method: "PUT", body: '{"type":"note","body":1}' });
-      for (const path of ["-/list", "-/list?limit=5"]) {
+      for (const path of ["-/enumerate", "-/enumerate?limit=5"]) {
         const first = await value(await send(path), page);
         expect({
           path,
@@ -79,11 +79,11 @@ describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
       }
     });
   });
-  it("lists intrinsics whose validator follows their content, without history or changes", async () => {
+  it("enumerates intrinsics whose validator follows their content, without history or changes", async () => {
     await withStore(engine.open(), async (service) => {
       const first = await servedUnder(service, 2);
       const old = await value(await first("sys/capabilities"), resourceSchema);
-      const inventory = await value(await first("-/list"), page);
+      const inventory = await value(await first("-/enumerate"), page);
       expect(inventory.items.map((item) => item.id.id)).toEqual([
         "sys/capabilities",
         "sys/changes",

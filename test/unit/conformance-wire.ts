@@ -18,11 +18,14 @@ export const invalidParameter = {
   code: "invalid-parameter",
 } as const;
 
-// The page envelope every windowed read answers with.
+// The page envelope every windowed read answers with. Only the live
+// changefeed says whether a page reached its head, and only the first answer
+// of `enumerate` or `revisions` names the channel holding every item.
 type PageShape<T extends z.ZodType> = {
   items: z.ZodArray<T>;
   cursor: z.ZodOptional<z.ZodString>;
-  head: z.ZodBoolean;
+  channel: z.ZodOptional<z.ZodString>;
+  head: z.ZodOptional<z.ZodBoolean>;
 };
 export function pageOf<T extends z.ZodType>(
   item: T,
@@ -30,7 +33,8 @@ export function pageOf<T extends z.ZodType>(
   return z.strictObject({
     items: z.array(item),
     cursor: z.string().min(1).optional(),
-    head: z.boolean(),
+    channel: z.string().min(1).optional(),
+    head: z.boolean().optional(),
   });
 }
 export const pageSchema = pageOf(resourceSchema);
@@ -80,6 +84,11 @@ export function advertises(
 export const isVersioned = (scope: ConformanceScope): boolean =>
   advertises(scope, "scope.revisionModel=versioned");
 
+// Only a versioned scope keeps a changefeed; an unversioned one may still
+// offer `pull` for the channels its enumerations open.
+export const hasChangefeed = (scope: ConformanceScope): boolean =>
+  isVersioned(scope) && advertises(scope, "core.pull");
+
 export const json = (value: unknown): RequestInit => ({
   headers: { "content-type": "application/json" },
   body: JSON.stringify(value),
@@ -100,18 +109,34 @@ export async function read(
   return bodyOf(response, resourceSchema);
 }
 
-// Every resource a paged read returns, following its cursors to the end.
+// Every resource an enumeration or a history holds: its first answer, then
+// the channel it names pulled from its cursor, or from its first item when
+// the answer carried none, until a window carries no cursor.
 export async function drain(
   scope: ConformanceScope,
   path: string,
 ): Promise<ReadonlyArray<Resource>> {
-  const items: Resource[] = [];
-  let after = "";
+  const first = await bodyOf(await scope.send(path), pageSchema);
+  if (first.channel === undefined) {
+    expect({ path, cursor: first.cursor }).toStrictEqual({
+      path,
+      cursor: undefined,
+    });
+    return first.items;
+  }
+  const items = [...first.items];
+  let cursor = first.cursor;
   for (let pages = 0; pages < MAX_PAGES; pages++) {
-    const page = await bodyOf(await scope.send(path + after), pageSchema);
+    const after =
+      cursor === undefined ? "" : `?after=${encodeURIComponent(cursor)}`;
+    const page = await bodyOf(
+      await scope.send(`${first.channel}/-/pull${after}`),
+      pageSchema,
+    );
+    expect(page.channel).toBeUndefined();
     items.push(...page.items);
     if (page.cursor === undefined) return items;
-    after = `&after=${encodeURIComponent(page.cursor)}`;
+    cursor = page.cursor;
   }
   throw new TypeError(
     `${path} did not finish within ${String(MAX_PAGES)} pages`,
@@ -120,7 +145,7 @@ export async function drain(
 
 // The changefeed cursor at its head, so a case observes only its own commits.
 export async function feedHead(scope: ConformanceScope): Promise<string> {
-  const changes = pageOf(z.unknown()).required({ cursor: true });
+  const changes = pageOf(z.unknown()).required({ cursor: true, head: true });
   let page = await bodyOf(
     await scope.send("sys/changes/-/pull?from=0"),
     changes,

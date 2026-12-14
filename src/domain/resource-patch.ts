@@ -8,13 +8,12 @@ import {
   writableResourceSchema,
 } from "../contracts.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
+import { isJsonArray, isJsonObject } from "./json.ts";
 import {
   arrayIndex,
   canonicalJson,
   childOf,
   decodePointer,
-  isJsonArray,
-  isJsonObject,
   valueAt,
   writableDocument,
 } from "./resource-value.ts";

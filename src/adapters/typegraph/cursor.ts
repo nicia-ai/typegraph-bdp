@@ -16,18 +16,20 @@ const snapshot = {
   snapshot: z.int().nonnegative(),
   intrinsicSnapshot: z.int().nonnegative(),
 };
-const listCursor = z
+const enumerateCursor = z
   .strictObject({
     ...snapshot,
-    stream: z.literal("list"),
-    afterId: resourceIdSchema,
+    stream: z.literal("enumerate"),
+    // Absent at the snapshot's first row.
+    afterId: resourceIdSchema.optional(),
   })
   .readonly();
 const revisionsCursor = z
   .strictObject({
     ...snapshot,
     stream: z.literal("revisions"),
-    afterOrdinal: z.int().positive(),
+    // Zero at the history's first revision.
+    afterOrdinal: z.int().nonnegative(),
   })
   .readonly();
 const changesCursor = z
@@ -38,13 +40,13 @@ const changesCursor = z
   })
   .readonly();
 const cursorSchema = z.discriminatedUnion("stream", [
-  listCursor,
+  enumerateCursor,
   revisionsCursor,
   changesCursor,
 ]);
 type Cursor = z.infer<typeof cursorSchema>;
 export type CursorOf = Readonly<{
-  list: z.infer<typeof listCursor>;
+  enumerate: z.infer<typeof enumerateCursor>;
   revisions: z.infer<typeof revisionsCursor>;
   changes: z.infer<typeof changesCursor>;
 }>;

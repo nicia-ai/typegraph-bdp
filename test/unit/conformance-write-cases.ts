@@ -6,6 +6,7 @@ import {
   resourceRefSchema,
   resourceSchema,
 } from "../../src/contracts.ts";
+import { CORE_AUTHORITY } from "../../src/domain/authority.ts";
 import { requireDefined } from "../../src/result.ts";
 import { limitCases } from "./conformance-limit-cases.ts";
 import {
@@ -15,6 +16,7 @@ import {
   drain,
   expectProblem,
   feedHead,
+  hasChangefeed,
   invalidParameter,
   isVersioned,
   json,
@@ -33,7 +35,10 @@ const notAnObject = {
   code: "validation-failed",
   detail: "metadata: Invalid input: expected object",
 } as const;
-const changePageSchema = pageOf(changeEventSchema).required({ cursor: true });
+const changePageSchema = pageOf(changeEventSchema).required({
+  cursor: true,
+  head: true,
+});
 const note = (body: unknown) => ({
   method: "PUT",
   ...json({ type: "note", body }),
@@ -252,7 +257,19 @@ const put: Case = async (scope) => {
     invalidParameter,
     "BDP-Metadata that is not an object",
   );
+  // A scope advertising `revive: false` refuses a revive, as any declared
+  // option advertised `false`, instead of running an ordinary put.
+  if (advertises(scope, "core.put.revive=false"))
+    for (const revive of ["true", "yes"])
+      await expectProblem(
+        await send(`guarded?revive=${revive}`, note({ title: "Revived" })),
+        invalidParameter,
+        `revive=${revive}`,
+      );
   expect(await read(scope, "guarded")).toStrictEqual(after);
+  expect(
+    (await send("unrevived?revive=false", note({ title: "Plain" }))).status,
+  ).toBe(200);
 };
 
 const patch: Case = async (scope) => {
@@ -268,7 +285,10 @@ const patch: Case = async (scope) => {
         {}
       : { headers: { "Content-Type": mediaType } }),
     });
-    await expectProblem(response, { status: 415, code: "invalid-parameter" });
+    await expectProblem(response, {
+      status: 415,
+      code: "unsupported-media-type",
+    });
   }
   await expectProblem(
     await send(sample.id, {
@@ -342,20 +362,36 @@ const numbers: Case = async (scope) => {
     body: '{"type":"note","body":9007199254740992}',
   });
   expect(original.status).toBe(200);
-  const head =
-    advertises(scope, "core.pull") ? await feedHead(scope) : undefined;
+  const head = hasChangefeed(scope) ? await feedHead(scope) : undefined;
   for (const number of [
     "9007199254740993",
     "0.10000000000000001",
     "1e-999",
     "1e999",
   ]) {
-    const refused = await send("size", {
-      method: "PUT",
-      body: '{"type":"note","body":' + number + "}",
-    });
-    await expectProblem(refused, invalidParameter, number);
-    expect(refused.headers.has("BDP-Transaction")).toBe(false);
+    // Metadata keeps its values exactly as a body does, in either carrier.
+    for (const [carrier, init] of [
+      ["body", { body: '{"type":"note","body":' + number + "}" }],
+      [
+        "metadata",
+        { body: '{"type":"note","body":1,"metadata":{"n":' + number + "}}" },
+      ],
+      [
+        "BDP-Metadata",
+        {
+          body: '{"type":"note","body":1}',
+          headers: { "BDP-Metadata": '{"n":' + number + "}" },
+        },
+      ],
+    ] as const) {
+      const refused = await send("size", { method: "PUT", ...init });
+      await expectProblem(
+        refused,
+        { status: 400, code: "validation-failed" },
+        `${number} in ${carrier}`,
+      );
+      expect(refused.headers.has("BDP-Transaction")).toBe(false);
+    }
   }
   expect((await send("size")).headers.get("ETag")).toBe(
     original.headers.get("ETag"),
@@ -369,8 +405,9 @@ const numbers: Case = async (scope) => {
 };
 
 // Filters compare by each value's own JSON type: equality by JSON value, and
-// one total order over scalars, null < false < true < numbers < strings, with
-// numbers by value and strings by code point. Structured values are unordered.
+// ordering only within one JSON type: numbers by value, strings by code point,
+// false before true. A value of another type, or a structured one, is never
+// ordered against the operand.
 const comparison: Case = async (scope) => {
   const { send } = scope;
   const values = {
@@ -397,13 +434,15 @@ const comparison: Case = async (scope) => {
       { kind: "is-type", type: { type: "compared" }, match: "exact" },
       { kind: "compare", field: ["body", "n"], op, value },
     ];
-    const items = await drain(scope, `-/list?${query("where", where)}`);
+    const items = await drain(scope, `-/enumerate?${query("where", where)}`);
     return items.map(({ id }) => id.id.slice("compared/".length)).toSorted();
   };
   for (const [op, value, expected] of [
-    ["gt", 3, ["astral", "last", "ten", "text"]],
-    ["lt", 3, ["null", "true", "two"]],
-    ["le", true, ["null", "true"]],
+    ["gt", 3, ["ten"]],
+    ["lt", 3, ["two"]],
+    ["le", true, ["true"]],
+    ["lt", true, []],
+    ["gt", "1", ["astral", "last", "text"]],
     ["eq", 10, ["ten"]],
     ["ne", 10, ["astral", "last", "null", "object", "text", "true", "two"]],
     ["in", [2, "10"], ["text", "two"]],
@@ -438,6 +477,11 @@ const authority: Case = async (scope) => {
   const body = { scope: null };
   const original = await write({ type: "custom/x", authority: supplied, body });
   expect(original.status).toBe(200);
+  // A local authority is served absolute, qualified by the scope's base.
+  expect((await read(scope, "a")).authority).toStrictEqual({
+    ...supplied,
+    scope: scope.base,
+  });
   const replay = await write({
     type: "custom/x",
     authority: { ...supplied, scope: null },
@@ -481,11 +525,44 @@ const authority: Case = async (scope) => {
     invalidParameter,
     "a patch onto a Core type",
   );
+  await expectProblem(
+    await write({ type: "channel", authority: CORE_AUTHORITY, body }),
+    invalidParameter,
+    "a Core type under the Core authority",
+  );
   expect(
     (await write({ type: "channel", authority: supplied, body })).status,
   ).toBe(200);
   expect((await write({ type: "channel/custom", body })).status).toBe(200);
-  if (!advertises(scope, "core.list")) return;
+  if (!advertises(scope, "core.enumerate")) return;
+  // An ad-hoc type is never a Core type, though its path extends one, and a
+  // local authority in a filter names the same type its writer stored.
+  const isA = async (type: unknown) =>
+    (
+      await drain(
+        scope,
+        `-/enumerate?${query("where", [{ kind: "is-type", type }])}`,
+      )
+    ).map(({ id }) => id.id);
+  expect(await isA({ type: "channel" })).toStrictEqual(
+    hasChangefeed(scope) ? ["sys/changes"] : [],
+  );
+  expect(await isA({ type: "channel/custom" })).toStrictEqual(["a"]);
+  expect(
+    (
+      await send("authored", {
+        method: "PUT",
+        ...json({ type: "custom/x", authority: supplied, body }),
+      })
+    ).status,
+  ).toBe(200);
+  for (const qualifier of [
+    { id: "package" },
+    { scope: scope.base, id: "package" },
+  ])
+    expect(await isA({ type: "custom/x", authority: qualifier })).toStrictEqual(
+      ["authored"],
+    );
   // An is-type reference with an authority holds only of that authority's type.
   const typed = "authority/plain";
   expect(
@@ -500,7 +577,7 @@ const authority: Case = async (scope) => {
     (
       await drain(
         scope,
-        `-/list?${query("where", [{ kind: "is-type", type: { type: "text/plain", authority: qualifier } }])}`,
+        `-/enumerate?${query("where", [{ kind: "is-type", type: { type: "text/plain", authority: qualifier } }])}`,
       )
     ).map(({ id }) => id.id);
   const iana = {

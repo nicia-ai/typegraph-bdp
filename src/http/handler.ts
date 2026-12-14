@@ -1,10 +1,23 @@
 import type { PageLimit, ResourceId } from "../contracts.ts";
 import { defaultPageLimit } from "../contracts.ts";
-import { changesId, isIntrinsicId } from "../domain/intrinsic-lifecycle.ts";
+import {
+  anchorFilter,
+  anchorPatch,
+  anchorResource,
+} from "../domain/authority.ts";
+import {
+  capabilitiesId,
+  isIntrinsicId,
+} from "../domain/intrinsic-lifecycle.ts";
 import { isReservedId, RESERVED_IDENTITY } from "../domain/resource-id.ts";
 import { type FaultReporter, reportToConsole } from "../errors.ts";
 import { assertNever } from "../result.ts";
-import type { BdpStore, UnversionedStore } from "../store.ts";
+import type {
+  BdpStore,
+  PutGuards,
+  UnversionedStore,
+  WriteGuards,
+} from "../store.ts";
 import { refuseBody } from "./body.ts";
 import { preflight, withReplyHeaders } from "./cors.ts";
 import {
@@ -18,13 +31,10 @@ import {
   intrinsicHistory,
   readCause,
   readDeleteMode,
-  readFeedControls,
-  readFilter,
   readIdempotencyKey,
   readPatch,
   readPutGuards,
   readSelector,
-  readSnapshotControls,
   readWriteBody,
   readWriteContext,
   readWriteGuards,
@@ -35,11 +45,9 @@ import { type Intrinsics, openIntrinsics } from "./intrinsics.ts";
 import { withAllow } from "./methods.ts";
 import { classifyRead, type Read } from "./read.ts";
 import {
-  serveChangePage,
   serveCreated,
   serveDelete,
   serveResource,
-  serveResourcePage,
   serveWrite,
 } from "./representation.ts";
 import {
@@ -52,6 +60,13 @@ import {
 } from "./responses.ts";
 import type { Route } from "./route.ts";
 import { localUrl, parseRoute } from "./route.ts";
+import {
+  handleChannel,
+  handleChannelPull,
+  handleEnumerate,
+  handlePull,
+  handleRevisions,
+} from "./sequences.ts";
 
 // A versioned scope mints permanent IDs and may offer any primitive. An
 // unversioned one serves only current state, from a store that holds no history.
@@ -145,7 +160,7 @@ async function serveRequest(scope: Scope, request: Request): Promise<Response> {
 }
 
 // One request in flight: its scope, its parsed target, and its cause.
-type Exchange = Readonly<{
+export type Exchange = Readonly<{
   scope: Scope;
   request: Request;
   url: URL;
@@ -153,27 +168,39 @@ type Exchange = Readonly<{
   cause: string;
 }>;
 
-// Preflights carry no credentials, so they are answered before authorization.
-// An authorized request with a malformed cause is refused before it is routed.
+// Preflights carry no credentials, so they are answered before authorization,
+// and so is discovery. An authorized request with a malformed cause is refused
+// before its route is served.
 async function respond(
   input: Readonly<{ scope: Scope; request: Request; cause: Cause }>,
 ): Promise<Response> {
   const { scope, request, cause } = input;
   if (request.method === "OPTIONS") return preflight();
-  const blocked = await scope.authorize?.(request);
-  if (blocked !== undefined) return blocked;
-  if (cause.kind === "refused") return cause.refusal;
   const url = new URL(request.url);
   const route = parseRoute({
     pathname: url.pathname,
     basePath: scope.base.pathname,
   });
+  if (!(route.ok && isOpenDiscovery(request, route.value))) {
+    const blocked = await scope.authorize?.(request);
+    if (blocked !== undefined) return blocked;
+  }
+  if (cause.kind === "refused") return cause.refusal;
   if (!route.ok) return route.error;
   const exchange = { scope, request, url, route: route.value, cause: cause.id };
   return withAllow(await dispatch(exchange), {
     route: route.value,
     service: scope.service,
   });
+}
+
+// Discovery and the capabilities document answer without credentials (D.2).
+function isOpenDiscovery(request: Request, route: Route): boolean {
+  return (
+    (request.method === "GET" || request.method === "HEAD") &&
+    (route.kind === "root" ||
+      (route.kind === "resource" && route.id === capabilitiesId))
+  );
 }
 
 // HEAD runs as GET; `finishReply` drops the body.
@@ -194,15 +221,19 @@ async function dispatchRead(exchange: Exchange): Promise<Response> {
       return new Response(exchange.scope.openapi, {
         headers: { "content-type": "application/json" },
       });
-    case "list":
-      return handleList(exchange);
+    case "enumerate":
+      return handleEnumerate(exchange);
     case "history":
       return handleRevisions(exchange, read.value.id);
     case "pull":
       return handlePull(exchange, read.value);
     case "resource":
     case "pinned":
-      return handleGet(exchange, read.value);
+      return handleShow(exchange, read.value);
+    case "channel":
+      return handleChannel(exchange, read.value.token);
+    case "channel-pull":
+      return handleChannelPull(exchange, read.value);
     default:
       return assertNever(read.value);
   }
@@ -224,6 +255,8 @@ function dispatchWrite(exchange: Exchange): Response | Promise<Response> {
       return unsupported(
         `${route.action} is unsupported with ${request.method}`,
       );
+    case "channel":
+      return unsupported(`A channel is only read, never ${request.method}`);
     case "resource":
       switch (request.method) {
         case "PUT":
@@ -240,7 +273,7 @@ function dispatchWrite(exchange: Exchange): Response | Promise<Response> {
   }
 }
 
-async function handleGet(
+async function handleShow(
   exchange: Exchange,
   read: Extract<Read, { kind: "resource" | "pinned" }>,
 ): Promise<Response> {
@@ -271,83 +304,6 @@ async function handleGet(
   }
 }
 
-async function handleList(exchange: Exchange): Promise<Response> {
-  const { scope, request, url } = exchange;
-  if (scope.service.list === undefined)
-    return unsupported("list is unsupported");
-  const controls = readSnapshotControls({
-    request,
-    url,
-    mode: "list",
-    maxLimit: scope.maxListLimit,
-  });
-  if (!controls.ok) return controls.error;
-  const projection = readSelector(url);
-  if (!projection.ok) return projection.error;
-  const where = readFilter(url.searchParams.get("where"));
-  if (!where.ok) return where.error;
-  const result = await scope.service.list({
-    ...controls.value,
-    ...(where.value === undefined ? {} : { where: where.value }),
-  });
-  return result.ok ?
-      serveResourcePage(result.value, projection.value)
-    : problem(result.error);
-}
-
-async function handleRevisions(
-  exchange: Exchange,
-  id: ResourceId,
-): Promise<Response> {
-  const { scope, request, url } = exchange;
-  if (scope.service.revisions === undefined)
-    return unsupported("revisions is unsupported");
-  const controls = readSnapshotControls({
-    request,
-    url,
-    mode: "revisions",
-    maxLimit: defaultPageLimit,
-  });
-  if (!controls.ok) return controls.error;
-  const projection = readSelector(url);
-  if (!projection.ok) return projection.error;
-  const holder = scope.intrinsics.holderOf(id);
-  if (holder.kind === "none") return missing();
-  if (holder.kind === "handler" || isIntrinsicId(id)) return intrinsicHistory();
-  const result = await scope.service.revisions({ id, ...controls.value });
-  return result.ok ?
-      serveResourcePage(result.value, projection.value)
-    : problem(result.error);
-}
-
-// `GET /{channel}/-/pull`. Only the changefeed is pullable; any other existing
-// resource refuses the pull, and an absent one is not found.
-async function handlePull(
-  exchange: Exchange,
-  read: Extract<Read, { kind: "pull" }>,
-): Promise<Response> {
-  const { scope, request, url } = exchange;
-  if (scope.service.pull === undefined)
-    return unsupported("pull is unsupported");
-  const { id, transport } = read;
-  if (id !== changesId) {
-    if (isReservedId(id)) return missing();
-    const target = await scope.service.get({ id });
-    return target.ok ?
-        problem({ code: "channel-not-pullable" })
-      : problem(target.error);
-  }
-  const controls = readFeedControls({
-    request,
-    url,
-    transport,
-    maxLimit: defaultPageLimit,
-  });
-  if (!controls.ok) return controls.error;
-  const result = await scope.service.pull(controls.value);
-  return result.ok ? serveChangePage(result.value) : problem(result.error);
-}
-
 async function handleCreate(exchange: Exchange): Promise<Response> {
   const { scope, request, url, cause } = exchange;
   if (scope.service.create === undefined)
@@ -367,6 +323,7 @@ async function handleCreate(exchange: Exchange): Promise<Response> {
     return invalid("The requested identity is reserved");
   const result = await scope.service.create({
     ...body.value,
+    resource: anchorResource(body.value.resource, scope.base.href),
     context: {
       ...context.value,
       ...(idempotencyKey.value === undefined ?
@@ -395,8 +352,8 @@ async function handlePut(
   if (!body.ok) return body.error;
   const result = await scope.service.put({
     id,
-    resource: body.value.resource,
-    guards: guards.value,
+    resource: anchorResource(body.value.resource, scope.base.href),
+    guards: anchorGuards(guards.value, scope.base.href),
     context: context.value,
   });
   return result.ok ? serveWrite(result.value) : problem(result.error);
@@ -419,8 +376,8 @@ async function handlePatch(
   if (!patch.ok) return patch.error;
   const result = await scope.service.patch({
     id,
-    patch: patch.value,
-    guards: guards.value,
+    patch: anchorPatch(patch.value, scope.base.href),
+    guards: anchorGuards(guards.value, scope.base.href),
     context: context.value,
   });
   return result.ok ? serveWrite(result.value) : problem(result.error);
@@ -445,11 +402,21 @@ async function handleDelete(
   if (!mode.ok) return mode.error;
   const result = await scope.service.delete({
     id,
-    guards: guards.value,
+    guards: anchorGuards(guards.value, scope.base.href),
     context: context.value,
     mode: mode.value,
   });
   return result.ok ? serveDelete(result.value) : problem(result.error);
+}
+
+// A precondition compares served authorities, which name this scope absolutely.
+function anchorGuards<G extends WriteGuards | PutGuards>(
+  guards: G,
+  base: string,
+): G {
+  return guards.precondition === undefined ?
+      guards
+    : { ...guards, precondition: anchorFilter(guards.precondition, base) };
 }
 
 // Refusals shared by every targeted write, checked before its guards and body.

@@ -104,13 +104,15 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
               .toSorted(compareCodeUnits);
             const seen: Resource[] = [];
             const pageLimit = limitOf(limit);
-            let page = success(await store.list({ where, limit: pageLimit }));
+            let page = success(
+              await store.enumerate({ where, limit: pageLimit }),
+            );
             seen.push(...page.items);
             // Writes after the first page do not reach the rest.
             for (const step of during) await apply(store, step);
-            while (!page.head) {
+            while (page.cursor !== undefined) {
               page = success(
-                await store.list({
+                await store.enumerate({
                   where,
                   limit: pageLimit,
                   after: page.cursor,
@@ -141,7 +143,7 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
         JSON.stringify([{ kind: "is-type", type: { type } }]),
       );
       const response = await handle(
-        new Request(`${baseUrl}-/list?where=${where}`),
+        new Request(`${baseUrl}-/enumerate?where=${where}`),
       );
       const page = await bodyOf(response, pageSchema);
       return page.items.map((item) => item.id.id);
@@ -199,7 +201,7 @@ describe("is-type list cost", () => {
       const read = async (type: ResourceId) => {
         queries = 0;
         const page = success(
-          await store.list({
+          await store.enumerate({
             ...fullPage,
             where: [{ kind: "is-type", type: { type } }],
           }),

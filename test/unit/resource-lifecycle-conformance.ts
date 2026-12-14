@@ -22,7 +22,7 @@ const storeActions = {
   patch: ["Patch"],
   delete: ["Delete"],
   get: ["Get"],
-  list: ["List"],
+  enumerate: ["List"],
   revisions: ["Revisions"],
   pull: ["Pull"],
   configureIntrinsics: ["ConfigureIntrinsics"],

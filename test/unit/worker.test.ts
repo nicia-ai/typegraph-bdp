@@ -33,7 +33,10 @@ const VENDORED_OPENAPI = readFileSync(
   new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
   "utf8",
 );
-const changePageSchema = pageOf(changeEventSchema).required({ cursor: true });
+const changePageSchema = pageOf(changeEventSchema).required({
+  cursor: true,
+  head: true,
+});
 const TRACED_CAUSE = "traced-cause";
 const traced = { "BDP-Cause": TRACED_CAUSE };
 
@@ -62,10 +65,13 @@ describe("standalone Worker", () => {
         const refused = await nodeFetch(
           runtime.fetch,
           refusedToken,
-        )(SERVICE_URL);
+        )(`${SERVICE_URL}-/enumerate`);
         expect(refused.headers.get("www-authenticate")).toBe("Bearer");
         await expectProblem(refused, { status: 401, code: "unauthenticated" });
       }
+      // Discovery and the capabilities document answer without credentials.
+      for (const path of ["", "sys/capabilities"])
+        expect((await anonymous(`${SERVICE_URL}${path}`)).status).toBe(200);
       const discovery = await send("");
       expect(discovery.status).toBe(200);
       expect(
@@ -85,7 +91,11 @@ describe("standalone Worker", () => {
       for (const [label, reply, status] of [
         ["read", read, 200],
         ["absent", await send("edge/absent", { headers: traced }), 404],
-        ["anonymous", await anonymous(SERVICE_URL, { headers: traced }), 401],
+        [
+          "anonymous",
+          await anonymous(`${SERVICE_URL}sys/changes`, { headers: traced }),
+          401,
+        ],
         [
           "preflight",
           await anonymous(SERVICE_URL, { method: "OPTIONS", headers: traced }),

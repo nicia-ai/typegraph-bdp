@@ -1,5 +1,6 @@
 import type { PageLimit, Resource, ResourceId } from "../contracts.ts";
 import { resourceSchema } from "../contracts.ts";
+import { CORE_AUTHORITY } from "../domain/authority.ts";
 import {
   capabilitiesId,
   changesId,
@@ -7,6 +8,7 @@ import {
   isIntrinsicId,
 } from "../domain/intrinsic-lifecycle.ts";
 import { isReservedId } from "../domain/resource-id.ts";
+import { offersPull } from "./channels.ts";
 import type { ScopeModel } from "./handler.ts";
 import { localUrl } from "./route.ts";
 
@@ -40,7 +42,6 @@ export async function openIntrinsics(
   const capabilities = await intrinsic({
     id: capabilitiesId,
     type: "capabilities",
-    model,
     body: capabilitiesBody({ scope, model, maxListLimit }),
   });
   const changes =
@@ -49,7 +50,6 @@ export async function openIntrinsics(
     : await intrinsic({
         id: changesId,
         type: "channel",
-        model,
         body: channelBody(base),
       });
   const configure = scope.service.configureIntrinsics;
@@ -81,11 +81,11 @@ function capabilitiesBody(
   const guards = { ifRevision: model === "versioned", precondition: true };
   return {
     core: {
-      get: { selector: true },
-      ...(service.list === undefined ?
+      show: { selector: true },
+      ...(service.enumerate === undefined ?
         {}
       : {
-          list: {
+          enumerate: {
             conditions: listConditions,
             selector: true,
             sort: false,
@@ -93,9 +93,9 @@ function capabilitiesBody(
             maxLimit: maxListLimit,
           },
         }),
-      ...(service.pull === undefined ?
-        {}
-      : { pull: { sse: false, jsonl: false, filter: false, selector: false } }),
+      ...(offersPull(service) ?
+        { pull: { sse: false, jsonl: false, filter: false, selector: false } }
+      : {}),
       ...(service.create === undefined ?
         {}
       : {
@@ -107,7 +107,7 @@ function capabilitiesBody(
         }),
       ...(service.put === undefined ?
         {}
-      : { put: { ...guards, ifAbsent: true } }),
+      : { put: { ...guards, ifAbsent: true, revive: false } }),
       ...(service.patch === undefined ? {} : { patch: guards }),
       ...(service.delete === undefined ?
         {}
@@ -117,7 +117,11 @@ function capabilitiesBody(
       : { revisions: { selector: true } }),
     },
     scope: {
-      storageClasses: ["durable"],
+      // An enumeration or a history opens an ephemeral channel to page through.
+      storageClasses:
+        service.enumerate === undefined && service.revisions === undefined ?
+          ["durable"]
+        : ["durable", "ephemeral"],
       revisionModel: model,
       idModel: scope.idModel ?? "permanent",
     },
@@ -129,6 +133,7 @@ function capabilitiesBody(
 // service description this scope serves.
 function channelBody(base: URL) {
   return {
+    packageAuthority: CORE_AUTHORITY,
     memberName: changesId,
     direction: "source",
     pullSchema: {
@@ -141,23 +146,17 @@ function channelBody(base: URL) {
   } as const;
 }
 
-// A versioned scope's intrinsic carries a revision digesting its content.
+// An intrinsic is a Core type, and on every scope, unversioned ones too, it
+// carries a validator revision digesting its content.
 async function intrinsic(
-  input: Readonly<{
-    id: string;
-    type: string;
-    body: object;
-    model: RevisionModel;
-  }>,
+  input: Readonly<{ id: string; type: string; body: object }>,
 ): Promise<Resource> {
-  const { id, type, body, model } = input;
-  const rev =
-    model === "unversioned" ?
-      {}
-    : { rev: await contentDigest(JSON.stringify({ id, type, body })) };
+  const { id, type, body } = input;
+  const rev = await contentDigest(JSON.stringify({ id, type, body }));
   return resourceSchema.parse({
-    id: { id, ...rev },
+    id: { id, rev },
     type,
+    authority: CORE_AUTHORITY,
     body,
     storageClass: "intrinsic",
   });

@@ -20,15 +20,16 @@ import {
 
 const model = tlaModel("Pagination", { MaxWrites: 12 });
 
-// The trace writes through HTTP PUT and DELETE.
+// The trace writes through HTTP PUT and DELETE, and pulls each channel an
+// enumeration or a history opens through the read that opened it.
 const storeActions = {
-  list: ["List"],
-  revisions: ["Revisions"],
+  enumerate: ["Enumerate", "PullChannel"],
+  revisions: ["Revisions", "PullChannel"],
   pull: ["Pull"],
   put: ["Write"],
   delete: ["Write"],
 } as const satisfies ActionsOf<
-  keyof Pick<BdpStore, "list" | "revisions" | "pull" | "put" | "delete">
+  keyof Pick<BdpStore, "enumerate" | "revisions" | "pull" | "put" | "delete">
 >;
 
 const mutations = [
@@ -39,28 +40,44 @@ const mutations = [
   },
   {
     name: "CursorBinding",
-    before: "cursor.stream # stream \\/ cursor.selection # selection",
-    after: "cursor.stream # stream",
+    before:
+      "cursor.stream # channel.stream \\/ cursor.selection # channel.selection",
+    after: "cursor.stream # channel.stream",
   },
   {
-    name: "SnapshotWindow",
-    before: 'IF stream = "list" /\\ cap > ListCap THEN ListCap ELSE cap',
+    name: "ChannelFactory",
+    before: 'IF stream = "enumerate" THEN Min(cap, ListCap) ELSE cap',
     after: "cap",
   },
   {
-    name: "SnapshotWindow",
-    before: 'IF resume /\\ stream # "changes" THEN cursor.cut ELSE Len(log)',
-    after: "Len(log)",
+    name: "ChannelFactory",
+    before: "more == cap = 0 \\/ end < Len(rows)",
+    after: "more == end < Len(rows)",
+  },
+  {
+    name: "ChannelFactory",
+    before: "Ok(Slice(rows, 0, end), FALSE, cap > 0 /\\ more, more)",
+    after: "Ok(Slice(rows, 0, end), FALSE, more, more)",
+  },
+  {
+    name: "ChannelFactory",
+    before: 'stream = "enumerate" THEN EnumerateAt(selection, cut)',
+    after: 'stream = "enumerate" THEN EnumerateAt("all", cut)',
   },
   {
     name: "SnapshotWindow",
-    before: 'stream = "list" -> ListAt(selection, cut)',
-    after: 'stream = "list" -> ListAt("all", cut)',
+    before: "LET cut == IF resume THEN cursor.cut ELSE channel.cut",
+    after: "LET cut == Len(log)",
+  },
+  {
+    name: "SnapshotWindow",
+    before: "Ok(Slice(rows, offset, end), FALSE, more, FALSE)",
+    after: "Ok(Slice(rows, offset, end), FALSE, TRUE, FALSE)",
   },
   {
     name: "LiveFeed",
-    before: 'stream = "changes" \\/ ~head',
-    after: "~head",
+    before: "Ok(items, next >= Len(log), TRUE, FALSE)",
+    after: "Ok(items, next >= Len(log), next < Len(log), FALSE)",
   },
   {
     name: "LiveFeed",
@@ -72,7 +89,7 @@ const mutations = [
 
 describeModelChecks({
   model,
-  distinct: 6146,
+  distinct: 17404,
   actionMaps: [storeActions],
   mutations,
 });
@@ -82,25 +99,30 @@ const interleaved = [
   { kind: "write", id: "b", body: 1 },
   { kind: "changes", cap: 1, resume: true },
   { kind: "changes", cap: 1, resume: true },
+  { kind: "enumerate", selection: "one", cap: 0 },
+  { kind: "channel", cap: 1, resume: true },
   { kind: "write", id: "a", body: 1 },
   { kind: "changes", cap: 1, resume: true },
-  { kind: "list", selection: "one", cap: 1 },
+  { kind: "enumerate", selection: "one", cap: 1 },
   { kind: "write", id: "b", body: 2 },
-  { kind: "list", selection: "one", cap: 1, resume: true },
-  { kind: "list", selection: "two", cap: 1, resume: true },
-  { kind: "revisions", id: "b", cap: 1, resume: true },
-  { kind: "list", selection: "two", cap: listCap + 1 },
-  { kind: "list", selection: "two", cap: listCap },
+  { kind: "channel", cap: 1, resume: true },
+  { kind: "channel", cap: 2 },
+  { kind: "enumerate", selection: "two", cap: 1 },
+  { kind: "channel", cap: 1, resume: true },
+  { kind: "enumerate", selection: "all", cap: listCap + 1 },
+  { kind: "channel", cap: 1, resume: true },
   { kind: "write", id: "b", body: 1 },
+  { kind: "channel", cap: 1, resume: true },
   { kind: "revisions", id: "b", cap: 1 },
   { kind: "write", id: "b", body: 2 },
   { kind: "write", id: "b", body: 0 },
-  { kind: "revisions", id: "a", cap: 2, resume: true },
-  { kind: "revisions", id: "b", cap: 2, resume: true },
-  { kind: "revisions", id: "b", cap: 3 },
-  { kind: "revisions", id: "b", cap: 3, resume: true },
-  { kind: "list", selection: "all", cap: 2 },
+  { kind: "channel", cap: 1, resume: true },
+  { kind: "channel", cap: 2 },
+  { kind: "revisions", id: "a", cap: 0 },
+  { kind: "channel", cap: 2 },
+  { kind: "revisions", id: "b", cap: 2 },
   { kind: "changes", cap: 2, from: 3 },
+  { kind: "channel", cap: 1, resume: true },
   { kind: "changes", cap: 2, resume: true, from: 1 },
   { kind: "changes", cap: 2, resume: true },
   { kind: "changes", cap: 1, from: 8 },
@@ -111,21 +133,21 @@ const interleaved = [
 ] as const satisfies ReadonlyArray<PageCommand>;
 const writes = interleaved.filter((command) => command.kind === "write");
 
-const cap = fc.integer({ min: 1, max: listCap + 2 });
+const cap = fc.integer({ min: 1, max: listCap + 1 });
+const opening = fc.integer({ min: 0, max: listCap + 1 });
 const resume = fc.boolean();
 const read: fc.Arbitrary<PageRead> = fc.oneof(
   fc.record({
-    kind: fc.constant("list" as const),
+    kind: fc.constant("enumerate" as const),
     selection: fc.constantFrom("all" as const, "one" as const, "two" as const),
-    cap,
-    resume,
+    cap: opening,
   }),
   fc.record({
     kind: fc.constant("revisions" as const),
     id: fc.constantFrom("a" as const, "b" as const),
-    cap,
-    resume,
+    cap: opening,
   }),
+  fc.record({ kind: fc.constant("channel" as const), cap, resume }),
   fc.record(
     {
       kind: fc.constant("changes" as const),
@@ -155,6 +177,7 @@ describe.each(storageEngines)("Pagination $name HTTP conformance", (engine) => {
           items: [],
           head: true,
           cursor: false,
+          channel: false,
         },
       },
     };

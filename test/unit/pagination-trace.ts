@@ -23,13 +23,16 @@ export const listCap = 1;
 type TraceId = "a" | "b";
 type Selection = "all" | "one" | "two";
 type Body = 0 | 1 | 2;
-type Stream = "list" | "revisions" | "changes";
+type Stream = "enumerate" | "revisions" | "channel" | "changes";
 type Row = Readonly<{ id: string; at: number; body: Body }>;
 type ReadControls = Readonly<{ cap: number; resume?: boolean }>;
+// `enumerate` and `revisions` open a channel; `channel` pulls the last one named.
 export type PageRead =
-  | (ReadControls & Readonly<{ kind: "list"; selection: Selection }>)
-  | (ReadControls & Readonly<{ kind: "revisions"; id: TraceId }>)
+  | Readonly<{ kind: "enumerate"; selection: Selection; cap: number }>
+  | Readonly<{ kind: "revisions"; id: TraceId; cap: number }>
+  | (ReadControls & Readonly<{ kind: "channel" }>)
   | (ReadControls & Readonly<{ kind: "changes"; from?: number }>);
+type NamedChannel = Readonly<{ id: string; selection: string }>;
 export type PageCommand =
   PageRead | Readonly<{ kind: "write"; id: TraceId; body: Body }>;
 
@@ -48,6 +51,7 @@ const blankReply = {
   items: [],
   head: false,
   cursor: false,
+  channel: false,
 };
 
 function representationBody(resource: Resource): Body {
@@ -93,47 +97,66 @@ function filter(selection: Selection): Filter {
   }
 }
 
-function pageRequest(
-  command: PageRead,
-  cursor: string | undefined,
-): Readonly<{
+type PageRequest = Readonly<{
   action: string;
   params: unknown[];
-  request: {
+  request: Readonly<{
     stream: Stream;
     selection: string;
     cap: number;
     resume: boolean;
     from: number;
-  };
+  }>;
   path: string;
-}> {
-  const { kind, cap, resume = false } = command;
+}>;
+
+function pageRequest(
+  command: PageRead,
+  position: Readonly<{
+    channel: NamedChannel | undefined;
+    cursor: string | undefined;
+  }>,
+): PageRequest | undefined {
+  const { kind, cap } = command;
   const query = new URLSearchParams({ limit: String(cap) });
-  if (resume) query.set("after", cursor ?? "missing-cursor");
+  const opened = { cap, resume: false, from: 0 };
   switch (kind) {
-    case "list":
+    case "enumerate":
       query.set("where", JSON.stringify(filter(command.selection)));
       return {
-        action: "List",
-        params: [command.selection, cap, resume],
-        request: {
-          stream: kind,
-          selection: command.selection,
-          cap,
-          resume,
-          from: 0,
-        },
-        path: `-/list?${query.toString()}`,
+        action: "Enumerate",
+        params: [command.selection, cap],
+        request: { stream: kind, selection: command.selection, ...opened },
+        path: `-/enumerate?${query.toString()}`,
       };
     case "revisions":
       return {
         action: "Revisions",
-        params: [command.id, cap, resume],
-        request: { stream: kind, selection: command.id, cap, resume, from: 0 },
+        params: [command.id, cap],
+        request: { stream: kind, selection: command.id, ...opened },
         path: `${command.id}/-/revisions?${query.toString()}`,
       };
+    case "channel": {
+      const { channel } = position;
+      if (channel === undefined) return undefined;
+      const resume = command.resume ?? false;
+      if (resume) query.set("after", position.cursor ?? "missing-cursor");
+      return {
+        action: "PullChannel",
+        params: [cap, resume],
+        request: {
+          stream: kind,
+          selection: channel.selection,
+          cap,
+          resume,
+          from: 0,
+        },
+        path: `${channel.id}/-/pull?${query.toString()}`,
+      };
+    }
     case "changes": {
+      const resume = command.resume ?? false;
+      if (resume) query.set("after", position.cursor ?? "missing-cursor");
       if (command.from !== undefined) query.set("from", String(command.from));
       const from = command.from ?? 0;
       return {
@@ -143,6 +166,8 @@ function pageRequest(
         path: `sys/changes/-/pull?${query.toString()}`,
       };
     }
+    default:
+      return assertNever(kind);
   }
 }
 
@@ -162,6 +187,7 @@ export async function tracePages(
     handle(new Request(new URL(path, baseUrl), init));
   let changes: ReadonlyArray<ChangeEvent> = [];
   let cursor: string | undefined;
+  let channel: NamedChannel | undefined;
   const trace: Observation[] = [{ state: { log: [], reply: blankReply } }];
 
   function readRow(resource: Resource): Row {
@@ -221,7 +247,9 @@ export async function tracePages(
         continue;
       }
 
-      const { action, params, request, path } = pageRequest(command, cursor);
+      const read = pageRequest(command, { channel, cursor });
+      if (read === undefined) continue;
+      const { action, params, request, path } = read;
       const response = await send(path);
       if (!response.ok) {
         const problem = await bodyOf(response, problemSchema);
@@ -245,6 +273,8 @@ export async function tracePages(
         items = page.items.map(readRow);
       }
       if (page.cursor !== undefined) cursor = page.cursor;
+      if (page.channel !== undefined)
+        channel = { id: page.channel, selection: request.selection };
       trace.push({
         action,
         params,
@@ -254,8 +284,9 @@ export async function tracePages(
             code: "ok",
             status: response.status,
             items,
-            head: page.head,
+            head: page.head ?? false,
             cursor: page.cursor !== undefined,
+            channel: page.channel !== undefined,
           },
         },
       });
