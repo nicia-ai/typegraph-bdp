@@ -65,23 +65,29 @@ These readings of the new text are this provider's own, and upstream has not con
 
 Not yet raised upstream:
 
-- **Enumerate on an unversioned scope.** `req:enumerate-channel-factory` holds every item "at the cut the request
-  read". A scope with no revisions cannot serve a past cut. Is a moving channel conformant there, or should an
-  unversioned scope decline `enumerate` beyond one window?
-- **Ephemeral channels and `storageClasses`.** Offering `enumerate` makes `ephemeral` resources exist, so a scope must
-  advertise it. Is a channel an `enumerate` member of its own scope? This provider does not list them.
-- **D.10 omits `transport`** from `Access-Control-Allow-Headers`, though it is a request header a browser must send,
-  and says nothing of `Retry-After` on `503`, which this provider exposes.
-- **`Accept` after `transport`.** Core no longer gives `Accept` a role. Is `406` still expected for an `Accept`
-  excluding JSON?
-- **Open discovery on a multi-scope host.** Answering `/` without credentials tells an anonymous client that a scope
-  exists at a URL. The control plane's UUID paths make that low risk, but D.2 could say a host MAY answer `404` for a
-  scope the caller cannot see.
-- **Authority equivalence in filters.** Is `{ scope: "uri", id: <base>/x }` the same authority as
-  `{ scope: <base>, id: "x" }` for `isType`? This provider treats them as different.
-- **`sys/capabilities/-/revisions`** on a scope that does not offer `revisions`: `405` or `400`? This provider
-  answers `405`.
-- **`revive` semantics.** Does a revived resource keep its `createdAt`, and may `revive` combine with `ifAbsent`?
+- **Enumerate on an unversioned scope** (to comment on [#946](https://github.com/gastownhall/bdp/issues/946)).
+  `req:enumerate-channel-factory` says a position the channel has delivered is fixed, and a pull from the beginning
+  "reads as before". A scope with no revisions cannot hold that. #946 says the cut needs no point-in-time snapshot; does
+  the channel still need one?
+- **Channels and `storageClasses`** (to comment on [#942](https://github.com/gastownhall/bdp/issues/942)). Offering
+  `enumerate` makes `ephemeral` resources exist, so a scope must advertise it. Is a factory's channel an `enumerate`
+  member of its scope, and who may pull it? This provider lists none and authorizes a pull like any read.
+- **D.10's header lists** (new issue). `Access-Control-Allow-Headers` omits `transport`, a request header a browser
+  must send, and `Access-Control-Expose-Headers` omits `Retry-After` and `Allow`.
+- **`revive` and the envelope** (new issue). Does a revived resource keep its `createdAt`, and what does `ifAbsent`
+  with `revive` do on a deleted id?
+- **`Accept` after `transport`** (email). Core no longer gives `Accept` a role. Is `406` still expected for an
+  `Accept` excluding JSON?
+- **Open discovery on a multi-scope host** (email). Answering `/` without credentials tells an anonymous client that a
+  scope exists at a URL. The control plane's UUID paths make that low risk, but D.2 could say a host MAY answer `404`
+  for a scope the caller cannot see.
+- **Editorial** (email). `enumerate`'s `limit` says "absent, the service chooses", while the `Page` text says an
+  absent limit returns the whole set bounded by `maxLimit`. §4 still names `---requirement:` blocks after #940 moved to
+  `req:` ids.
+
+Settled since they were raised: `req:type-ref-filter-served-form` compares absolute authorities exactly as written, so
+`{ scope: "uri", id: <base>/x }` and `{ scope: <base>, id: "x" }` differ, as this provider already treats them. #946
+retires `revisions`, so the status of `sys/capabilities/-/revisions` on a scope without it no longer needs a ruling.
 
 Still open from earlier pins: computed members are schema-required on every access mode
 ([#718](https://github.com/gastownhall/bdp/issues/718)).
