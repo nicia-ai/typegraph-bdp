@@ -20,10 +20,9 @@ const statusByCode = {
   "limit-exceeded": HTTP_STATUS.BAD_REQUEST,
   "rate-limited": HTTP_STATUS.TOO_MANY_REQUESTS,
   "capability-not-supported": HTTP_STATUS.METHOD_NOT_ALLOWED,
-  "channel-not-pullable": HTTP_STATUS.METHOD_NOT_ALLOWED,
-  "channel-not-pushable": HTTP_STATUS.METHOD_NOT_ALLOWED,
   "unsupported-media-type": HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
   "temporarily-unavailable": HTTP_STATUS.SERVICE_UNAVAILABLE,
+  "not-acceptable": HTTP_STATUS.NOT_ACCEPTABLE,
 } as const satisfies Readonly<Record<Fault["code"], number>>;
 
 function retryAdvice(

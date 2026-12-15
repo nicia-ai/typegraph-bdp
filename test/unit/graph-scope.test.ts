@@ -96,20 +96,18 @@ async function drain(
   const limit = Number(
     new URLSearchParams(query).get("limit") ?? LIMITS.pageDefault,
   );
-  // The first window comes from the enumeration, the rest from the channel
-  // it names, pulled with the same window size until a window ends it.
+  // Each page continues at the same URL, with the same window size, until a
+  // page carries no cursor.
   let path = `-/enumerate?${query}`;
-  let channel: string | undefined;
   for (;;) {
     const { status, body } = await send(path);
     expect({ status, body }).toMatchObject({ status: 200 });
     const page = pageSchema.parse(body);
     expect(page.items.length).toBeLessThanOrEqual(limit);
     items.push(...page.items);
-    channel ??= page.channel;
     expect(items.length).toBeLessThan(MAX_PAGES * 10);
-    if (page.cursor === undefined || channel === undefined) return items;
-    path = `${channel}/-/pull?limit=${String(limit)}&after=${encodeURIComponent(page.cursor)}`;
+    if (page.cursor === undefined) return items;
+    path = `-/enumerate?limit=${String(limit)}&after=${encodeURIComponent(page.cursor)}`;
   }
 }
 
@@ -470,37 +468,54 @@ describe.each(engines)("the graph scope on $name", (engine) => {
     await withStore(seeded(engine.open), async (store) => {
       const { send } = await serve(store);
       const first = pageSchema.parse((await send("-/enumerate?limit=1")).body);
-      const channel = requireDefined(first.channel, "Channel missing");
+      const cursor = requireDefined(first.cursor, "Cursor missing");
       const typed = encodeURIComponent(
         JSON.stringify([{ kind: "is-type", type: { type: "team" } }]),
       );
-      const teams = requireDefined(
-        pageSchema.parse(
-          (await send(`-/enumerate?limit=0&where=${typed}`)).body,
-        ).channel,
-        "Typed channel missing",
-      );
-      expect(
-        (await send(`${teams}/-/pull?after=${first.cursor ?? ""}`)).status,
-      ).toBe(400);
-      expect((await send(`${channel}/-/pull?after=not-a-cursor!`)).status).toBe(
-        400,
-      );
-      const issued = parseJsonWith(
-        Buffer.from(first.cursor ?? "", "base64url").toString(),
+      const resume = (token: string, where = "") =>
+        send(`-/enumerate?after=${encodeURIComponent(token)}${where}`);
+      expect((await resume(cursor, `&where=${typed}`)).status).toBe(400);
+      expect((await resume("not-a-cursor!")).status).toBe(400);
+      const encode = (value: unknown) =>
+        Buffer.from(JSON.stringify(value)).toString("base64url");
+      const decode = <T extends z.ZodType>(token: string, schema: T) => {
+        const decoded = parseJsonWith(
+          Buffer.from(token, "base64url").toString(),
+          schema,
+        );
+        if (!decoded.ok) throw new TypeError(`Undecodable cursor ${token}`);
+        return decoded.value;
+      };
+      const issued = decode(cursor, z.looseObject({ position: z.string() }));
+      const position = decode(
+        issued.position,
         z.looseObject({ selection: z.string() }),
       );
-      expect(issued.ok).toBe(true);
-      const foreign = Buffer.from(
-        JSON.stringify({
-          selection: issued.ok ? issued.value.selection : "",
-          section: "robot",
-          after: "",
-        }),
-      ).toString("base64url");
-      expect((await send(`${channel}/-/pull?after=${foreign}`)).status).toBe(
-        400,
-      );
+      const forged = (body: unknown) =>
+        encode({ ...issued, position: encode(body) });
+      // A position the scope did not sign, and the same filter carried in
+      // the token while the signed position names another, are refused.
+      expect(
+        (
+          await resume(
+            forged({
+              selection: position.selection,
+              section: "robot",
+              after: "",
+            }),
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await resume(
+            encode({
+              ...issued,
+              where: [{ kind: "is-type", type: { type: "team" } }],
+            }),
+          )
+        ).status,
+      ).toBe(400);
     });
   });
 });

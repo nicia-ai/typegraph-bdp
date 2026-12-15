@@ -56,13 +56,13 @@ export { parseJsonWith } from "./parsing.ts";
 export { err, ok, type Result } from "./result.ts";
 export type {
   BdpStore,
-  ChangePage,
+  ChangeBatch,
+  ChangeRequest,
   CreateContext,
   DeleteMode,
   DeleteOutcome,
   ExpectAbsent,
   ExpectRevision,
-  FeedStart,
   PutGuards,
   SnapshotPage,
   SnapshotRequest,

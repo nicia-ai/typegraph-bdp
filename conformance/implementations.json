@@ -13,11 +13,8 @@
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -44,7 +41,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable", "ephemeral"],
+        "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -66,11 +63,8 @@
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -97,7 +91,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable", "ephemeral"],
+        "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -121,11 +115,8 @@
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -152,7 +143,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable", "ephemeral"],
+        "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -175,11 +166,8 @@
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -206,7 +194,7 @@
         }
       },
       "scope": {
-        "storageClasses": ["durable", "ephemeral"],
+        "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
       }
@@ -246,16 +234,10 @@
           "sort": false,
           "compactFilter": false,
           "maxLimit": 200
-        },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
         }
       },
       "scope": {
-        "storageClasses": ["durable", "ephemeral"],
+        "storageClasses": ["durable"],
         "revisionModel": "unversioned",
         "idModel": "reusable"
       }

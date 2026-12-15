@@ -32,23 +32,14 @@ const revisionsCursor = z
     afterOrdinal: z.int().nonnegative(),
   })
   .readonly();
-const changesCursor = z
-  .strictObject({
-    stream: z.literal("changes"),
-    selection: z.string(),
-    afterOrdinal: z.int().nonnegative(),
-  })
-  .readonly();
 const cursorSchema = z.discriminatedUnion("stream", [
   enumerateCursor,
   revisionsCursor,
-  changesCursor,
 ]);
 type Cursor = z.infer<typeof cursorSchema>;
 export type CursorOf = Readonly<{
   enumerate: z.infer<typeof enumerateCursor>;
   revisions: z.infer<typeof revisionsCursor>;
-  changes: z.infer<typeof changesCursor>;
 }>;
 export type Stream<S extends Cursor["stream"] = Cursor["stream"]> = Readonly<{
   stream: S;

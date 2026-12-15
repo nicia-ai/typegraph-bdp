@@ -18,14 +18,11 @@ export const invalidParameter = {
   code: "invalid-parameter",
 } as const;
 
-// The page envelope every windowed read answers with. Only the live
-// changefeed says whether a page reached its head, and only the first answer
-// of `enumerate` or `revisions` names the channel holding every item.
+// The page envelope `enumerate` and `revisions` answer with: the items, and
+// the cursor that continues the same read while more remain.
 type PageShape<T extends z.ZodType> = {
   items: z.ZodArray<T>;
   cursor: z.ZodOptional<z.ZodString>;
-  channel: z.ZodOptional<z.ZodString>;
-  head: z.ZodOptional<z.ZodBoolean>;
 };
 export function pageOf<T extends z.ZodType>(
   item: T,
@@ -33,8 +30,6 @@ export function pageOf<T extends z.ZodType>(
   return z.strictObject({
     items: z.array(item),
     cursor: z.string().min(1).optional(),
-    channel: z.string().min(1).optional(),
-    head: z.boolean().optional(),
   });
 }
 export const pageSchema = pageOf(resourceSchema);
@@ -84,10 +79,8 @@ export function advertises(
 export const isVersioned = (scope: ConformanceScope): boolean =>
   advertises(scope, "scope.revisionModel=versioned");
 
-// Only a versioned scope keeps a changefeed; an unversioned one may still
-// offer `pull` for the channels its enumerations open.
 export const hasChangefeed = (scope: ConformanceScope): boolean =>
-  isVersioned(scope) && advertises(scope, "core.pull");
+  advertises(scope, "core.changes");
 
 export const json = (value: unknown): RequestInit => ({
   headers: { "content-type": "application/json" },
@@ -109,53 +102,57 @@ export async function read(
   return bodyOf(response, resourceSchema);
 }
 
-// Every resource an enumeration or a history holds: its first answer, then
-// the channel it names pulled from its cursor, or from its first item when
-// the answer carried none, until a window carries no cursor.
+// Every resource an enumeration or a history holds: its first page, then each
+// page the cursor continues at the same URL, until a page carries no cursor.
 export async function drain(
   scope: ConformanceScope,
   path: string,
 ): Promise<ReadonlyArray<Resource>> {
-  const first = await bodyOf(await scope.send(path), pageSchema);
-  if (first.channel === undefined) {
-    expect({ path, cursor: first.cursor }).toStrictEqual({
-      path,
-      cursor: undefined,
-    });
-    return first.items;
-  }
-  const items = [...first.items];
-  let cursor = first.cursor;
+  const items: Resource[] = [];
+  const url = new URL(path, "https://drain.invalid/");
   for (let pages = 0; pages < MAX_PAGES; pages++) {
-    const after =
-      cursor === undefined ? "" : `?after=${encodeURIComponent(cursor)}`;
     const page = await bodyOf(
-      await scope.send(`${first.channel}/-/pull${after}`),
+      await scope.send(`${url.pathname.slice(1)}${url.search}`),
       pageSchema,
     );
-    expect(page.channel).toBeUndefined();
     items.push(...page.items);
     if (page.cursor === undefined) return items;
-    cursor = page.cursor;
+    url.searchParams.set("after", page.cursor);
   }
   throw new TypeError(
     `${path} did not finish within ${String(MAX_PAGES)} pages`,
   );
 }
 
-// The changefeed cursor at its head, so a case observes only its own commits.
-export async function feedHead(scope: ConformanceScope): Promise<string> {
-  const changes = pageOf(z.unknown()).required({ cursor: true, head: true });
-  let page = await bodyOf(
-    await scope.send("sys/changes/-/pull?from=0"),
-    changes,
-  );
-  while (!page.head)
-    page = await bodyOf(
-      await scope.send(
-        `sys/changes/-/pull?after=${encodeURIComponent(page.cursor)}`,
-      ),
-      changes,
-    );
-  return page.cursor;
+const JSONL_MEDIA_TYPE = "application/jsonl";
+
+// The records of a JSON Lines body, each parsed by `schema`.
+export async function linesOf<S extends z.ZodType>(
+  response: Response,
+  schema: S,
+): Promise<ReadonlyArray<z.output<S>>> {
+  expect({
+    status: response.status,
+    type: response.headers.get("content-type"),
+  }).toStrictEqual({ status: 200, type: JSONL_MEDIA_TYPE });
+  const text = await response.text();
+  return text
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const parsed = parseJsonWith(line, schema);
+      if (!parsed.ok)
+        throw new TypeError(
+          `A JSON Lines record does not match: ${parsed.error}`,
+        );
+      return parsed.value;
+    });
+}
+
+const changeOrdinal = z.looseObject({ ordinal: z.int().positive() });
+
+// The change log's head ordinal, so a case observes only its own commits.
+export async function feedHead(scope: ConformanceScope): Promise<number> {
+  const events = await linesOf(await scope.send("-/changes"), changeOrdinal);
+  return events.at(-1)?.ordinal ?? 0;
 }

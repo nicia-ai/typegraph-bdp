@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 import {
+  type ChangeEvent,
   changeEventSchema,
-  type ChannelDescriptor,
-  channelDescriptorSchema,
   deleteResultSchema,
   HTTP_STATUS,
   type Resource,
@@ -15,38 +14,21 @@ import {
   projectResource,
   type ResourceProjection,
 } from "../domain/selector.ts";
-import type { ChangePage, DeleteOutcome, WriteOutcome } from "../store.ts";
+import type { DeleteOutcome, WriteOutcome } from "../store.ts";
 
-function pageSchema<S extends z.ZodType>(
-  item: S,
-): z.ZodType<
-  Readonly<{
-    items: ReadonlyArray<z.output<S>>;
-    cursor?: string | undefined;
-    channel?: string | undefined;
-    head?: boolean | undefined;
-  }>
-> {
-  return z
-    .strictObject({
-      items: z.array(item).readonly(),
-      cursor: z.string().min(1).optional(),
-      channel: z.string().min(1).optional(),
-      head: z.boolean().optional(),
-    })
-    .readonly();
-}
-
-// A window of resources: an enumeration's or a history's first answer, which
-// names the channel holding the rest, or a later pull of that channel.
+// One page of an enumeration or a history, and the cursor that continues the
+// same read when more remain.
 export type ResourceWindow = Readonly<{
   items: ReadonlyArray<Resource>;
   cursor?: string;
-  channel?: string;
 }>;
 
-const resourcePageSchema = pageSchema(resourceSchema);
-const changePageSchema = pageSchema(changeEventSchema);
+const resourcePageSchema = z
+  .strictObject({
+    items: z.array(resourceSchema).readonly(),
+    cursor: z.string().min(1).optional(),
+  })
+  .readonly();
 
 function project(
   resource: Resource,
@@ -57,20 +39,21 @@ function project(
     );
 }
 
+// Each request reads its own cut, so no cache may keep a page.
 export function serveResourcePage(
   page: ResourceWindow,
   projection?: ResourceProjection,
 ): Response {
   const valid = resourcePageSchema.parse(page);
-  return Response.json({
-    ...valid,
-    items: valid.items.map((item) => project(item, projection)),
-  });
+  return Response.json(
+    { ...valid, items: valid.items.map((item) => project(item, projection)) },
+    { headers: { "cache-control": "no-store" } },
+  );
 }
 
-export function serveChangePage(page: ChangePage): Response {
-  return Response.json(changePageSchema.parse(page));
-}
+// One JSON Lines record of the change log.
+export const changeLine = (event: ChangeEvent): string =>
+  `${JSON.stringify(changeEventSchema.parse(event))}\n`;
 
 // Whether `If-None-Match` names the representation `tag` validates, or any
 // representation at all.
@@ -100,25 +83,6 @@ export function serveResource(
   if (unmodified(request, tag))
     return new Response(null, { status: HTTP_STATUS.NOT_MODIFIED, headers });
   return Response.json(project(resource, projection), { headers });
-}
-
-// A channel names no revision, and each request that opened one named its own,
-// so no cache may keep its descriptor.
-export function serveChannel(
-  value: ChannelDescriptor,
-  request: Request,
-  projection?: ResourceProjection,
-): Response {
-  const descriptor = channelDescriptorSchema.parse(value);
-  const headers = new Headers({ "cache-control": "no-store" });
-  if (unmodified(request, undefined))
-    return new Response(null, { status: HTTP_STATUS.NOT_MODIFIED, headers });
-  return Response.json(
-    projection === undefined ? descriptor : (
-      projectResource(descriptor, projection)
-    ),
-    { headers },
-  );
 }
 
 // A write's reply names the revision it left current, and the transaction only

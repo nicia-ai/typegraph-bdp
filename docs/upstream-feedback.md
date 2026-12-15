@@ -1,16 +1,47 @@
 # BDP draft implementation findings
 
-As of December 13, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`00080a9f`](https://github.com/gastownhall/bdp/tree/00080a9f404792bf73d5213c0998ff3213ab18b5). Core is written as
+As of December 14, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
+[`66ccf60d`](https://github.com/gastownhall/bdp/tree/66ccf60df424f671c603c1e5c3b88fd8c8f4d026). Core is written as
 literate Lumen, `core.lumen.md`, which last changed in
-[`0f382270`](https://github.com/gastownhall/bdp/commit/0f3822709c535a85a5176658bc5c9f75ea7eb8f7).
+[`dba1951f`](https://github.com/gastownhall/bdp/commit/dba1951ff60d06331c533364fb98f7755d4fe97a).
 [Source lock](../conformance/bdp-pin.json)
 
-## Changes adopted from the previous pins
+## Changes adopted from the previous pin
 
-The previous pin was [`2092d822`](https://github.com/gastownhall/bdp/tree/2092d8220c938f2765b93d6be6f80495b2e9c5f2).
-Requirements now carry stable `req:` ids ([#940](https://github.com/gastownhall/bdp/pull/940)), so the ledger keys
-most clauses by name instead of by position. The wire changed again under `0.2.3`:
+The previous pin was [`00080a9f`](https://github.com/gastownhall/bdp/tree/00080a9f404792bf73d5213c0998ff3213ab18b5).
+Core retired channels and streams sequences over JSON Lines and server-sent events
+([#952](https://github.com/gastownhall/bdp/pull/952)), and made OpenAPI an optional link
+([#958](https://github.com/gastownhall/bdp/pull/958)):
+
+- `Channel`, `pull`, `push`, `transport` and `from` are gone, with `channel-not-pullable` and `channel-not-pushable`.
+  `GET /sys/changes` and `GET /{id}/-/pull` now answer `404`. The store drops the `sys/changes` descriptor from its
+  intrinsics, so a scope opened on older storage ends it. `channel` is no longer a reserved Core type path.
+- `enumerate` and `revisions` continue at their own URL. A page carries a cursor exactly when more matches remain,
+  and the next request repeats the read with `after`. The cursor carries the read, its target, the filter and the
+  projection of the first page, and the store's signed cursor, so a request may send `after` alone. A different
+  selection, a cursor from another read, and a limit of 0 or less are `400`; an absent limit is the maximum, and a
+  larger one clamps to it. Pages are `Cache-Control: no-store`.
+- `GET /-/changes` replaces the changefeed channel. It answers `application/jsonl` for an absent `Accept`, `*/*` or
+  `application/jsonl`, one event a line, through the head observed at the start of the read, or for the first `limit`
+  events after `after`. It reads the log in page-sized batches held to that head. Any other format is
+  `406 not-acceptable`, a new Problem code, and so is any JSON read whose `Accept` excludes JSON. The capabilities
+  advertise `changes: { sse: false }`: server-sent events are not offered.
+- The descriptor's `links` lose `serviceDesc`. The root's `Link` header names the bundled OpenAPI document as
+  `service-desc` with `type="application/openapi+json"`, and `changes` points at `/-/changes`.
+- `Vary` names `Accept` and `BDP-Cause`. `transport` left it, and `req:transport-vary-header` now names every reflected
+  `BDP-*` request header, which every reply's cause is. CORS no longer allows a `transport` request header.
+- `storageClasses` is `["durable"]` again, since no `ephemeral` resource exists.
+- The Pagination model replaces channel pulls with `Enumerate(selection, cap, resume)`, `Revisions` and
+  `Changes(after, limited, cap)`, over three ids so a continuation can pass over a member its selection leaves out. It
+  checks that a continuation keeps its cut and selection, that a cursor is bound to its read, and that a change read
+  never carries a cursor.
+
+These upstream changes needed no code change: `ExportBegin.changeOrdinal`, streamed `call` results and `ReadRequest`'s
+`sort` concern primitives this provider does not offer. The read probe follows the new routes.
+
+The pin before that was [`2092d822`](https://github.com/gastownhall/bdp/tree/2092d8220c938f2765b93d6be6f80495b2e9c5f2).
+At `00080a9f`, requirements carried stable `req:` ids ([#940](https://github.com/gastownhall/bdp/pull/940)), so
+the ledger keys most clauses by name instead of by position. The wire changed again under `0.2.3`:
 
 - `list` is `enumerate` and `get` is `show` ([#819](https://github.com/gastownhall/bdp/pull/819)). `enumerate` and
   `revisions` are channel factories: the first answer is a window, and when more remain, or `limit` is 0, it names a
@@ -63,28 +94,38 @@ These readings of the new text are this provider's own, and upstream has not con
 
 ## Upstream feedback at this pin
 
-Raised upstream on December 13, 2026, or sent by email:
+Open questions at `66ccf60d`, not yet raised:
 
-- **Enumerate on an unversioned scope** (commented on [#946](https://github.com/gastownhall/bdp/issues/946)).
-  `req:enumerate-channel-factory` says a position the channel has delivered is fixed, and a pull from the beginning
-  "reads as before". A scope with no revisions cannot hold that. #946 says the cut needs no point-in-time snapshot; does
-  the channel still need one?
-- **Channels and `storageClasses`** (commented on [#942](https://github.com/gastownhall/bdp/issues/942)). Offering
-  `enumerate` makes `ephemeral` resources exist, so a scope must advertise it. Is a factory's channel an `enumerate`
-  member of its scope, and who may pull it? This provider lists none and authorizes a pull like any read.
-- **D.10's header lists** ([#955](https://github.com/gastownhall/bdp/issues/955)). `Access-Control-Allow-Headers` omits
-  `transport`, a request header a browser must send, and `Access-Control-Expose-Headers` omits `Retry-After` and
-  `Allow`.
-- **`revive` and the envelope** ([#956](https://github.com/gastownhall/bdp/issues/956)). Does a revived resource keep
-  its `createdAt`, and what does `ifAbsent` with `revive` do on a deleted id?
-- **`Accept` after `transport`** (email). Core no longer gives `Accept` a role. Is `406` still expected for an
-  `Accept` excluding JSON?
-- **Open discovery on a multi-scope host** (email). Answering `/` without credentials tells an anonymous client that a
-  scope exists at a URL. The control plane's UUID paths make that low risk, but D.2 could say a host MAY answer `404`
-  for a scope the caller cannot see.
-- **Editorial** (email). `enumerate`'s `limit` says "absent, the service chooses", while the `Page` text says an
-  absent limit returns the whole set bounded by `maxLimit`. §4 still names `---requirement:` blocks after #940 moved to
-  `req:` ids.
+- **Binding a cursor to its caller.** `req:enumerate-continuation` binds a cursor to "the caller". This provider's
+  `authorize` is an opaque decision on each request, and no scope here has per-caller views, so it binds a cursor to
+  its route, target, filter and projection only. What identifies the caller: a credential, which rotates, or an
+  identity the scope may not know?
+- **Which `BDP-*` headers are reflected.** Every reply echoes the request's `BDP-Cause`, so the new
+  `req:transport-vary-header` puts `BDP-Cause` in every `Vary`, and a shared cache keys every read on it. The text at
+  `00080a9f` named only a header reflected "in the representation". Is the cause echo meant to count?
+- **The last JSON Lines record.** `req:call-stream-settlement` ends a call stream with a Reply that has no trailing LF.
+  `req:changes-delivery` does not say whether the last change event ends with one. This provider ends every line with
+  LF, which the upstream kit's reader accepts.
+- **The OpenAPI description and offered primitives.** `req:service-links-relations` requires an advertised OpenAPI
+  description to agree with the scope's declarations. This provider links Core's own description, which also
+  describes primitives the scope refuses with `405`. Does agreement require trimming it to the offered primitives?
+- **Cut preservation on an unversioned scope.** `req:enumerate-continuation` says a continuation MUST preserve the
+  cut. The unversioned graph scope pages current state, so it cannot, as the comment on #946 asked of channels.
+
+Raised on December 13, 2026, at `00080a9f`:
+
+- **Enumerate on an unversioned scope** (commented on [#946](https://github.com/gastownhall/bdp/issues/946)). Channels
+  are gone, but `req:enumerate-continuation` carries the same cut requirement, so the question stands.
+- **Channels and `storageClasses`** (commented on [#942](https://github.com/gastownhall/bdp/issues/942)). Moot: #952
+  retired channels, so `enumerate` mints no `ephemeral` resource.
+- **D.10's header lists** ([#955](https://github.com/gastownhall/bdp/issues/955)). The `transport` part is moot.
+  `Access-Control-Expose-Headers` still omits `Retry-After` and `Allow`.
+- **`revive` and the envelope** ([#956](https://github.com/gastownhall/bdp/issues/956)). Still open.
+- **`Accept` after `transport`** (email). Settled: D.8 adds `406 not-acceptable` for an `Accept` no offered
+  representation satisfies.
+- **Open discovery on a multi-scope host** (email). Still open.
+- **Editorial** (email). `enumerate`'s `limit` now says "Positive page size, clamped to the advertised maximum", and
+  `req:enumerate-continuation` says the service chooses when it is absent.
 
 Settled since they were raised: `req:type-ref-filter-served-form` compares absolute authorities exactly as written, so
 `{ scope: "uri", id: <base>/x }` and `{ scope: <base>, id: "x" }` differ, as this provider already treats them. #946
@@ -195,9 +236,10 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
-On December 9, 2026, at the current pin, the built CLI ran over loopback HTTP on Node 24.24.0, and all 12 read-probe
-observations passed against the SQLite provider. Core names no status for a pinned read of an intrinsic, so the probe
-takes either a refusal or the current representation there. The rest of this section was observed at earlier pins.
+On December 14, 2026, at the current pin, the read probe ran in process on Node 24.24.0 through the Fetch handler, and
+all 11 observations passed against an in-memory SQLite provider. Core names no status for a pinned read of an
+intrinsic, so the probe takes either a refusal or the current representation there. The rest of this section was
+observed at earlier pins.
 
 The packed CLI ran over loopback HTTP on Node 24.23.0. All 12 read-probe observations passed against
 the SQLite provider, including both snapshot transport refusals, the 4096-byte request-context floor,
@@ -213,9 +255,9 @@ reply `Cache-Control: no-transform`, so the edge leaves the body and ETag as the
 
 ## Upstream provider kit
 
-This section was observed at the previous pin. At the current pin the upstream kit still reads the changefeed at the
-bare `/sys/changes` path, which this provider now serves as the channel descriptor
-([#652](https://github.com/gastownhall/bdp/issues/652)).
+This section was observed at an earlier pin and the kit was not rerun at the current one. Its feed checks now read
+`/-/changes` as this provider serves it, so the bare `/sys/changes` discrepancy
+([#652](https://github.com/gastownhall/bdp/issues/652)) is gone.
 
 Upstream retired the stale manifest that previously stopped the v0.2 kit before the first
 endpoint request. The current read-only runner computes a verdict over the cases it executes and

@@ -20,7 +20,7 @@ import {
   invalidParameter,
   isVersioned,
   json,
-  pageOf,
+  linesOf,
   pageSchema,
   query,
   read,
@@ -35,10 +35,6 @@ const notAnObject = {
   code: "validation-failed",
   detail: "metadata: Invalid input: expected object",
 } as const;
-const changePageSchema = pageOf(changeEventSchema).required({
-  cursor: true,
-  head: true,
-});
 const note = (body: unknown) => ({
   method: "PUT",
   ...json({ type: "note", body }),
@@ -396,12 +392,13 @@ const numbers: Case = async (scope) => {
   expect((await send("size")).headers.get("ETag")).toBe(
     original.headers.get("ETag"),
   );
-  if (head !== undefined) {
-    const after = await send(
-      `sys/changes/-/pull?after=${encodeURIComponent(head)}`,
-    );
-    expect((await bodyOf(after, changePageSchema)).items).toStrictEqual([]);
-  }
+  if (head !== undefined)
+    expect(
+      await linesOf(
+        await send(`-/changes?after=${String(head)}`),
+        changeEventSchema,
+      ),
+    ).toStrictEqual([]);
 };
 
 // Filters compare by each value's own JSON type: equality by JSON value, and
@@ -505,7 +502,7 @@ const authority: Case = async (scope) => {
   ).toBe(400);
   // A bare Core type path resolves to Core, so no write may mint one; the same
   // path under the writer's own authority is a different type.
-  for (const type of ["channel", "beadtype/relationship-type", "alias"]) {
+  for (const type of ["operation", "beadtype/relationship-type", "alias"]) {
     await expectProblem(await write({ type, body }), invalidParameter, type);
     await expectProblem(
       await send("-/create", { method: "POST", ...json({ type, body }) }),
@@ -526,14 +523,23 @@ const authority: Case = async (scope) => {
     "a patch onto a Core type",
   );
   await expectProblem(
-    await write({ type: "channel", authority: CORE_AUTHORITY, body }),
+    await write({ type: "operation", authority: CORE_AUTHORITY, body }),
     invalidParameter,
     "a Core type under the Core authority",
   );
+  // Core retired its channel type, so its path is an ordinary one.
   expect(
-    (await write({ type: "channel", authority: supplied, body })).status,
+    (
+      await send("retired-core-type", {
+        method: "PUT",
+        ...json({ type: "channel", authority: CORE_AUTHORITY, body }),
+      })
+    ).status,
   ).toBe(200);
-  expect((await write({ type: "channel/custom", body })).status).toBe(200);
+  expect(
+    (await write({ type: "operation", authority: supplied, body })).status,
+  ).toBe(200);
+  expect((await write({ type: "operation/custom", body })).status).toBe(200);
   if (!advertises(scope, "core.enumerate")) return;
   // An ad-hoc type is never a Core type, though its path extends one, and a
   // local authority in a filter names the same type its writer stored.
@@ -544,10 +550,8 @@ const authority: Case = async (scope) => {
         `-/enumerate?${query("where", [{ kind: "is-type", type }])}`,
       )
     ).map(({ id }) => id.id);
-  expect(await isA({ type: "channel" })).toStrictEqual(
-    hasChangefeed(scope) ? ["sys/changes"] : [],
-  );
-  expect(await isA({ type: "channel/custom" })).toStrictEqual(["a"]);
+  expect(await isA({ type: "operation" })).toStrictEqual([]);
+  expect(await isA({ type: "operation/custom" })).toStrictEqual(["a"]);
   expect(
     (
       await send("authored", {
@@ -638,16 +642,15 @@ const lifecycle: Case = async (scope) => {
   );
   expect(history.items).toHaveLength(3);
   expect(history.items.at(-1)).toMatchObject({ retired: true, body: null });
-  const resumed = await bodyOf(
-    await send(`sys/changes/-/pull?after=${encodeURIComponent(head)}`),
-    changePageSchema,
+  const resumed = await linesOf(
+    await send(`-/changes?after=${String(head)}`),
+    changeEventSchema,
   );
-  expect(resumed.items.map((event) => event.kind)).toStrictEqual([
+  expect(resumed.map((event) => event.kind)).toStrictEqual([
     "created",
     "updated",
     "deleted",
   ]);
-  expect(resumed.head).toBe(true);
 };
 
 export const writeCases: Readonly<Record<string, Case>> = {

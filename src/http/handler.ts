@@ -61,10 +61,8 @@ import {
 import type { Route } from "./route.ts";
 import { localUrl, parseRoute } from "./route.ts";
 import {
-  handleChannel,
-  handleChannelPull,
+  handleChanges,
   handleEnumerate,
-  handlePull,
   handleRevisions,
 } from "./sequences.ts";
 
@@ -134,10 +132,10 @@ async function openScope(options: BdpHandlerOptions): Promise<Scope> {
     base,
     description: describeScope({
       base,
-      offersChanges: options.service.pull !== undefined,
+      offersChanges: options.service.changes !== undefined,
     }),
     openapi: options.openapi,
-    intrinsics: await openIntrinsics({ scope: options, base, maxListLimit }),
+    intrinsics: await openIntrinsics({ scope: options, maxListLimit }),
     maxListLimit,
     authorize: options.authorize,
     mintCause: options.mintCause ?? (() => crypto.randomUUID()),
@@ -225,15 +223,11 @@ async function dispatchRead(exchange: Exchange): Promise<Response> {
       return handleEnumerate(exchange);
     case "history":
       return handleRevisions(exchange, read.value.id);
-    case "pull":
-      return handlePull(exchange, read.value);
+    case "changes":
+      return handleChanges(exchange);
     case "resource":
     case "pinned":
       return handleShow(exchange, read.value);
-    case "channel":
-      return handleChannel(exchange, read.value.token);
-    case "channel-pull":
-      return handleChannelPull(exchange, read.value);
     default:
       return assertNever(read.value);
   }
@@ -255,8 +249,6 @@ function dispatchWrite(exchange: Exchange): Response | Promise<Response> {
       return unsupported(
         `${route.action} is unsupported with ${request.method}`,
       );
-    case "channel":
-      return unsupported(`A channel is only read, never ${request.method}`);
     case "resource":
       switch (request.method) {
         case "PUT":

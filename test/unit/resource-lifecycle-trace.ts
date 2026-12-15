@@ -144,7 +144,7 @@ async function observeStore(store: BdpStore) {
   });
   expect(liveRows).toEqual(liveHeads);
 
-  const changes = success(await store.pull(wholeFeed)).items;
+  const changes = success(await store.changes(wholeFeed)).items;
   const events = changes.map((change, index) => {
     const id = knownId(change.subject.id);
     const rev = revision(id, change.subject.rev);

@@ -1,72 +1,78 @@
-import type { PageLimit, Resource, ResourceId } from "../contracts.ts";
+import type { PageCursor, Resource, ResourceId } from "../contracts.ts";
 import { defaultPageLimit, pageLimitSchema } from "../contracts.ts";
 import { anchorFilter } from "../domain/authority.ts";
-import { changesId, isIntrinsicId } from "../domain/intrinsic-lifecycle.ts";
-import { isReservedId } from "../domain/resource-id.ts";
+import { isIntrinsicId } from "../domain/intrinsic-lifecycle.ts";
 import type { ResourceProjection } from "../domain/selector.ts";
-import type { SnapshotPage } from "../store.ts";
+import { AppError } from "../errors.ts";
+import { err, ok } from "../result.ts";
+import type { BdpStore, ChangeBatch, SnapshotPage } from "../store.ts";
 import {
-  type Channel,
-  channelDescriptor,
-  channelId,
-  channelProjection,
-  offersPull,
-  opensChannels,
-  readChannel,
-} from "./channels.ts";
+  carriedProjection,
+  type Continuation,
+  continuationCursor,
+  continuationProjection,
+  type ReadTarget,
+  resumeRead,
+} from "./continuation.ts";
 import type { Exchange } from "./handler.ts";
 import {
+  type Input,
   intrinsicHistory,
+  type PageControls,
+  readChangeControls,
   readFilter,
-  readOpening,
-  readPullControls,
+  readPageControls,
   readSelector,
 } from "./input.ts";
-import type { Read } from "./read.ts";
-import {
-  serveChangePage,
-  serveChannel,
-  serveResourcePage,
-} from "./representation.ts";
+import { JSONL_MEDIA_TYPE, negotiate } from "./negotiation.ts";
+import { changeLine, serveResourcePage } from "./representation.ts";
 import { invalid, missing, problem, unsupported } from "./responses.ts";
-import { localUrl } from "./route.ts";
 
 // The primitives that return a sequence. `enumerate` and `revisions` answer a
-// first window and open a channel holding the rest; `pull` reads a channel,
-// either one they opened or the changefeed.
+// page and continue at their own URL; `changes` streams the change log.
 
 export async function handleEnumerate(exchange: Exchange): Promise<Response> {
   const { scope, url } = exchange;
   const { enumerate } = scope.service;
   if (enumerate === undefined) return unsupported("enumerate is unsupported");
-  const opening = readOpening({
+  const controls = readPageControls({
     url,
     operation: "enumerate",
     maxLimit: scope.maxListLimit,
   });
-  if (!opening.ok) return opening.error;
-  const projection = readSelector(url);
-  if (!projection.ok) return projection.error;
+  if (!controls.ok) return controls.error;
   const requested = readFilter(url.searchParams.get("where"));
   if (!requested.ok) return requested.error;
-  const where =
+  const sent =
     requested.value === undefined ?
       undefined
     : anchorFilter(requested.value, scope.base.href);
+  const read = readSelection({
+    url,
+    controls: controls.value,
+    target:
+      sent === undefined ?
+        { read: "enumerate" }
+      : { read: "enumerate", where: sent },
+  });
+  if (!read.ok) return read.error;
+  const { continuation, projection } = read.value;
+  const where = continuation?.read === "enumerate" ? continuation.where : sent;
   const result = await enumerate({
-    limit: firstWindow(opening.value.limit),
+    limit: controls.value.limit,
+    ...(continuation === undefined ? {} : { after: continuation.position }),
     ...(where === undefined ? {} : { where }),
   });
   if (!result.ok) return problem(result.error);
-  return serveOpening({
+  return servePage({
     page: result.value,
-    limit: opening.value.limit,
-    channel: {
-      stream: "enumerate",
+    projection,
+    continue: (position) => ({
+      read: "enumerate",
       ...(where === undefined ? {} : { where }),
-      ...projected(projection.value),
-      origin: result.value.origin,
-    },
+      ...carriedProjection(projection),
+      position,
+    }),
   });
 }
 
@@ -77,151 +83,160 @@ export async function handleRevisions(
   const { scope, url } = exchange;
   const { revisions } = scope.service;
   if (revisions === undefined) return unsupported("revisions is unsupported");
-  const opening = readOpening({
+  const controls = readPageControls({
     url,
     operation: "revisions",
     maxLimit: defaultPageLimit,
   });
-  if (!opening.ok) return opening.error;
-  const projection = readSelector(url);
-  if (!projection.ok) return projection.error;
+  if (!controls.ok) return controls.error;
   const holder = scope.intrinsics.holderOf(id);
   if (holder.kind === "none") return missing();
   if (holder.kind === "handler" || isIntrinsicId(id)) return intrinsicHistory();
+  const read = readSelection({
+    url,
+    controls: controls.value,
+    target: { read: "revisions", id },
+  });
+  if (!read.ok) return read.error;
+  const { continuation, projection } = read.value;
   const result = await revisions({
     id,
-    limit: firstWindow(opening.value.limit),
+    limit: controls.value.limit,
+    ...(continuation === undefined ? {} : { after: continuation.position }),
   });
   if (!result.ok) return problem(result.error);
-  return serveOpening({
+  return servePage({
     page: result.value,
-    limit: opening.value.limit,
-    channel: {
-      stream: "revisions",
+    projection,
+    continue: (position) => ({
+      read: "revisions",
       id,
-      ...projected(projection.value),
-      origin: result.value.origin,
+      ...carriedProjection(projection),
+      position,
+    }),
+  });
+}
+
+// A first page reads the selection the request sends. A later one continues
+// the read its cursor names, with the selection that read carried.
+function readSelection(
+  input: Readonly<{ url: URL; controls: PageControls; target: ReadTarget }>,
+): Input<
+  Readonly<{
+    continuation?: Continuation;
+    projection: ResourceProjection | undefined;
+  }>
+> {
+  const { url, controls, target } = input;
+  const projection = readSelector(url);
+  if (!projection.ok) return projection;
+  if (controls.after === undefined) return ok({ projection: projection.value });
+  const continuation = resumeRead({
+    token: controls.after,
+    target,
+    projection: projection.value,
+  });
+  return continuation.ok ?
+      ok({
+        continuation: continuation.value,
+        projection: continuationProjection(continuation.value),
+      })
+    : err(invalid(continuation.error));
+}
+
+function servePage(
+  input: Readonly<{
+    page: SnapshotPage<Resource>;
+    projection: ResourceProjection | undefined;
+    continue: (position: PageCursor) => Continuation;
+  }>,
+): Response {
+  const { page, projection } = input;
+  return serveResourcePage(
+    page.cursor === undefined ?
+      { items: page.items }
+    : {
+        items: page.items,
+        cursor: continuationCursor(input.continue(page.cursor)),
+      },
+    projection,
+  );
+}
+
+// `GET /-/changes` as JSON Lines: every event after the requested ordinal
+// through the head the first batch observed, or the first `limit` of them. A
+// refusal is answered before anything is delivered; a fault after that aborts
+// the body, so a reader never mistakes a prefix for the whole.
+export async function handleChanges(exchange: Exchange): Promise<Response> {
+  const { scope, request, url, cause } = exchange;
+  const { changes } = scope.service;
+  if (changes === undefined) return unsupported("changes is unsupported");
+  const media = negotiate(request, [JSONL_MEDIA_TYPE]);
+  if (!media.ok) return media.error;
+  const controls = readChangeControls(url);
+  if (!controls.ok) return controls.error;
+  const { after, limit = Number.POSITIVE_INFINITY } = controls.value;
+  const first = await changes({ after, limit: windowOf(limit) });
+  if (!first.ok) return problem(first.error);
+  const lines = changeLines({ changes, first: first.value, after, limit });
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await lines.next();
+        if (next.done === true) controller.close();
+        else controller.enqueue(encoder.encode(next.value));
+      } catch (error) {
+        scope.reportFault({ error, cause });
+        controller.error(error);
+      }
+    },
+    async cancel() {
+      await lines.return(undefined);
+    },
+  });
+  return new Response(body, {
+    headers: {
+      "content-type": JSONL_MEDIA_TYPE,
+      "cache-control": "no-store",
     },
   });
 }
 
-// A limit of 0 still reads one window, to open the channel at a snapshot.
-const firstWindow = (limit: number): PageLimit =>
-  pageLimitSchema.parse(Math.max(limit, 1));
+const windowOf = (remaining: number) =>
+  pageLimitSchema.parse(Math.min(remaining, defaultPageLimit));
 
-const projected = (
-  projection: ResourceProjection | undefined,
-): Readonly<{ projection?: ResourceProjection }> =>
-  projection === undefined ?
-    {}
-  : {
-      projection: {
-        ...(projection.include === undefined ?
-          {}
-        : { include: projection.include }),
-        ...(projection.omit === undefined ? {} : { omit: projection.omit }),
-      },
-    };
-
-// The first answer names a channel holding every item when more remain, or
-// when `limit` is 0 and it carries none. Each request opens its own channel,
-// so no cache may keep the answer.
-function serveOpening(
+// Each yield is one batch of lines. A batch shorter than its window has read
+// everything through the head.
+async function* changeLines(
   input: Readonly<{
-    page: SnapshotPage<Resource>;
+    changes: BdpStore["changes"];
+    first: ChangeBatch;
+    after: number;
     limit: number;
-    channel: Channel;
   }>,
-): Response {
-  const { page, limit, channel } = input;
-  const window =
-    limit === 0 ? { items: [], channel: channelId(channel) }
-    : page.cursor === undefined ? { items: page.items }
-    : { items: page.items, cursor: page.cursor, channel: channelId(channel) };
-  const response = serveResourcePage(window, channelProjection(channel));
-  response.headers.set("Cache-Control", "no-store");
-  return response;
-}
-
-export function handleChannel(exchange: Exchange, token: string): Response {
-  const { scope, request, url } = exchange;
-  const channel = readChannel(token);
-  if (channel === undefined || !opensChannels(scope.service, channel))
-    return missing();
-  const projection = readSelector(url);
-  if (!projection.ok) return projection.error;
-  return serveChannel(
-    channelDescriptor({
-      channel,
-      serviceDesc: localUrl(scope.base, "bdp/openapi"),
-    }),
-    request,
-    projection.value,
-  );
-}
-
-// `GET /{channel}/-/pull` of a channel an enumeration or a history opened. A
-// pull with no cursor starts at the channel's first item, and its last window
-// carries no cursor.
-export async function handleChannelPull(
-  exchange: Exchange,
-  read: Extract<Read, { kind: "channel-pull" }>,
-): Promise<Response> {
-  const { scope, url } = exchange;
-  const channel = readChannel(read.token);
-  if (channel === undefined) return missing();
-  if (read.transport !== "page")
-    return invalid("Only the page transport is offered");
-  const controls = readPullControls({ url, maxLimit: defaultPageLimit });
-  if (!controls.ok) return controls.error;
-  const { after = channel.origin, from, limit } = controls.value;
-  if (from !== undefined) return invalid("from applies only to the changefeed");
-  const { enumerate, revisions } = scope.service;
-  const result =
-    channel.stream === "enumerate" ?
-      await enumerate?.({
-        after,
-        limit,
-        ...(channel.where === undefined ? {} : { where: channel.where }),
-      })
-    : await revisions?.({ id: channel.id, after, limit });
-  if (result === undefined) return missing();
-  if (!result.ok) return problem(result.error);
-  const { items, cursor } = result.value;
-  return serveResourcePage(
-    cursor === undefined ? { items } : { items, cursor },
-    channelProjection(channel),
-  );
-}
-
-// `GET /{channel}/-/pull` of a stored resource. Only the changefeed is
-// pullable; any other existing resource refuses the pull, and an absent one is
-// not found.
-export async function handlePull(
-  exchange: Exchange,
-  read: Extract<Read, { kind: "pull" }>,
-): Promise<Response> {
-  const { scope, url } = exchange;
-  const { pull } = scope.service;
-  if (!offersPull(scope.service)) return unsupported("pull is unsupported");
-  if (read.id !== changesId || pull === undefined) {
-    if (isReservedId(read.id)) return missing();
-    const target = await scope.service.get({ id: read.id });
-    return target.ok ?
-        problem({ code: "channel-not-pullable" })
-      : problem(target.error);
+): AsyncGenerator<string, undefined> {
+  const { changes, first } = input;
+  let batch = first;
+  let window = windowOf(input.limit);
+  let position = input.after;
+  let remaining = input.limit;
+  for (;;) {
+    if (batch.items.length > 0) yield batch.items.map(changeLine).join("");
+    position = batch.items.at(-1)?.ordinal ?? position;
+    remaining -= batch.items.length;
+    if (remaining <= 0 || batch.items.length < window || position >= batch.head)
+      return;
+    window = windowOf(remaining);
+    const next = await changes({
+      after: position,
+      limit: window,
+      through: batch.head,
+    });
+    if (!next.ok)
+      throw new AppError("internal", "The change log failed mid-read", {
+        cause: next.error,
+      });
+    batch = next.value;
   }
-  if (read.transport !== "page")
-    return invalid("Only the page transport is offered");
-  const controls = readPullControls({ url, maxLimit: defaultPageLimit });
-  if (!controls.ok) return controls.error;
-  const { after, from = 0, limit } = controls.value;
-  const result = await pull({
-    start:
-      after === undefined ?
-        { kind: "ordinal", from }
-      : { kind: "cursor", after },
-    limit,
-  });
-  return result.ok ? serveChangePage(result.value) : problem(result.error);
 }

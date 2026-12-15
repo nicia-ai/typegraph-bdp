@@ -28,12 +28,9 @@ import { type Implementation, readProfiles } from "./conformance-model.ts";
 export const fullPage = { limit: defaultPageLimit } as const;
 export const limitOf = (count: number): PageLimit =>
   pageLimitSchema.parse(count);
-export const wholeFeed = {
-  start: { kind: "ordinal", from: 0 },
-  limit: defaultPageLimit,
-} as const;
-export const feedAfter = (after: PageCursor) =>
-  ({ start: { kind: "cursor", after }, limit: defaultPageLimit }) as const;
+export const wholeFeed = { after: 0, limit: defaultPageLimit } as const;
+export const feedAfter = (after: number) =>
+  ({ after, limit: defaultPageLimit }) as const;
 export const cursorOf = <T>(page: SnapshotPage<T>): PageCursor | undefined =>
   page.cursor;
 

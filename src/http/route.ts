@@ -1,15 +1,18 @@
 import type { ResourceId } from "../contracts.ts";
 import { LIMITS, resourceIdSchema } from "../contracts.ts";
 import { err, ok } from "../result.ts";
-import { CHANNEL_ROOT } from "./channels.ts";
 import type { Input } from "./input.ts";
 import { invalid, missing } from "./responses.ts";
 
-const scopeActions = ["enumerate", "create", "export", "import"] as const;
+const scopeActions = [
+  "enumerate",
+  "changes",
+  "create",
+  "export",
+  "import",
+] as const;
 const resourceActions = [
   "revisions",
-  "pull",
-  "push",
   "call",
   "show",
   "put",
@@ -28,9 +31,7 @@ export type Route =
       action: ResourceAction;
       id: ResourceId;
     }>
-  | Readonly<{ kind: "resource"; id: ResourceId }>
-  // A channel an enumeration or a history opened, named by its token.
-  | Readonly<{ kind: "channel"; token: string; action?: ResourceAction }>;
+  | Readonly<{ kind: "resource"; id: ResourceId }>;
 
 export function localUrl(base: URL, id: string): string {
   const path = id
@@ -40,13 +41,9 @@ export function localUrl(base: URL, id: string): string {
   return new URL(path, base).href;
 }
 
-// A channel id is a token under the channel root, minted by this scope.
-function channelToken(path: string): string | undefined {
-  const prefix = `${CHANNEL_ROOT}/`;
-  return path.startsWith(prefix) && path.length <= LIMITS.channelIdLength ?
-      path.slice(prefix.length)
-    : undefined;
-}
+// A scope action's URL: the left side of the fence is empty at the scope root.
+export const scopeActionUrl = (base: URL, action: ScopeAction): string =>
+  new URL(`-/${action}`, base).href;
 
 function decodeResourcePath(path: string): Input<ResourceId> {
   const segments = path.split("/");
@@ -85,8 +82,6 @@ export function parseRoute(input: {
   if (path === "/bdp/openapi") return ok({ kind: "openapi" });
   const fence = path.lastIndexOf("/-/");
   if (fence < 0) {
-    const channel = channelToken(path.slice(1));
-    if (channel !== undefined) return ok({ kind: "channel", token: channel });
     const id = decodeResourcePath(path.slice(1));
     return id.ok ? ok({ kind: "resource", id: id.value }) : id;
   }
@@ -99,9 +94,6 @@ export function parseRoute(input: {
   }
   const matched = resourceActions.find((candidate) => candidate === action);
   if (matched === undefined) return err(missing());
-  const channel = channelToken(path.slice(1, fence));
-  if (channel !== undefined)
-    return ok({ kind: "channel", token: channel, action: matched });
   const id = decodeResourcePath(path.slice(1, fence));
   return id.ok ?
       ok({ kind: "resource-action", action: matched, id: id.value })

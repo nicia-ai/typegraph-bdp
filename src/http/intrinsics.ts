@@ -3,14 +3,11 @@ import { resourceSchema } from "../contracts.ts";
 import { CORE_AUTHORITY } from "../domain/authority.ts";
 import {
   capabilitiesId,
-  changesId,
   intrinsicDescriptors,
   isIntrinsicId,
 } from "../domain/intrinsic-lifecycle.ts";
 import { isReservedId } from "../domain/resource-id.ts";
-import { offersPull } from "./channels.ts";
 import type { ScopeModel } from "./handler.ts";
-import { localUrl } from "./route.ts";
 
 // Every condition the filter vocabulary names, spelled as its wire `kind`.
 const listConditions = ["compare", "has", "missing", "is-type"] as const;
@@ -31,30 +28,22 @@ export type Intrinsics = Readonly<{
 const store: IntrinsicHolder = { kind: "store" };
 const none: IntrinsicHolder = { kind: "none" };
 
-// Builds the scope's `sys/capabilities` and, when it offers pull, `sys/changes`
-// descriptors. A store that accepts them is configured with them and keeps them
-// and their history; otherwise this handler answers for them from memory.
+// Builds the scope's `sys/capabilities` descriptor. A store that accepts it is
+// configured with it and keeps it and its history; otherwise this handler
+// answers for it from memory.
 export async function openIntrinsics(
-  input: Readonly<{ scope: ScopeModel; base: URL; maxListLimit: PageLimit }>,
+  input: Readonly<{ scope: ScopeModel; maxListLimit: PageLimit }>,
 ): Promise<Intrinsics> {
-  const { scope, base, maxListLimit } = input;
+  const { scope, maxListLimit } = input;
   const model = scope.revisionModel ?? "versioned";
   const capabilities = await intrinsic({
     id: capabilitiesId,
     type: "capabilities",
     body: capabilitiesBody({ scope, model, maxListLimit }),
   });
-  const changes =
-    scope.service.pull === undefined ?
-      undefined
-    : await intrinsic({
-        id: changesId,
-        type: "channel",
-        body: channelBody(base),
-      });
   const configure = scope.service.configureIntrinsics;
   if (configure !== undefined) {
-    await configure(intrinsicDescriptors({ capabilities, changes }));
+    await configure(intrinsicDescriptors({ capabilities }));
     return {
       holderOf: (id) => (isReservedId(id) && !isIntrinsicId(id) ? none : store),
     };
@@ -63,8 +52,6 @@ export async function openIntrinsics(
     holderOf: (id) =>
       !isReservedId(id) ? store
       : id === capabilitiesId ? { kind: "handler", resource: capabilities }
-      : id === changesId && changes !== undefined ?
-        { kind: "handler", resource: changes }
       : none,
   };
 }
@@ -93,9 +80,7 @@ function capabilitiesBody(
             maxLimit: maxListLimit,
           },
         }),
-      ...(offersPull(service) ?
-        { pull: { sse: false, jsonl: false, filter: false, selector: false } }
-      : {}),
+      ...(service.changes === undefined ? {} : { changes: { sse: false } }),
       ...(service.create === undefined ?
         {}
       : {
@@ -117,32 +102,10 @@ function capabilitiesBody(
       : { revisions: { selector: true } }),
     },
     scope: {
-      // An enumeration or a history opens an ephemeral channel to page through.
-      storageClasses:
-        service.enumerate === undefined && service.revisions === undefined ?
-          ["durable"]
-        : ["durable", "ephemeral"],
+      storageClasses: ["durable"],
       revisionModel: model,
       idModel: scope.idModel ?? "permanent",
     },
-  } as const;
-}
-
-// The changefeed is a Core channel member. Core names no member for it, so it
-// takes the path it is served at. Its events are the ChangeEvent schema in the
-// service description this scope serves.
-function channelBody(base: URL) {
-  return {
-    packageAuthority: CORE_AUTHORITY,
-    memberName: changesId,
-    direction: "source",
-    pullSchema: {
-      kind: "json-type",
-      jsonSchema: { kind: "url", url: localUrl(base, "bdp/openapi") },
-      id: "#/components/schemas/ChangeEvent",
-    },
-    retention: "forever",
-    cardinality: "broadcast",
   } as const;
 }
 

@@ -5,7 +5,6 @@ import type {
   IdempotencyKey,
   JsonPatch,
   Metadata,
-  PageCursor,
   PageLimit,
   RequestedId,
   Revision,
@@ -17,7 +16,6 @@ import {
   jsonPatchSchema,
   LIMITS,
   metadataSchema,
-  pageCursorSchema,
   pageLimitSchema,
   provenanceInputSchema,
   requestedIdSchema,
@@ -127,91 +125,64 @@ export const unpinnable = (): Response =>
 export const intrinsicHistory = (): Response =>
   invalid("An intrinsic resource keeps no revision history to pin or page");
 
-// The request that opens an enumeration or a history. Its selection and
-// projection travel once, here, and a `limit` of 0 opens the channel alone.
-// `transport` belongs to `pull` and is not read.
-export function readOpening(options: {
+export type PageControls = Readonly<{ after?: string; limit: PageLimit }>;
+
+// A page of an enumeration or a history: where to continue, if anywhere, and a
+// positive window size. An omitted limit fills the window to the most a page
+// allows, and that most is a ceiling a read pages past, so a larger limit
+// clamps to it.
+export function readPageControls(options: {
   url: URL;
   operation: "enumerate" | "revisions";
   maxLimit: PageLimit;
-}): Input<Readonly<{ limit: number }>> {
+}): Input<PageControls> {
   const { url, operation, maxLimit } = options;
   const query = validateQuery(url, [
+    "after",
     "limit",
-    "transport",
     ...projections,
     ...(operation === "enumerate" ? ["where", "sort"] : []),
   ]);
   if (!query.ok) return query;
   if (url.searchParams.has("sort"))
     return err(invalid("Server-side sort is not offered"));
-  const raw = url.searchParams.get("limit");
-  if (raw === null) return ok({ limit: maxLimit });
-  const count = unsignedInteger(raw);
-  if (count === undefined)
-    return err(invalid("limit must be a nonnegative integer"));
-  return ok({ limit: Math.min(count, maxLimit) });
-}
-
-export type PullControls = Readonly<{
-  after?: PageCursor;
-  from?: number;
-  limit: PageLimit;
-}>;
-
-// A pull carries only a position and a window size: a cursor or a starting
-// ordinal, never both, and neither to start at the channel's first item.
-export function readPullControls(options: {
-  url: URL;
-  maxLimit: PageLimit;
-}): Input<PullControls> {
-  const { url, maxLimit } = options;
-  const query = validateQuery(url, [
-    "after",
-    "from",
-    "limit",
-    "transport",
-    ...projections,
-    "filter",
-    "where",
-  ]);
-  if (!query.ok) return query;
-  if (url.searchParams.has("after") && url.searchParams.has("from"))
-    return err(malformed("after and from are mutually exclusive"));
-  if (
-    [...projections, "filter", "where"].some((name) =>
-      url.searchParams.has(name),
-    )
-  )
-    return err(invalid("A pull carries no selection or projection"));
-  const from = url.searchParams.get("from");
-  const ordinal = from === null ? undefined : unsignedInteger(from);
-  if (from !== null && ordinal === undefined)
-    return err(invalid("from requires a nonnegative integer"));
-  const limit = readPullLimit(url, maxLimit);
+  const limit = readPositiveLimit(url);
   if (!limit.ok) return limit;
+  const window =
+    limit.value === undefined || limit.value > maxLimit ?
+      maxLimit
+    : pageLimitSchema.parse(limit.value);
   const after = url.searchParams.get("after");
-  if (after === null)
-    return ok({
-      ...(ordinal === undefined ? {} : { from: ordinal }),
-      limit: limit.value,
-    });
-  const cursor = pageCursorSchema.safeParse(after);
-  return cursor.success ?
-      ok({ after: cursor.data, limit: limit.value })
-    : err(invalid("after must be a nonempty cursor"));
+  if (after === "") return err(invalid("after must be a nonempty cursor"));
+  return ok({ limit: window, ...(after === null ? {} : { after }) });
 }
 
-// An omitted limit fills the window to the most a pull allows. The most is a
-// ceiling a pull pages past, so a larger limit clamps to it.
-function readPullLimit(url: URL, maxLimit: PageLimit): Input<PageLimit> {
+export type ChangeControls = Readonly<{ after: number; limit?: number }>;
+
+// The change log resumes after an ordinal, from before the first event when
+// none is named, and stops after `limit` events when one is named.
+export function readChangeControls(url: URL): Input<ChangeControls> {
+  const query = validateQuery(url, ["after", "limit"]);
+  if (!query.ok) return query;
+  const raw = url.searchParams.get("after");
+  const after = raw === null ? 0 : unsignedInteger(raw);
+  if (after === undefined)
+    return err(invalid("after must be a nonnegative change ordinal"));
+  const limit = readPositiveLimit(url);
+  if (!limit.ok) return limit;
+  return ok({
+    after,
+    ...(limit.value === undefined ? {} : { limit: limit.value }),
+  });
+}
+
+function readPositiveLimit(url: URL): Input<number | undefined> {
   const raw = url.searchParams.get("limit");
-  if (raw === null) return ok(maxLimit);
+  if (raw === null) return ok(undefined);
   const count = unsignedInteger(raw);
-  if (count === undefined || count < 1)
-    return err(invalid("limit must be a positive integer"));
-  const limit = pageLimitSchema.safeParse(count);
-  return ok(limit.success && limit.data <= maxLimit ? limit.data : maxLimit);
+  return count === undefined || count < 1 ?
+      err(invalid("limit must be a positive integer"))
+    : ok(count);
 }
 
 function unsignedInteger(raw: string): number | undefined {

@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import { z } from "zod";
 
 import {
-  channelDescriptorSchema,
+  changeEventSchema,
   HTTP_STATUS,
   jsonValueSchema,
   resourceSchema,
@@ -10,7 +10,7 @@ import {
 import { CORE_AUTHORITY } from "../../src/domain/authority.ts";
 import { requireDefined } from "../../src/result.ts";
 import type { ConformanceScope } from "./conformance-harnesses.ts";
-import { coreSchema, readPin } from "./conformance-model.ts";
+import { readPin } from "./conformance-model.ts";
 import {
   advertises,
   bodyOf,
@@ -20,6 +20,7 @@ import {
   hasChangefeed,
   invalidParameter,
   isVersioned,
+  linesOf,
   pageOf,
   pageSchema,
   query,
@@ -29,7 +30,8 @@ import {
 const pin = readPin();
 const MISSING_ID = "conformance/absent";
 const unsupported = { status: 405, code: "capability-not-supported" } as const;
-const notPullable = { status: 405, code: "channel-not-pullable" } as const;
+const notAcceptable = { status: 406, code: "not-acceptable" } as const;
+const malformedRequest = { status: 400, code: "malformed-request" } as const;
 
 // Each primitive whose absence from `core` capabilities a request can witness,
 // with a request that would invoke it on the sample.
@@ -53,23 +55,22 @@ const primitives = {
   ],
   delete: (id: string) => [id, { method: "DELETE" }],
   revisions: (id: string) => [`${id}/-/revisions`],
-  pull: (id: string) => [`${id}/-/pull`],
+  changes: () => ["-/changes"],
   call: (id: string) => [`${id}/-/call`, { method: "POST", body: "{}" }],
   export: () => ["-/export"],
   import: () => ["-/import", { method: "POST", body: "" }],
-  push: () => ["sys/changes/-/push", { method: "POST", body: "" }],
 } as const satisfies Readonly<
   Record<string, (id: string) => readonly [string, RequestInit?]>
 >;
 
-// The reads a scope offers on the sample, beyond the point read itself.
-const offeredReads = (scope: ConformanceScope): ReadonlyArray<string> => [
+// The JSON reads a scope offers on the sample: the point read, and the pages
+// it offers.
+const jsonReads = (scope: ConformanceScope): ReadonlyArray<string> => [
   scope.sample.id,
   ...(advertises(scope, "core.enumerate") ? ["-/enumerate"] : []),
   ...(advertises(scope, "core.revisions") ?
     [`${scope.sample.id}/-/revisions`]
   : []),
-  ...(hasChangefeed(scope) ? ["sys/changes", "sys/changes/-/pull"] : []),
 ];
 
 const discovery: Case = async (scope) => {
@@ -79,8 +80,13 @@ const discovery: Case = async (scope) => {
   expect(root.status).toBe(200);
   const link = root.headers.get("link") ?? "";
   expect(link).toContain(`<${base}sys/capabilities>; rel="service-meta"`);
-  expect(link).toContain(`<${base}bdp/openapi>; rel="service-desc"`);
-  expect(link.includes(`<${base}sys/changes>`)).toBe(changes);
+  // The body has no relation for the OpenAPI description; only the header names it.
+  expect(link).toContain(
+    `<${base}bdp/openapi>; rel="service-desc"; type="application/openapi+json"`,
+  );
+  expect(
+    link.includes(`<${base}-/changes>; rel="tag:bdp.dev,2026:rel/changes"`),
+  ).toBe(changes);
   expect(await bodyOf(root, jsonValueSchema)).toStrictEqual({
     version: pin.version,
     revision: pin.commit,
@@ -88,8 +94,7 @@ const discovery: Case = async (scope) => {
     base,
     links: {
       serviceMeta: `${base}sys/capabilities`,
-      serviceDesc: `${base}bdp/openapi`,
-      ...(changes ? { changes: `${base}sys/changes` } : {}),
+      ...(changes ? { changes: `${base}-/changes` } : {}),
     },
   });
   const response = await send("sys/capabilities");
@@ -127,7 +132,12 @@ const pointRead: Case = async (scope) => {
   const resource = await bodyOf(response, resourceSchema);
   expect(resource).toMatchObject({ id: { id: sample.id }, type: sample.type });
   const tag = response.headers.get("etag");
-  for (const path of ["", "bdp/openapi", ...offeredReads(scope)]) {
+  for (const path of [
+    "",
+    "bdp/openapi",
+    ...jsonReads(scope),
+    ...(hasChangefeed(scope) ? ["-/changes"] : []),
+  ]) {
     const summary = (reply: Response) => ({
       path,
       status: reply.status,
@@ -150,7 +160,9 @@ const pointRead: Case = async (scope) => {
     status: 404,
     code: "resource-not-found",
   });
-  expect((await send(`${sample.id}/-/unknown`)).status).toBe(404);
+  // Core retired pull and push, so neither names an action any longer.
+  for (const action of ["unknown", "pull", "push"])
+    expect((await send(`${sample.id}/-/${action}`)).status).toBe(404);
   const pinned = await send(`${sample.id}?revision=${String(resource.id.rev)}`);
   if (isVersioned(scope)) {
     expect(tag).toBe(`"${String(resource.id.rev)}"`);
@@ -176,9 +188,14 @@ const unoffered: Case = async (scope) => {
   expect(await read(scope, scope.sample.id)).toStrictEqual(before);
 };
 
+const varies = (response: Response): ReadonlyArray<string> =>
+  (response.headers.get("vary") ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase());
+
 const negotiation: Case = async (scope) => {
   const { send } = scope;
-  for (const path of offeredReads(scope)) {
+  for (const path of jsonReads(scope)) {
     for (const accept of [
       "application/json, text/event-stream;q=0",
       "text/event-stream;q=0.3, application/json;q=0.8",
@@ -195,24 +212,16 @@ const negotiation: Case = async (scope) => {
     const refused = await send(path, {
       headers: { accept: "application/json;q=0, */*;q=1" },
     });
-    expect({ path, status: refused.status }).toStrictEqual({
-      path,
-      status: 406,
-    });
-    // A served page and a refused transport share a URI, so caches must key
-    // on the headers that chose between them.
-    for (const response of [await send(path), refused]) {
-      const varied = (response.headers.get("vary") ?? "")
-        .split(",")
-        .map((name) => name.trim().toLowerCase());
-      const missing = ["accept", "transport"].filter(
-        (name) => !varied.includes(name),
-      );
-      expect({ path, missing }).toStrictEqual({ path, missing: [] });
-    }
+    // A served read and a refused one share a URI, so caches key on Accept,
+    // and on the cause each reflects.
+    for (const response of [await send(path), refused])
+      expect({ path, varies: varies(response) }).toStrictEqual({
+        path,
+        varies: ["accept", "bdp-cause"],
+      });
+    await expectProblem(refused, notAcceptable, path);
   }
 };
-
 const selectorRefusals = [
   "include=/body&select=%7B%7D",
   "include=",
@@ -284,17 +293,36 @@ const pageSelector: Case = async (scope) => {
     projectedPage,
   );
   expect(first.items).toHaveLength(1);
-  // The projection travels once, on the opening request, and holds for every
-  // window the channel serves.
-  const rest = await bodyOf(
-    await send(
-      `${String(first.channel)}/-/pull?after=${encodeURIComponent(String(first.cursor))}`,
-    ),
-    projectedPage,
-  );
-  expect(rest.items.length).toBeGreaterThan(0);
-  for (const item of [...first.items, ...rest.items])
-    expect(Object.keys(item).toSorted()).toStrictEqual(["id", "type"]);
+  // A cursor carries the projection, whether the next page repeats it, in
+  // either of its encodings, or sends `after` alone.
+  const after = `after=${encodeURIComponent(requireDefined(first.cursor, "cursor"))}`;
+  const pages = [first];
+  for (const repeated of [
+    "",
+    "&include=/type",
+    `&${query("select", { include: ["/type"] })}`,
+  ])
+    pages.push(
+      await bodyOf(
+        await send(`-/enumerate?limit=1&${after}${repeated}`),
+        projectedPage,
+      ),
+    );
+  for (const page of pages) {
+    expect(page.items).toHaveLength(1);
+    for (const item of page.items)
+      expect(Object.keys(item).toSorted()).toStrictEqual(["id", "type"]);
+  }
+  for (const differing of [
+    "include=/body",
+    "omit=/type",
+    query("select", { omit: ["/body"] }),
+  ])
+    await expectProblem(
+      await send(`-/enumerate?${after}&${differing}`),
+      invalidParameter,
+      differing,
+    );
   await expectProblem(
     await send("-/enumerate?include=/body&expand=author"),
     invalidParameter,
@@ -322,45 +350,25 @@ const directives = (response: Response): ReadonlyArray<string> =>
 
 const pages: Case = async (scope) => {
   const { sample, send, profile } = scope;
-  // `transport` belongs to `pull`; an opening request does not read it.
-  const opened = await send("-/enumerate?limit=1", {
-    headers: { transport: "jsonl" },
-  });
+  const opened = await send("-/enumerate?limit=1");
   expect(opened.status).toBe(HTTP_STATUS.OK);
   expect(directives(opened)).toContain("no-store");
   const first = await bodyOf(opened, pageSchema);
   expect(first.items).toHaveLength(1);
-  const channel = requireDefined(
-    first.channel,
-    "A partial answer names a channel",
-  );
-  const after = encodeURIComponent(requireDefined(first.cursor, "cursor"));
-  const second = await bodyOf(
-    await send(`${channel}/-/pull?limit=1&after=${after}`),
-    pageSchema,
-  );
-  expect(second.channel).toBeUndefined();
-  expect(second.items.map(({ id }) => id.id)).not.toContain(
-    first.items[0]?.id.id,
-  );
-  // The channel holds every match from the first, so a pull with no cursor
-  // starts there, and its last window carries no cursor.
+  const after = `after=${encodeURIComponent(requireDefined(first.cursor, "A partial page carries a cursor"))}`;
+  // A page continues at its own URL, and the next one starts past the last.
+  const second = await send(`-/enumerate?limit=1&${after}`);
+  expect(directives(second)).toContain("no-store");
+  expect(
+    (await bodyOf(second, pageSchema)).items.map(({ id }) => id.id),
+  ).not.toContain(first.items[0]?.id.id);
   const whole = await drain(scope, "-/enumerate");
-  const fromStart = await drain(scope, "-/enumerate?limit=0");
-  expect(fromStart.map(({ id }) => id.id)).toStrictEqual(
+  const paged = await drain(scope, "-/enumerate?limit=1");
+  expect(paged.map(({ id }) => id.id)).toStrictEqual(
     whole.map(({ id }) => id.id),
   );
   const fitted = await bodyOf(await send("-/enumerate"), pageSchema);
-  expect({ cursor: fitted.cursor, channel: fitted.channel }).toStrictEqual({
-    cursor: undefined,
-    channel: undefined,
-  });
-  const none = await bodyOf(await send("-/enumerate?limit=0"), pageSchema);
-  expect({
-    items: none.items,
-    cursor: none.cursor,
-    named: none.channel !== undefined,
-  }).toStrictEqual({ items: [], cursor: undefined, named: true });
+  expect(fitted.cursor).toBeUndefined();
   const byType = [{ kind: "is-type", type: { type: sample.type } }];
   const byField = [
     { kind: "compare", field: ["type"], op: "eq", value: sample.type },
@@ -373,6 +381,7 @@ const pages: Case = async (scope) => {
     expect(typed.map(({ id }) => id.id)).toContain(sample.id);
     for (const item of typed) expect(item.type).toBe(sample.type);
   }
+  await carriedSelection(scope, byType);
   await expectProblem(
     await send(
       `-/enumerate?${query("where", [{ kind: "has", field: ["title"] }])}`,
@@ -396,104 +405,59 @@ const pages: Case = async (scope) => {
     invalidParameter,
     "an empty field path",
   );
-  await channelPulls(scope, channel);
-  // An opening request carries its selection and a window size only: where
-  // to resume belongs to the pull of the channel it names.
-  const openings = [
+  const reads = [
     "-/enumerate",
     ...(advertises(scope, "core.revisions") ?
       [`${sample.id}/-/revisions`]
     : []),
   ];
-  for (const path of openings) {
-    await expectProblem(await send(`${path}?limit=-1`), invalidParameter, path);
-    for (const control of ["from=2", "after=next"])
+  for (const path of reads) {
+    for (const refused of ["limit=0", "limit=-1", "after=", "after=next"])
       await expectProblem(
-        await send(`${path}?${control}`),
-        { status: 400, code: "malformed-request" },
-        `${path}?${control}`,
-      );
-  }
-  if (hasChangefeed(scope)) {
-    const feed = await send("sys/changes/-/pull?from=0&limit=2");
-    expect(
-      (await bodyOf(feed, z.looseObject({ cursor: z.string() }))).cursor,
-    ).toBeTruthy();
-    await expectProblem(await send("sys/changes/-/pull?from=0&after=next"), {
-      status: 400,
-      code: "malformed-request",
-    });
-    if (!advertises(scope, "core.pull.selector"))
-      await expectProblem(
-        await send("sys/changes/-/pull?from=0&include=/type"),
+        await send(`${path}?${refused}`),
         invalidParameter,
+        `${path}?${refused}`,
+      );
+    for (const retired of ["from=2", "transport=page"])
+      await expectProblem(
+        await send(`${path}?${retired}`),
+        malformedRequest,
+        `${path}?${retired}`,
       );
   }
+  // A cursor continues only the read it came from.
+  if (advertises(scope, "core.revisions"))
+    await expectProblem(
+      await send(`${sample.id}/-/revisions?${after}`),
+      invalidParameter,
+      "an enumeration cursor on a history",
+    );
 };
 
-// A pull of a channel an enumeration opened: its descriptor, the transports it
-// refuses, and the cursors and tokens it never issued.
-async function channelPulls(
+// A cursor carries the filter its first page read: `after` alone continues
+// it, the same filter repeated continues it, and a different one is refused.
+// Every resource has a type, so the filter matches more than one page.
+async function carriedSelection(
   scope: ConformanceScope,
-  channel: string,
+  other: unknown,
 ): Promise<void> {
   const { send } = scope;
-  const shown = await send(channel);
-  expect(directives(shown)).toContain("no-store");
-  const descriptor = await bodyOf(shown, channelDescriptorSchema);
-  expect(descriptor).toMatchObject({
-    id: { id: channel },
-    type: "channel",
-    storageClass: "ephemeral",
-    authority: { scope: "uri", id: CORE_AUTHORITY.id },
-    body: { direction: "source", finite: true },
-  });
-  expect(
-    coreSchema("Channel").safeParse(descriptor.body).error,
-  ).toBeUndefined();
-  for (const transport of ["jsonl", "sse"]) {
-    if (advertises(scope, `core.pull.${transport}`)) continue;
-    await expectProblem(
-      await send(`${channel}/-/pull`, { headers: { transport } }),
-      invalidParameter,
-      `${channel} as ${transport}`,
-    );
-  }
-  // The header and the query are one parameter, so two values conflict.
-  await expectProblem(
-    await send(`${channel}/-/pull?transport=jsonl`, {
-      headers: { transport: "page" },
-    }),
-    invalidParameter,
-    "conflicting transport values",
+  const typed = [{ kind: "has", field: ["type"] }];
+  const filtered = `-/enumerate?limit=1&${query("where", typed)}`;
+  const first = await bodyOf(await send(filtered), pageSchema);
+  const after = `after=${encodeURIComponent(requireDefined(first.cursor, "A filter matching every resource pages"))}`;
+  const ids = (items: ReadonlyArray<{ id: { id: string } }>) =>
+    items.map(({ id }) => id.id);
+  const rest = ids(await drain(scope, `-/enumerate?limit=1&${after}`));
+  expect(rest).toStrictEqual(ids(await drain(scope, `${filtered}&${after}`)));
+  expect([...ids(first.items), ...rest]).toStrictEqual(
+    ids(await drain(scope, filtered)),
   );
-  for (const refused of ["from=1", "where=[]", "include=/type"])
-    await expectProblem(
-      await send(`${channel}/-/pull?${refused}`),
-      invalidParameter,
-      refused,
-    );
   await expectProblem(
-    await send(`${channel}/-/pull?after=not-a-cursor`),
+    await send(`-/enumerate?${query("where", other)}&${after}`),
     invalidParameter,
-    "a cursor the channel never issued",
+    "a different filter",
   );
-  for (const forged of [
-    "sys/enumerations/not-a-token",
-    `sys/enumerations/${Buffer.from("{}").toString("base64url")}`,
-  ]) {
-    await expectProblem(
-      await send(`${forged}/-/pull`),
-      { status: 404, code: "resource-not-found" },
-      forged,
-    );
-    await expectProblem(
-      await send(forged),
-      { status: 404, code: "resource-not-found" },
-      forged,
-    );
-  }
-  expect((await send(channel, { method: "DELETE" })).status).toBe(405);
 }
 
 const sortRefusal: Case = async (scope) => {
@@ -560,7 +524,7 @@ const methodAllow: Case = async (scope) => {
     ["-/enumerate", "POST", offered("enumerate", reads)],
     ["-/create", "GET", offered("create", ["POST"])],
     [`${sample.id}/-/revisions`, "POST", offered("revisions", reads)],
-    [`${sample.id}/-/pull`, "POST", offered("pull", reads)],
+    ["-/changes", "POST", offered("changes", reads)],
     ["-/export", "GET", []],
     [
       sample.id,
@@ -588,71 +552,89 @@ const methodAllow: Case = async (scope) => {
   }
 };
 
-// `transport` is a parameter of `pull` only, carried by a header whose query
-// spelling selects the same pattern. A bare path is always `show`: it serves
-// JSON only and takes no feed controls. A pull through the fence of a stored
-// resource that is not a source channel refuses it, and a scope without Pull
-// refuses the primitive.
-const transportQuery: Case = async (scope) => {
+// A bare path is always `show`: it takes no page or change controls, and the
+// change log is no resource there.
+const showOnly: Case = async (scope) => {
   const { sample, send } = scope;
-  const plain = await send(sample.id);
-  const reply = async (response: Response) => ({
-    status: response.status,
-    etag: response.headers.get("etag"),
-    body: await response.text(),
-  });
-  const expected = await reply(plain);
-  for (const transport of ["page", "jsonl", "sse"])
-    expect({
-      transport,
-      shown: await reply(await send(sample.id, { headers: { transport } })),
-    }).toStrictEqual({ transport, shown: expected });
-  await expectProblem(await send(`${sample.id}?transport=page`), {
-    status: 400,
-    code: "malformed-request",
-  });
-  await expectProblem(await send(`${sample.id}?limit=1`), {
-    status: 400,
-    code: "malformed-request",
-  });
-  await expectProblem(
-    await send(`${sample.id}/-/pull`),
-    advertises(scope, "core.pull") ? notPullable : unsupported,
-  );
-  if (!hasChangefeed(scope)) return;
-  const feed = "sys/changes/-/pull?from=0";
-  const byHeader = await reply(
-    await send(feed, { headers: { transport: "page" } }),
-  );
-  expect(await reply(await send(`${feed}&transport=page`))).toStrictEqual(
-    byHeader,
-  );
-  expect(await reply(await send(feed))).toStrictEqual(byHeader);
-  for (const transport of ["jsonl", "sse"]) {
-    if (advertises(scope, `core.pull.${transport}`)) continue;
+  for (const control of ["limit=1", "after=1", "transport=page"])
     await expectProblem(
-      await send(`${feed}&transport=${transport}`),
-      invalidParameter,
-      transport,
+      await send(`${sample.id}?${control}`),
+      malformedRequest,
+      control,
     );
-  }
-  await expectProblem(await send(`${MISSING_ID}/-/pull`), {
+  await expectProblem(await send("sys/changes"), {
     status: 404,
     code: "resource-not-found",
   });
-  const descriptor = await bodyOf(await send("sys/changes"), resourceSchema);
-  expect(descriptor).toMatchObject({
-    id: { id: "sys/changes" },
-    type: "channel",
-    body: { direction: "source", memberName: "sys/changes" },
-  });
+};
+
+// The change log: JSON Lines by default, every event after an ordinal through
+// the head, or the first `limit` of them, never cached, and refused in any
+// format it does not offer.
+const changeLog: Case = async (scope) => {
+  const { send } = scope;
+  if (!hasChangefeed(scope)) return;
+  const whole = await send("-/changes");
+  expect(directives(whole)).toContain("no-store");
+  expect(varies(whole)).toStrictEqual(["accept", "bdp-cause"]);
+  const events = await linesOf(whole, changeEventSchema);
+  expect(events.length).toBeGreaterThan(0);
+  const ordinals = events.map((event) => event.ordinal);
+  expect(ordinals).toStrictEqual(ordinals.toSorted((a, b) => a - b));
+  expect(new Set(ordinals).size).toBe(ordinals.length);
+  const [first] = ordinals;
+  const head = ordinals.at(-1) ?? 0;
   expect(
-    coreSchema("Channel").safeParse(descriptor.body).error,
-  ).toBeUndefined();
-  await expectProblem(await send("sys/changes?from=0"), {
-    status: 400,
-    code: "malformed-request",
-  });
+    await linesOf(
+      await send(`-/changes?after=${String(head)}`),
+      changeEventSchema,
+    ),
+  ).toStrictEqual([]);
+  expect(
+    await linesOf(
+      await send(`-/changes?after=${String(head + 1)}`),
+      changeEventSchema,
+    ),
+  ).toStrictEqual([]);
+  expect(
+    await linesOf(await send("-/changes?after=0&limit=1"), changeEventSchema),
+  ).toStrictEqual(events.slice(0, 1));
+  expect(
+    await linesOf(
+      await send(`-/changes?after=${String(first)}`),
+      changeEventSchema,
+    ),
+  ).toStrictEqual(events.slice(1));
+  for (const accept of ["*/*", "application/*", "application/jsonl"])
+    expect(
+      await linesOf(
+        await send("-/changes", { headers: { accept } }),
+        changeEventSchema,
+      ),
+    ).toStrictEqual(events);
+  const live = advertises(scope, "core.changes.sse=true");
+  for (const accept of [
+    "application/json",
+    "text/plain",
+    ...(live ? [] : ["text/event-stream"]),
+  ])
+    await expectProblem(
+      await send("-/changes", { headers: { accept } }),
+      notAcceptable,
+      accept,
+    );
+  for (const refused of ["limit=0", "limit=-1", "after=-1", "after=next"])
+    await expectProblem(
+      await send(`-/changes?${refused}`),
+      invalidParameter,
+      refused,
+    );
+  for (const unknown of ["from=1", "where=[]", "include=/type"])
+    await expectProblem(
+      await send(`-/changes?${unknown}`),
+      malformedRequest,
+      unknown,
+    );
 };
 
 export const readCases: Readonly<Record<string, Case>> = {
@@ -667,5 +649,6 @@ export const readCases: Readonly<Record<string, Case>> = {
   "wire.conditional-get": conditionalGet,
   "wire.intrinsic-history": intrinsicHistory,
   "wire.method-allow": methodAllow,
-  "wire.transport-query": transportQuery,
+  "wire.show-only": showOnly,
+  "wire.changes": changeLog,
 };

@@ -128,7 +128,7 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
     );
   });
 
-  it("matches an intrinsic by type only while it is active", async () => {
+  it("lists an intrinsic by type once, however often it is configured", async () => {
     const baseUrl = "https://example.test/scope/";
     const listed = async (
       service: Pick<BdpStore, "get"> & Partial<BdpStore>,
@@ -149,15 +149,13 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
       return page.items.map((item) => item.id.id);
     };
     await withStore(engine.open(), async (store) => {
-      expect(await listed(store, "channel")).toStrictEqual(["sys/changes"]);
       expect(await listed(store, "capabilities")).toStrictEqual([
         "sys/capabilities",
       ]);
-      // Served without a changefeed, the channel descriptor is withdrawn.
-      const { pull: _withdrawn, ...withoutFeed } = store;
-      expect(await listed(withoutFeed, "channel")).toStrictEqual([]);
-      // Restored, it is listed once, not once per activation.
-      expect(await listed(store, "channel")).toStrictEqual(["sys/changes"]);
+      // Configured again, it is listed once, not once per activation.
+      expect(await listed(store, "capabilities")).toStrictEqual([
+        "sys/capabilities",
+      ]);
     });
   });
 });

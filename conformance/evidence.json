@@ -5,6 +5,12 @@
     "implementations": ["durable-object"],
     "observation": "The standalone Worker routes to its scope's object, which is evicted and reopened from its own SQLite storage through the scope opener the control plane's stores share; over HTTP the test verifies original create replay, idempotent retirement, immutable get and history by revision, and a resumed delete event with linked provenance."
   },
+  "graph.cursor": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope on SQLite > binds a cursor to its filter and refuses one it did not issue",
+    "implementations": ["graph"],
+    "observation": "A continuation that repeats a different filter, a malformed cursor, a position the scope did not sign, and a token whose carried filter was altered are each refused 400."
+  },
   "graph.pages": {
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
@@ -88,7 +94,7 @@
   "wire.accept": {
     "case": "negotiates acceptable representations on every read it offers",
     "requires": [],
-    "observation": "Point reads and every advertised Enumerate, Revisions and changefeed Pull accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406, and name Accept and transport in Vary whether they serve or refuse."
+    "observation": "Point reads and every advertised Enumerate and Revisions accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406 not-acceptable, and name Accept and BDP-Cause in Vary whether they serve or refuse."
   },
   "wire.authority": {
     "case": "resolves registered media types and canonicalizes only protocol references",
@@ -107,6 +113,29 @@
       "graph"
     ],
     "observation": "The shared Fetch handler with a stubbed store answers an unauthorized request with the 401 the authorizer returns without calling the store, and serves the authorized read."
+  },
+  "wire.changes": {
+    "case": "streams the change log as JSON Lines and refuses formats it does not offer",
+    "requires": ["core.changes"],
+    "observation": "GET -/changes answers application/jsonl with Cache-Control no-store and Vary on Accept and BDP-Cause: one event a line in strictly increasing ordinal order, nothing after the head or past it, the first event alone at limit 1, and the rest after the first ordinal, alike for an absent Accept, */*, application/* and application/jsonl. JSON, plain text and, where SSE is not advertised, an event stream are refused 406 not-acceptable; limit 0, a negative limit and a negative or malformed position are refused 400 invalid-parameter, and from, where and a projection 400 malformed-request."
+  },
+  "wire.changes-abort": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > refuses a first batch the store refuses, and aborts the body when a later one fails",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
+    "observation": "A refusal of the first batch is answered as its Problem before anything is delivered; a fault in a later batch is reported with the request's cause and errors the body, so no completion framing follows the prefix."
+  },
+  "wire.changes-batches": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > reads in page-sized batches through the head its first batch observed",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
+    "observation": "Over a log that grows after every read, the handler reads a long change log in page-sized batches, holds every later batch to the head its first observed, and delivers nothing committed after it."
+  },
+  "wire.changes-limit": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > stops after the requested number of events, across batches",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
+    "observation": "A limit past one batch is honored exactly, the last batch asking for only the remainder."
   },
   "wire.comparison": {
     "case": "compares filter values by their JSON type, ordering scalars by one total order",
@@ -155,7 +184,7 @@
       "nicia",
       "graph"
     ],
-    "observation": "A success, a 304, a refusal, an authorization rejection and a fault each answer Access-Control-Allow-Origin *, the exposed headers and Vary on Accept and transport."
+    "observation": "A success, a 304, a refusal, an authorization rejection and a fault each answer Access-Control-Allow-Origin *, the exposed headers and Vary on Accept and BDP-Cause."
   },
   "wire.create": {
     "case": "returns a create ref, canonical Location, the caller's cause and a replayable transaction",
@@ -178,7 +207,7 @@
   "wire.discovery": {
     "case": "serves the descriptor, the capabilities its profile declares, and the catalog bytes below the scope base",
     "requires": [],
-    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile, checks that the capabilities document is served under the Core authority pinned at the reported spec revision with its content-digest rev as ETag under either revision model, reads the exact OpenAPI bytes, and answers a sibling path sharing the base prefix as missing."
+    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile: the body links service-meta and, where offered, the changes relation at -/changes, and the header adds the OpenAPI service-desc with its media type. Checks that the capabilities document is served under the Core authority pinned at the reported spec revision with its content-digest rev as ETag under either revision model, reads the exact OpenAPI bytes, and answers a sibling path sharing the base prefix as missing."
   },
   "wire.fence": {
     "case": "separates escaped resource segments from the last raw action fence",
@@ -199,7 +228,7 @@
     "file": "test/unit/wire-regressions.test.ts",
     "test": "TypeGraph {name} BDP wire > enumerates intrinsics whose validator follows their content, without history or changes",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store enumerate both built-in resources and validate the change channel descriptor as a Channel member whose event schema is a JsonType naming the served ChangeEvent schema. Across a configuration change the capabilities rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the changefeed stays empty."
+    "observation": "Fetch handler and actual store enumerate the capabilities document as the one built-in resource. Across a configuration change its rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the change log stays empty."
   },
   "wire.json-depth": {
     "case": "refuses JSON nested past its depth limit as a validation failure",
@@ -214,9 +243,9 @@
       "core.patch",
       "core.delete",
       "core.revisions",
-      "core.pull"
+      "core.changes"
     ],
-    "observation": "Creates, no-op PUTs, patches and deletes one resource; reads 410, the pinned original and three revisions, and resumes the changefeed with exactly the three commits."
+    "observation": "Creates, no-op PUTs, patches and deletes one resource; reads 410, the pinned original and three revisions, and reads the change log after the prior head with exactly the three commits."
   },
   "wire.list-limit": {
     "file": "test/unit/wire-regressions.test.ts",
@@ -260,21 +289,21 @@
     "observation": "GET and HEAD of the root and sys/capabilities answer 200 without consulting an authorizer that refuses everything, while a write to either path and every other read is authorized first."
   },
   "wire.pages": {
-    "case": "honors page controls and refuses controls and transports it does not advertise",
+    "case": "continues pages at their own URL and refuses controls it does not honor",
     "requires": ["core.enumerate"],
-    "observation": "Enumerate answers a first window with Cache-Control no-store, naming a channel and a cursor when more remain, neither when everything fits, and a channel with no items or cursor at limit 0; it ignores a transport header. Pulling the channel from its cursor continues without repeating, pulling it with no cursor yields every match from the first, and its last window carries no cursor. Draining an is-type filter and a root-addressed compare reaches their end. Enumerate refuses a non-envelope root, an empty field path and a negative limit, clamps an over-cap limit to the advertised maximum, and refuses after and from on every opening request. The channel descriptor validates as a Core Channel, ephemeral and finite; its pull refuses unadvertised transports, a header that conflicts with the query, a selection, a projection, from and a cursor it never issued, and a forged token is not found. The changefeed refuses after with from and the selector the profile does not advertise."
+    "observation": "Enumerate answers a first page with Cache-Control no-store and a cursor exactly when more remain; repeating it with after continues without repeating a match, and paging one at a time reaches every match. A cursor carries its filter: after alone continues it, the same filter repeated continues it, and a different one is refused 400. Draining an is-type filter and a root-addressed compare reaches their end. Enumerate refuses a non-envelope root and an empty field path, clamps an over-cap limit to the advertised maximum, and on every offered page read refuses limit 0, a negative limit, an empty or malformed after, the retired from and transport parameters, and an enumeration cursor on a history."
   },
   "wire.pagination-property": {
     "file": "test/unit/tla-conformance.test.ts",
     "test": "Pagination {name} HTTP conformance > matches generated reads interleaved across the same commits",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fast-check interleaves Enumerate and Revisions openings, including limit 0, pulls of the channel each names, and changefeed Pull requests with real writes, and compares the HTTP trace with the bounded page model."
+    "observation": "Fast-check interleaves Enumerate and Revisions reads, first pages and continuations with and without the selection repeated, and change log reads with and without a limit, with real writes, and compares the HTTP trace with the bounded Pagination model."
   },
   "wire.pagination-trace": {
     "file": "test/unit/tla-conformance.test.ts",
-    "test": "Pagination {name} HTTP conformance > matches real HTTP cursors across writes, filter changes, caps, and feed edges",
+    "test": "Pagination {name} HTTP conformance > matches real HTTP pages across writes, selections, caps and the change log",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Actual store through the Fetch HTTP handler; a scripted trace opens enumerations and histories, pulls the channels they name across intervening writes, and pages the changefeed across writes, changed filters, limits and feed edges against the Pagination model."
+    "observation": "Actual store through the Fetch HTTP handler; a scripted trace reads enumerations and histories and continues them at the same URL across intervening writes, with the selection carried or repeated, and reads the change log across writes, limits and positions past the head, against the Pagination model."
   },
   "wire.patch": {
     "case": "refuses the wrong PATCH media type and invalid guards before mutation",
@@ -304,17 +333,17 @@
   "wire.selector-pages": {
     "case": "projects every page item and refuses selectors it does not honor",
     "requires": ["core.enumerate.selector=true"],
-    "observation": "Projects every Enumerate item, through the first answer and the channel it names, and, where Revisions advertises selectors, every history item; refuses expansion and malformed pointers."
+    "observation": "Projects every Enumerate item on its first page and on continuations that send after alone or repeat the projection in either encoding, and refuses a continuation that sends another projection; where Revisions advertises selectors, projects every history item; refuses expansion and malformed pointers."
+  },
+  "wire.show-only": {
+    "case": "takes no page or change controls on show",
+    "requires": [],
+    "observation": "A show of the sample refuses limit, after and the retired transport parameter 400 malformed-request, and the retired changefeed descriptor path is not found."
   },
   "wire.sort-refusal": {
     "case": "declines a SortKey when sorting is unadvertised",
     "requires": ["core.enumerate.sort=false"],
-    "observation": "A List sort parameter using the current direction field is refused with invalid-parameter."
-  },
-  "wire.transport-query": {
-    "case": "selects a pull transport alike from the header and the query, and reads none on show",
-    "requires": [],
-    "observation": "A show of the sample answers identically whatever transport header it carries, and refuses a transport query or a feed control 400 malformed-request. The sample pull fence is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not. Where a changefeed is kept, its pull answers alike with the page transport in the header, in the query and omitted, refuses an unadvertised streamed transport, and an absent channel is not found; the bare changefeed path reads the channel descriptor, which validates as a Core Channel with memberName sys/changes, and refuses feed controls."
+    "observation": "An Enumerate sort parameter using the current direction field is refused with invalid-parameter."
   },
   "wire.unoffered": {
     "case": "refuses every core primitive it does not advertise without changing state",

@@ -53,7 +53,7 @@ function client(phase: string, response: Reply): Client {
 }
 
 async function readDurable(store: BdpStore, scenario: Scenario) {
-  const changes = success(await store.pull(wholeFeed)).items;
+  const changes = success(await store.changes(wholeFeed)).items;
   const createdOrUpdated = changes.flatMap((event) => {
     if (event.kind === "created") return [event.representation];
     if (event.kind === "updated") return [event.content.representation];

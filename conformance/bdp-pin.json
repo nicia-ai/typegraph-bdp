@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "00080a9f404792bf73d5213c0998ff3213ab18b5",
-  "canonicalSourceRevision": "0f3822709c535a85a5176658bc5c9f75ea7eb8f7",
+  "commit": "66ccf60df424f671c603c1e5c3b88fd8c8f4d026",
+  "canonicalSourceRevision": "dba1951ff60d06331c533364fb98f7755d4fe97a",
   "version": "0.2.3",
   "stage": "draft",
   "files": [
@@ -9,36 +9,36 @@
       "path": "specs/src/core/core.lumen.md",
       "local": "core.lumen.md",
       "authority": "normative",
-      "gitBlob": "4092cbb5704e6b45a2a12eebb6f59100b81f679f",
-      "sha256": "49f0675a142d05e311da25655d449148b9440e05689a2cd9cf41b1196a590a50"
+      "gitBlob": "b7fdbc0aa70770567e85fd80a614b0f2438b8aa3",
+      "sha256": "e90c88b73b89850f4bbf71347a15cd7d8cd937781e317d739efc9c1d705c5501"
     },
     {
       "path": "specs/generated/core.lumen",
       "local": "core.lumen",
       "authority": "extract",
-      "gitBlob": "61b90b6bdd9949ff4dcd8adc2e5d4b81d2b3973a",
-      "sha256": "2a63109f0b990646fbd7a7780960d36f4fde13b0921e80223e0e21414978e19c"
+      "gitBlob": "121c5ddbd8111e17bd270e290d4ce9a06dbdf19b",
+      "sha256": "25e3ea1f4457beb39adac167b2570d3f51953209fcd7884ddd14a2266f5c87ce"
     },
     {
       "path": "specs/src/bdp.md",
       "local": "bdp.md",
       "authority": "narrative",
-      "gitBlob": "c36455719b88f8347d826dc50bad885f110209eb",
-      "sha256": "29c722b92120ddef519e752ac65ac4191b02e7ec23d8978f98b0d7ea29634385"
+      "gitBlob": "2b02af7cf6b58bc69c67da65f0334f6e6e34cfca",
+      "sha256": "f1e236d4def9096291a4d5d567d4ca6d50fb099c7d247e5185c49afa3a1bbc79"
     },
     {
       "path": "specs/generated/openapi/core.openapi.json",
       "local": "core.openapi.json",
       "authority": "generated",
-      "gitBlob": "0284566fe554c6847b76e9577343308c573f9b67",
-      "sha256": "6ef50e78771b433ff86464951b6dba332ff82380cf8272cecb7b436eb5e67eb3"
+      "gitBlob": "dc77a64dbf3858ff18839609ffe5af8078128ffc",
+      "sha256": "4fb0c701a73c437d36a14b1b11a51bd5042dd73db0e897a756833ebce015732f"
     },
     {
       "path": "specs/generated/schema/core.schema.json",
       "local": "core.schema.json",
       "authority": "generated",
-      "gitBlob": "764007df0d90d702e04ccd66ce4003db0356d189",
-      "sha256": "911602fb65b68d5e02e23abb7b8d2a0d85c50697b70dfe04f1e459a1e5009f0c"
+      "gitBlob": "8296dbf52c6e62f571324bdf8a3d1c3f8a7d0d16",
+      "sha256": "93859cc0e39dec2b5ab8c3d017f0167c6796b9c1176f18d0f14d05273355ad48"
     },
     {
       "path": "LICENSE",

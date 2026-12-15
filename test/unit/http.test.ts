@@ -100,7 +100,7 @@ describe("the BDP handler over a stubbed store", () => {
     for (const [path, method] of [
       ["sys/capabilities", "PUT"],
       ["", "POST"],
-      ["sys/changes", "GET"],
+      ["-/changes", "GET"],
       ["item", "GET"],
     ] as const)
       expect({

@@ -24,7 +24,7 @@ import {
 import { err, ok, type Result } from "../../result.ts";
 import type {
   BdpStore,
-  ChangePage,
+  ChangeBatch,
   SnapshotPage,
   SnapshotRequest,
 } from "../../store.ts";
@@ -187,7 +187,6 @@ export async function enumeratePage(
           },
           key,
         ),
-      origin: encodeCursor({ ...stream, snapshot, intrinsicSnapshot }, key),
     }),
   );
 }
@@ -254,49 +253,32 @@ export async function revisionsPage(
           },
           key,
         ),
-      origin: encodeCursor(
-        { ...stream, snapshot, intrinsicSnapshot, afterOrdinal: 0 },
-        key,
-      ),
     }),
   );
 }
 
-export async function pullPage(
+// The change log through the bound this read observes. Gaps are legal, so a
+// batch shorter than its limit may still end before that bound.
+export async function changesPage(
   tx: GraphTransaction,
-  input: Parameters<BdpStore["pull"]>[0],
-): Promise<Result<ChangePage, Fault>> {
-  const { start, limit } = input;
-  if (
-    start.kind === "ordinal" &&
-    (!Number.isSafeInteger(start.from) || start.from < 0)
-  ) {
+  input: Parameters<BdpStore["changes"]>[0],
+): Promise<Result<ChangeBatch, Fault>> {
+  const { after, limit, through } = input;
+  if (!Number.isSafeInteger(after) || after < 0) {
     return err({
       code: "invalid-parameter",
-      detail: "from must be a non-negative ordinal",
+      detail: "after must be a nonnegative change ordinal",
     });
   }
-  const { key, ordinal } = await scopeState(tx);
-  const stream = { stream: "changes", selection: "sys/changes" } as const;
-  const decoded =
-    start.kind === "ordinal" ?
-      ok({ afterOrdinal: Math.max(0, start.from - 1) })
-    : decodeCursor({ key, token: start.after, stream });
-  if (!decoded.ok) return decoded;
-  const position = decoded.value.afterOrdinal;
+  const head = through ?? (await scopeState(tx)).ordinal;
   const rows = await tx
     .query()
     .from("BdpRevision", "r")
-    .whereNode("r", (r) => r.ordinal.gt(position))
+    .whereNode("r", (r) => r.ordinal.gt(after))
+    .whereNode("r", (r) => r.ordinal.lte(head))
     .orderBy("r", "ordinal", "asc")
     .limit(limit)
     .select(({ r }) => r)
     .execute();
-  const items = rows.map(changeEventOf);
-  const afterOrdinal = items.at(-1)?.ordinal ?? position;
-  return ok({
-    items,
-    head: afterOrdinal >= ordinal,
-    cursor: encodeCursor({ ...stream, afterOrdinal }, key),
-  });
+  return ok({ items: rows.map(changeEventOf), head });
 }

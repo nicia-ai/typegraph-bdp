@@ -1,6 +1,5 @@
 import { HTTP_STATUS } from "../contracts.ts";
 import { assertNever } from "../result.ts";
-import { offersPull } from "./channels.ts";
 import type { ScopeModel } from "./handler.ts";
 import type { Route } from "./route.ts";
 
@@ -17,18 +16,14 @@ function allowedAt(route: Route, service: Service): ReadonlyArray<string> {
     case "scope-action":
       return (
         route.action === "enumerate" && service.enumerate !== undefined ? reads
+        : route.action === "changes" && service.changes !== undefined ? reads
         : route.action === "create" && service.create !== undefined ? ["POST"]
         : []
       );
     case "resource-action":
-      return (
-          (route.action === "revisions" && service.revisions !== undefined) ||
-            (route.action === "pull" && offersPull(service))
-        ) ?
+      return route.action === "revisions" && service.revisions !== undefined ?
           reads
         : [];
-    case "channel":
-      return route.action === undefined || route.action === "pull" ? reads : [];
     case "resource":
       return [
         ...reads,

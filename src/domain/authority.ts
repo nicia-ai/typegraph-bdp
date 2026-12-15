@@ -12,7 +12,7 @@ import { isJsonArray, isJsonObject } from "./json.ts";
 
 // The Core revision this provider implements, which its discovery document
 // reports as `revision`.
-export const SPEC_REVISION = "00080a9f404792bf73d5213c0998ff3213ab18b5";
+export const SPEC_REVISION = "66ccf60df424f671c603c1e5c3b88fd8c8f4d026";
 
 // The authority that defines Core's own types: the generated core document,
 // pinned to the revision implemented.
@@ -52,7 +52,6 @@ const CORE_TYPES: ReadonlySet<string> = new Set([
   "beadtype",
   "beadtype/relationship-type",
   "operation",
-  "channel",
   "alias",
   "capabilities",
   "content",

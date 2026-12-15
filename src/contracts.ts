@@ -11,9 +11,6 @@ export const LIMITS = {
   requestContextBytes: 16_384,
   jsonDepth: 128,
   idLength: 256,
-  // A channel id is minted by the scope, never written by a client, and
-  // carries what opened the channel, so it runs to a URL path's budget.
-  channelIdLength: 4096,
   typeLength: 256,
 } as const;
 
@@ -211,16 +208,6 @@ export const resourceSchema = z.union([
 ]);
 export type Resource = z.infer<typeof resourceSchema>;
 
-// The descriptor of a channel an enumeration or a history opened.
-export const channelDescriptorSchema = resourceObject
-  .extend({
-    id: z
-      .strictObject({ id: z.string().min(1).max(LIMITS.channelIdLength) })
-      .readonly(),
-  })
-  .readonly();
-export type ChannelDescriptor = z.infer<typeof channelDescriptorSchema>;
-
 export const deleteResultSchema = z
   .strictObject({
     rev: tokenSchema.optional(),
@@ -369,10 +356,9 @@ export const faultSchema = z
       "limit-exceeded",
       "rate-limited",
       "capability-not-supported",
-      "channel-not-pullable",
-      "channel-not-pushable",
       "unsupported-media-type",
       "temporarily-unavailable",
+      "not-acceptable",
     ]),
     detail: z.string().optional(),
   })

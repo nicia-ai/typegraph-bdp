@@ -19,33 +19,37 @@ a read or select a write, call the store, and finish the reply with the cross-or
 
 ## Provider port
 
-`src/store.ts` defines `BdpStore`, the typed set of resource and changefeed operations. A read-only provider can supply
+`src/store.ts` defines `BdpStore`, the typed set of resource and change log operations. A read-only provider can supply
 just `get`, which serves `show`. Discovery advertises the available operations using the scope's configured revision
 and ID models. BDP representations, filters, and errors use the shared schemas in `src/contracts.ts`.
 
 The handler's options are a `ScopeModel`: a versioned scope, with permanent IDs, takes any subset of `BdpStore`; an
 unversioned scope takes an `UnversionedStore`, whose `get` accepts no pinned revision and which has no history,
-changefeed, write, or intrinsic primitives. So the handler offers history and store-kept intrinsics wherever the store
+change log, write, or intrinsic primitives. So the handler offers history and store-kept intrinsics wherever the store
 has them, and refuses a pinned read on an unversioned scope before the store sees it. It serves an intrinsic only as
 it is now: its rev is a validator for conditional reads, and a pinned read or its history is refused.
 
 Each write returns what happened: a `WriteOutcome` is `committed`, with the ref it left current and its transaction,
 or `unchanged`, for a replayed create or a write equal to the current state. A `DeleteOutcome` is one of those or a
-`dry-run`. Snapshot reads (`enumerate`, `revisions`) return a `SnapshotPage` that names its `origin`, the cursor at
-its first item, and whose last page alone has no cursor; a read without `after` takes a new cut. A
-changefeed read starts at an ordinal or a cursor and every `ChangePage` carries the cursor that resumes it. Revisions,
-page cursors, page limits, and idempotency keys are branded and created only by parsing; the handler fills an omitted
-limit with the read's maximum. A GET is classified once, by `classifyRead` in `src/http/read.ts`, into the discovery
-document, the OpenAPI document, an enumeration, a history read, a changefeed pull, a current or pinned resource read,
-or the descriptor or a pull of a channel an enumeration or a history opened.
+`dry-run`. Snapshot reads (`enumerate`, `revisions`) return a `SnapshotPage` whose last page alone has no cursor; a
+read without `after` takes a new cut. A change read returns the events after an ordinal, up to a limit, with the head
+it read through; a later batch of one delivery passes that head as `through`, so commits made meanwhile wait for the
+next read. Revisions, page cursors, page limits, and idempotency keys are branded and created only by parsing; the
+handler fills an omitted limit with the read's maximum. A GET is classified once, by `classifyRead` in
+`src/http/read.ts`, into the discovery document, the OpenAPI document, an enumeration, a history read, the change log,
+or a current or pinned resource read.
 
-`enumerate` and `revisions` are channel factories, served by `src/http/sequences.ts`. The first answer carries a window
-and, when more remain or `limit` is 0, a channel and a cursor, with `Cache-Control: no-store`. The channel is
-stateless: its id, `sys/enumerations/<token>`, encodes the stream, the selection, the projection and the store's
-signed origin cursor, so a pull resumes at the snapshot cut the opening read took and a pull without `after` starts at
-the first item. Its token is minted, never written by a client, so a channel id may run to `LIMITS.channelIdLength`.
-A forged token is not found; an altered origin or a cursor from another selection fails the store's signature or
-binding check and is refused. The channel is never retired, so its pulls never answer 410.
+`src/http/sequences.ts` serves the three sequence reads. `enumerate` and `revisions` answer a page with
+`Cache-Control: no-store` and a cursor exactly when more remain, and continue at their own URL with `after`. The
+cursor, built in `src/http/continuation.ts`, is stateless: it encodes the read and its target, the filter and the
+projection the first page carried, and the store's signed cursor, so a continuation holds the cut that page read. A
+request that sends `after` alone continues the selection the cursor carries; one that repeats a different filter or
+projection, or names another read or resource, is refused `400`, and so is a cursor whose carried filter was altered,
+since the store's cursor binds its own. Cursors never expire. They are not bound to the caller: `authorize` is an
+opaque decision on each request, with no per-caller view to bind one to. `GET /-/changes` streams the change log as
+JSON Lines, one event a line, through the head its first batch observed or for the first `limit` events. A refusal is
+answered before delivery; a fault in a later batch is reported and errors the body, so the Node bridge cuts the
+connection and a reader never mistakes the prefix for the whole. Server-sent events are not offered.
 Closing a TypeGraph store closes and releases its backend once, however often or concurrently `close` is called.
 
 | Layer | Responsibility |
@@ -55,8 +59,8 @@ Closing a TypeGraph store closes and releases its backend once, however often or
 | `src/adapters/typegraph.ts` | Serve the provider port from any TypeGraph backend: each write is one transaction that replays a keyed create or appends the planned revision and advances the scope, and each read is one snapshot |
 | `src/adapters/typegraph/revision.ts` | Own the durable revision log: build each stored representation, read the latest revision at a cut, and read a revision row as its change event |
 | `src/adapters/typegraph/scope.ts` | Own the scope state (ordinals and cursor key) and the identity and type indexes enumerations read |
-| `src/adapters/typegraph/pages.ts` | Serve enumerations, histories, and changefeed pulls at a snapshot, with signed cursors from `typegraph/cursor.ts` |
-| `src/adapters/typegraph/intrinsics.ts` | Store the scope's own descriptors in their own revision log, outside the changefeed |
+| `src/adapters/typegraph/pages.ts` | Serve enumerations and histories at a snapshot, with signed cursors from `typegraph/cursor.ts`, and change batches through a head |
+| `src/adapters/typegraph/intrinsics.ts` | Store the scope's own descriptors in their own revision log, outside the change log |
 | `src/adapters/typegraph/sqlite.ts` | Open the local SQLite backend, retry calls that meet a busy writer slot, and classify its faults as internal |
 | `src/adapters/typegraph/pglite.ts` | Open an embedded PGlite data directory, admit one process to it at a time, and classify its faults as internal |
 | `src/adapters/typegraph/durable-object.ts` | Open the scope on a Durable Object's embedded SQLite storage, whose transactions TypeGraph runs one at a time, and classify its faults as internal |
@@ -75,7 +79,7 @@ types, and every structured value, is a no-match. Write equality treats an omitt
 local reference and preserves the distinction inside opaque JSON bodies and metadata. Registered media types acquire
 an authority from the bundled IANA registry snapshot when the writer omits one.
 
-Every engine runs the same TypeGraph graph and commit path. The changefeed is the durable revision log read in ordinal
+Every engine runs the same TypeGraph graph and commit path. The change log is the durable revision log read in ordinal
 order: a commit's revision row is its change event, so no separate event is written. A commit reads the scope ordinal
 and writes its successor, so each backend supplies transactions that admit one writer at a time and read from one
 snapshot. SQLite has a single writer slot and PGlite runs one session. On a PostgreSQL server each write takes a
@@ -88,11 +92,11 @@ Enumerations read an indexed inventory in identifier order. An enumeration filte
 from a type index instead: one row per type an identity has held, keyed by the type path and the identity's order key,
 so an exact type is one key and an `is-a` match, the type and every path beneath it, is one key range. Every condition
 is still checked against the state at the snapshot, so the index only narrows which identities are read. A signed
-continuation records the last key, selection, and snapshot, so interleaved writes cannot change what a channel's
-remaining pulls return.
-Revision history uses commit order. Scope
-capabilities and channel descriptors retain their own history across configuration changes and restarts. Their
-activation does not advance the user changefeed. At the head of the feed a cursor can resume when new writes arrive.
+continuation records the last key, selection, and snapshot, so interleaved writes cannot change what its remaining
+pages return.
+Revision history uses commit order. The scope's capabilities document retains its own history across configuration
+changes and restarts; its activation does not advance the change log. A descriptor the configuration no longer names
+is ended in that history.
 
 Domain code has no runtime I/O and adapters depend on the port and domain helpers without importing each other. An
 expected protocol refusal returns a `Result<T, Fault>` and the handler serializes its BDP Problem. Unexpected failures
@@ -103,10 +107,9 @@ failed and `500` otherwise, and it carries no internal detail. [State transition
 Every reply, including preflights, refusals and transport faults, allows any origin and exposes the BDP response
 headers. The handler answers `OPTIONS` before `authorize` because browsers send preflights without credentials.
 Authorization reads request headers such as `Authorization`, never cookies, so the wildcard grants no credentialed
-access. Replies carry `Vary: Accept, transport`: `transport` selects a pull's pattern, and every JSON read refuses an
-`Accept` that excludes JSON with 406. BDP binds `transport` as a header of `pull` only; its query spelling selects the
-same pattern, an omitted one is `page`, and `show`, `enumerate` and `revisions` never read it. `GET` and `HEAD` of the
-root and `sys/capabilities` are answered before `authorize`, as D.2 requires. A channel's events are read through the
-action fence, `GET /{channel}/-/pull`; a bare resource path is always a `show`, so `GET /sys/changes` reads the channel
-descriptor, and a bare read refuses any feed control. Every `405` carries an `Allow` header naming `OPTIONS` and the
-methods the scope offers at that path.
+access. Replies carry `Vary: Accept, BDP-Cause`: every read negotiates its media type in `src/http/negotiation.ts`,
+refusing an `Accept` it cannot satisfy with `406 not-acceptable`, and every reply reflects the cause. `GET` and `HEAD`
+of the root and `sys/capabilities` are answered before `authorize`, as D.2 requires. The root's `Link` header names
+the bundled OpenAPI document as `service-desc`; the descriptor body does not. A bare resource path is always a
+`show`, which takes no page or change control. Every `405` carries an `Allow` header naming `OPTIONS` and the methods
+the scope offers at that path.

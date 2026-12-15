@@ -15,7 +15,7 @@ import {
   ValidationError,
 } from "../errors.ts";
 import { scopeBase } from "../http/discovery.ts";
-import { err, ok, requireDefined, type Result } from "../result.ts";
+import { err, ok, type Result } from "../result.ts";
 import type { UnversionedStore } from "../store.ts";
 import { decodeCursor, encodeCursor } from "./graph-scope/cursor.ts";
 import {
@@ -405,7 +405,7 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
     },
 
     // This scope keeps no snapshots, so a cursor resumes after an identity:
-    // a channel's later reads see the records current when they run.
+    // a continuation reads the records current when it runs.
     async enumerate({ after, limit, where: requested = [] }) {
       const where = anchorFilter(requested, authority.scope);
       const selection = createHash("sha256")
@@ -433,11 +433,6 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
               section: last.section,
               after: last.position,
             }),
-          origin: encodeCursor({
-            selection,
-            section: requireDefined(sections[0], "A scope has no sections").key,
-            after: "",
-          }),
         }),
       );
     },

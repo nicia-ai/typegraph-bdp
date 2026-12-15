@@ -191,7 +191,7 @@ describe("control plane Worker", () => {
     // A missing store's endpoint answers without asking for credentials.
     for (const path of [
       `${randomUUID()}/`,
-      `${randomUUID()}/sys/changes`,
+      `${randomUUID()}/-/changes`,
       "not-a-store/",
     ])
       await expectProblem(await anonymous(`${SERVICE_URL}${path}`), gone, path);
@@ -216,7 +216,7 @@ describe("control plane Worker", () => {
       ["store absent", await send("edge/absent", withCause()), 404],
       [
         "store anonymous",
-        await anonymous(`${endpoint}sys/changes`, withCause()),
+        await anonymous(`${endpoint}-/changes`, withCause()),
         401,
       ],
       ["store discovery", await anonymous(endpoint, withCause()), 200],

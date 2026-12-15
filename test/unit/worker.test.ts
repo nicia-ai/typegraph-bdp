@@ -13,7 +13,7 @@ import { requireDefined } from "../../src/result.ts";
 import {
   bodyOf,
   expectProblem,
-  pageOf,
+  linesOf,
   pageSchema,
 } from "./conformance-wire.ts";
 import {
@@ -33,10 +33,6 @@ const VENDORED_OPENAPI = readFileSync(
   new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
   "utf8",
 );
-const changePageSchema = pageOf(changeEventSchema).required({
-  cursor: true,
-  head: true,
-});
 const TRACED_CAUSE = "traced-cause";
 const traced = { "BDP-Cause": TRACED_CAUSE };
 
@@ -93,7 +89,7 @@ describe("standalone Worker", () => {
         ["absent", await send("edge/absent", { headers: traced }), 404],
         [
           "anonymous",
-          await anonymous(`${SERVICE_URL}sys/changes`, { headers: traced }),
+          await anonymous(`${SERVICE_URL}-/changes`, { headers: traced }),
           401,
         ],
         [
@@ -129,17 +125,10 @@ describe("standalone Worker", () => {
       expect(created.status).toBe(201);
       const original = await bodyOf(created, resourceRefSchema);
       const oldRevision = requireDefined(original.rev, "Original revision");
-      let feed = await bodyOf(
-        await send("sys/changes/-/pull?from=0"),
-        changePageSchema,
-      );
-      while (!feed.head)
-        feed = await bodyOf(
-          await send(
-            `sys/changes/-/pull?after=${encodeURIComponent(feed.cursor)}`,
-          ),
-          changePageSchema,
-        );
+      const head = requireDefined(
+        (await linesOf(await send("-/changes"), changeEventSchema)).at(-1),
+        "The create left no change",
+      ).ordinal;
 
       await runtime
         .getWorker()
@@ -172,10 +161,8 @@ describe("standalone Worker", () => {
         retired: true,
         body: null,
       });
-      const resumed = await send(
-        `sys/changes/-/pull?after=${encodeURIComponent(feed.cursor)}`,
-      );
-      expect((await bodyOf(resumed, changePageSchema)).items).toMatchObject([
+      const resumed = await send(`-/changes?after=${String(head)}`);
+      expect(await linesOf(resumed, changeEventSchema)).toMatchObject([
         {
           kind: "deleted",
           transaction,

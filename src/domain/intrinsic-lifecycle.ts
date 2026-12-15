@@ -6,9 +6,8 @@ import { assertNever, err, ok, type Result } from "../result.ts";
 import { canonicalWritable } from "./resource-value.ts";
 
 export const capabilitiesId = "sys/capabilities";
-export const changesId = "sys/changes";
 
-const intrinsicIds: ReadonlySet<string> = new Set([capabilitiesId, changesId]);
+const intrinsicIds: ReadonlySet<string> = new Set([capabilitiesId]);
 
 // An intrinsic is computed by the service. Its rev validates the current
 // representation; it names no revision a client can pin or page through.
@@ -41,13 +40,10 @@ function descriptorSchema<Id extends string>(id: Id) {
   );
 }
 
-// The descriptors one scope configuration publishes. Every scope describes its
-// capabilities; only a scope with a changefeed describes its channel.
+// The descriptors one scope configuration publishes: every scope describes its
+// capabilities.
 const intrinsicDescriptorsSchema = z
-  .strictObject({
-    capabilities: descriptorSchema(capabilitiesId),
-    changes: descriptorSchema(changesId).optional(),
-  })
+  .strictObject({ capabilities: descriptorSchema(capabilitiesId) })
   .readonly();
 export type IntrinsicDescriptors = z.infer<typeof intrinsicDescriptorsSchema>;
 
@@ -64,8 +60,7 @@ export function intrinsicDescriptors(input: unknown): IntrinsicDescriptors {
 export function configuredIntrinsics(
   descriptors: IntrinsicDescriptors,
 ): ReadonlyArray<VersionedIntrinsic> {
-  const { capabilities, changes } = descriptors;
-  return changes === undefined ? [capabilities] : [capabilities, changes];
+  return [descriptors.capabilities];
 }
 
 export const intrinsicStateSchema = z.discriminatedUnion("phase", [

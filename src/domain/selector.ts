@@ -1,9 +1,4 @@
-import type {
-  ChannelDescriptor,
-  JsonValue,
-  Metadata,
-  Resource,
-} from "../contracts.ts";
+import type { JsonValue, Metadata, Resource } from "../contracts.ts";
 import { isJsonArray, isJsonObject } from "./json.ts";
 import { decodePointer, entry, toJson } from "./resource-value.ts";
 
@@ -82,7 +77,7 @@ function omit(source: JsonValue, selection: Selection): JsonValue | undefined {
 
 // Applies `include` first and then `omit`. `id` and `type` are never dropped.
 export function projectResource(
-  resource: Resource | ChannelDescriptor,
+  resource: Resource,
   projection: ResourceProjection,
 ): ProjectedResource {
   const document = toJson(resource);
