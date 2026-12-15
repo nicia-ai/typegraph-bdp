@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "66ccf60df424f671c603c1e5c3b88fd8c8f4d026",
-  "canonicalSourceRevision": "dba1951ff60d06331c533364fb98f7755d4fe97a",
+  "commit": "334454a4fbece71f7b3c6ec14532acecd91de4b7",
+  "canonicalSourceRevision": "4b47af726718a00be9849a635da90a55fabd6d26",
   "version": "0.2.3",
   "stage": "draft",
   "files": [
@@ -9,15 +9,15 @@
       "path": "specs/src/core/core.lumen.md",
       "local": "core.lumen.md",
       "authority": "normative",
-      "gitBlob": "b7fdbc0aa70770567e85fd80a614b0f2438b8aa3",
-      "sha256": "e90c88b73b89850f4bbf71347a15cd7d8cd937781e317d739efc9c1d705c5501"
+      "gitBlob": "f7892643f09ec07a481a2639c6cfd1d9062da461",
+      "sha256": "5b6ce5f195e4ab17525e69a3c8347d90480407421389ef2a34e9125f0fd8f08c"
     },
     {
       "path": "specs/generated/core.lumen",
       "local": "core.lumen",
       "authority": "extract",
-      "gitBlob": "121c5ddbd8111e17bd270e290d4ce9a06dbdf19b",
-      "sha256": "25e3ea1f4457beb39adac167b2570d3f51953209fcd7884ddd14a2266f5c87ce"
+      "gitBlob": "9ea2789aaae92e9368d6c5c5997b1d2eedf19f80",
+      "sha256": "5226cc6dbe44231e1f5abbab4df9bcb880729d011b6d20276c163ae192a0b799"
     },
     {
       "path": "specs/src/bdp.md",
@@ -30,15 +30,15 @@
       "path": "specs/generated/openapi/core.openapi.json",
       "local": "core.openapi.json",
       "authority": "generated",
-      "gitBlob": "dc77a64dbf3858ff18839609ffe5af8078128ffc",
-      "sha256": "4fb0c701a73c437d36a14b1b11a51bd5042dd73db0e897a756833ebce015732f"
+      "gitBlob": "6624a5f0348c8004a769744f182a4237033ed002",
+      "sha256": "4336fdd7ffb06c15fe852ca45dff5647f5b8c6ddbfcbe254d7d32277ae913db2"
     },
     {
       "path": "specs/generated/schema/core.schema.json",
       "local": "core.schema.json",
       "authority": "generated",
-      "gitBlob": "8296dbf52c6e62f571324bdf8a3d1c3f8a7d0d16",
-      "sha256": "93859cc0e39dec2b5ab8c3d017f0167c6796b9c1176f18d0f14d05273355ad48"
+      "gitBlob": "baf9e84ebbe3c3c9734caee40a0f3537b6c35179",
+      "sha256": "2b6277a7bb1ee243525df6b03f480f78918b62f1ccf4576dc8d729dde457c715"
     },
     {
       "path": "LICENSE",

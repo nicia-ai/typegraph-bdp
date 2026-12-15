@@ -21,7 +21,7 @@ request opens again ([workerd test](../test/unit/worker.test.ts)).
 ## Resource lifecycle
 
 The model follows BDP Core 0.2.3, pinned at commit
-[`66ccf60d`](https://github.com/gastownhall/bdp/blob/66ccf60df424f671c603c1e5c3b88fd8c8f4d026/specs/src/core/core.lumen.md).
+[`334454a4`](https://github.com/gastownhall/bdp/blob/334454a4fbece71f7b3c6ec14532acecd91de4b7/specs/src/core/core.lumen.md).
 It uses one permanent, versioned scope, two resource IDs, two distinct live bodies, and one create replay key.
 A retired ID keeps its tombstone as the final revision. A pinned read can still resolve the tombstone and earlier
 revisions. A token for a different identity or an unminted revision yields `resource-not-found`.

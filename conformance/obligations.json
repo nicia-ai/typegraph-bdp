@@ -1,5 +1,5 @@
 {
-  "commit": "66ccf60df424f671c603c1e5c3b88fd8c8f4d026",
+  "commit": "334454a4fbece71f7b3c6ec14532acecd91de4b7",
   "sources": {
     "declarations": "specs/generated/core.lumen",
     "prose": "specs/src/core/core.lumen.md"
@@ -542,7 +542,7 @@
     },
     {
       "id": "req:cursor-carries-selection",
-      "lines": [1675, 1689],
+      "lines": [1649, 1663],
       "sha256": "d27e9429a95d6724a2d471d540f76414cbf42dd3c95a3363d9143f88e1052a18",
       "requires": ["core.export"],
       "status": "gap",
@@ -550,7 +550,7 @@
     },
     {
       "id": "req:changes-position",
-      "lines": [1734, 1742],
+      "lines": [1708, 1716],
       "sha256": "54c2de897d74f1e5f6da665de7dc3762748d86da109753ab98cbd61c5584e37a",
       "requires": ["core.changes"],
       "status": "covered",
@@ -564,7 +564,7 @@
     },
     {
       "id": "req:changes-delivery",
-      "lines": [1744, 1756],
+      "lines": [1718, 1730],
       "sha256": "9935d78a6de4ac3722b11d28f74cee6604f8a0469eabe378583574b92ff95a75",
       "requires": ["core.changes"],
       "status": "partial",
@@ -578,14 +578,14 @@
     },
     {
       "id": "req:transport-vary-header",
-      "lines": [1758, 1762],
+      "lines": [1732, 1736],
       "sha256": "55b28b00b83cdbec37b012195089ec4665aee7984799956d6dff74c496eb42df",
       "status": "covered",
       "evidence": ["wire.accept", "wire.changes", "wire.cors-replies"]
     },
     {
       "id": "req:read-request-floor-controls-honored",
-      "lines": [1764, 1769],
+      "lines": [1738, 1743],
       "sha256": "14cf5737de9c51729f08fd3c61c0eac992a5684ea8645c9a3731d1c3e126cc19",
       "requires": ["core.enumerate|core.revisions|core.changes"],
       "status": "partial",
@@ -602,55 +602,55 @@
     },
     {
       "id": "req:operation-effect-markers",
-      "lines": [1811, 1815],
+      "lines": [1785, 1789],
       "sha256": "1c06f4004ae44e00a3317d4bd75a5cea692440a5f735af3c7444456fe17b1f07",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:operation-is-resource",
-      "lines": [1817, 1825],
+      "lines": [1791, 1799],
       "sha256": "091e43029e3295663b630c2011fd6df092c01ec9ea4ba5a4fd79b750628d5352",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:reply-outcome-from-signature",
-      "lines": [1921, 1927],
+      "lines": [1899, 1905],
       "sha256": "bd8037dd87d7da4aeb26a6136c0ba158bd5f121a9d02c6b8eae6f2128350f193",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:outcome-open-non-domain-arms",
-      "lines": [1962, 1969],
+      "lines": [1940, 1947],
       "sha256": "c57bb7cbfd1b5992ca34d028e1e2277c9848620b769e1053f674f736cd306250",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:outcome-present-means-settled",
-      "lines": [1971, 1975],
+      "lines": [1949, 1953],
       "sha256": "1b22d45620ad1520f7a85a4f15e20965bcbda3f76789c9dd4ebebd154af1099d",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:outcome-internally-tagged",
-      "lines": [1977, 1984],
+      "lines": [1955, 1962],
       "sha256": "bcd8bd6f7b1c96f2f8c779a07096b9a2aee1a960e5438d96012c123f9834298f",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:problem-rfc9457-members",
-      "lines": [2026, 2032],
+      "lines": [2004, 2010],
       "sha256": "af54b38b9f329c611566dfe5a16d56dd5afb8cea62a061aad6aa78963644cdcd",
       "status": "partial",
       "evidence": [
@@ -664,7 +664,7 @@
     },
     {
       "id": "req:problem-fault-out-of-band",
-      "lines": [2034, 2041],
+      "lines": [2012, 2019],
       "sha256": "2c021031e562552fe6600e69924036371a91f949e20d510e9af637f9c39a38d4",
       "status": "partial",
       "evidence": [
@@ -678,7 +678,7 @@
     },
     {
       "id": "req:problem-http-status-governs",
-      "lines": [2043, 2047],
+      "lines": [2021, 2025],
       "sha256": "d33a5c307660e93ad80847db2b32ff16e7961c48a881aa2fb4833db99b9c0be1",
       "status": "partial",
       "evidence": [
@@ -691,40 +691,48 @@
       "reason": "Selected fault statuses are compared with Problem.status."
     },
     {
+      "id": "req:call-named-arguments",
+      "lines": [2070, 2082],
+      "sha256": "35a28ad35d84e8eaf18cb3e0427126c24284e7ae17117fa68eb22e259e7c4068",
+      "requires": ["core.call"],
+      "status": "gap",
+      "reason": "The provider does not offer Call."
+    },
+    {
       "id": "req:call-dispatch-rule",
-      "lines": [2092, 2099],
+      "lines": [2084, 2091],
       "sha256": "b86f8bdeee97b7a5c84d9d09b49f2e3c7a939d626dbc24be08ebc1fdb7177b9b",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:call-addressed-by-path",
-      "lines": [2101, 2112],
+      "lines": [2093, 2104],
       "sha256": "2aed8c475903fac3968429e8137a94221e2bcfef9dbd0c5c8436ce612f38d157",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:call-success-always-200",
-      "lines": [2114, 2121],
+      "lines": [2106, 2113],
       "sha256": "7e28e842a51a0da444079449b94c46d1dd3794b4920f9175258b038d4da38527",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:call-credential-terminates",
-      "lines": [2123, 2130],
+      "lines": [2115, 2122],
       "sha256": "933217f5ff6fa76dca365a04ae3ebfdf9451e86de628fbf9ba74e3bf3125b162",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:call-sequence-signature",
-      "lines": [2132, 2140],
+      "lines": [2124, 2132],
       "sha256": "4dd71da5c09fadc2fbf3cea78e823dfb68da81789aa8f61e8d857b009d8b7af2",
       "requires": ["core.call"],
       "status": "gap",
@@ -732,7 +740,7 @@
     },
     {
       "id": "req:call-format-selection",
-      "lines": [2142, 2152],
+      "lines": [2134, 2144],
       "sha256": "827ceb6eef45c63b80d4eaaf59012c3655fb0e27f8c14b82ac4bf0e0a2490789",
       "requires": ["core.call"],
       "status": "gap",
@@ -740,7 +748,7 @@
     },
     {
       "id": "req:call-stream-settlement",
-      "lines": [2154, 2179],
+      "lines": [2146, 2171],
       "sha256": "8ecde90459a19fc23d84b2f1d88ccdde203ee4f90c2e4a7828d0f7bb972ba252",
       "requires": ["core.call"],
       "status": "gap",
@@ -748,7 +756,7 @@
     },
     {
       "id": "req:call-stream-retry",
-      "lines": [2181, 2186],
+      "lines": [2173, 2178],
       "sha256": "17dce1bb7baf2a8c748c8c5983ccb63256573d6ea202d9e19cfbdd7efefa4616",
       "requires": ["core.call"],
       "status": "gap",
@@ -756,7 +764,7 @@
     },
     {
       "id": "req:create-closed-input",
-      "lines": [2354, 2366],
+      "lines": [2346, 2358],
       "sha256": "06b06b9d4c19b42ea7d2e5e07dedf38b6671c668969784aaa37ec94f37f86829",
       "requires": ["core.create"],
       "status": "covered",
@@ -764,7 +772,7 @@
     },
     {
       "id": "req:create-idempotency-key",
-      "lines": [2368, 2377],
+      "lines": [2360, 2369],
       "sha256": "6877adef6185e4e182591c402c5ccefefd609ddcfc482a1540192ccbddeb6ebd",
       "requires": ["core.create"],
       "status": "covered",
@@ -778,7 +786,7 @@
     },
     {
       "id": "req:put-full-state-replace",
-      "lines": [2464, 2466],
+      "lines": [2456, 2458],
       "sha256": "005b076df3f032315a8ba98351660ead3631c6d9865163180293051c2cfb8605",
       "requires": ["core.put"],
       "status": "gap",
@@ -786,7 +794,7 @@
     },
     {
       "id": "req:put-no-change-no-revision",
-      "lines": [2468, 2471],
+      "lines": [2460, 2463],
       "sha256": "1a85283857e5a869c3f78cf848742d8a99c0ec84cfeaf84ed67421a70bae0e70",
       "requires": ["core.put"],
       "status": "partial",
@@ -795,7 +803,7 @@
     },
     {
       "id": "req:put-closed-input",
-      "lines": [2473, 2485],
+      "lines": [2465, 2477],
       "sha256": "6106dbd75b2e0c0adc05762c42918186fbb3ebb0e4a03906f420a1fc70604acd",
       "requires": ["core.put"],
       "status": "partial",
@@ -804,7 +812,7 @@
     },
     {
       "id": "req:put-guards-on-request-line",
-      "lines": [2487, 2509],
+      "lines": [2479, 2501],
       "sha256": "9f5566119779ff36d234aec989d42a528bb2956ac469998fd39092c587b931c5",
       "requires": ["core.put"],
       "status": "partial",
@@ -819,7 +827,7 @@
     },
     {
       "id": "req:put-revive",
-      "lines": [2511, 2528],
+      "lines": [2503, 2520],
       "sha256": "023764a6a4dbdb7ec1ee307b98752c3d0bc27fcf8a3c4c1be5d1d13576486b44",
       "requires": ["core.put"],
       "status": "partial",
@@ -828,7 +836,7 @@
     },
     {
       "id": "req:patch-test-failure-precondition",
-      "lines": [2588, 2593],
+      "lines": [2580, 2585],
       "sha256": "cb752e07b5a3327e3e0c5842cdcfef2a8e693353200d098f4f105be7663eeb57",
       "requires": ["core.patch"],
       "status": "covered",
@@ -836,7 +844,7 @@
     },
     {
       "id": "req:patch-non-settable-protected",
-      "lines": [2595, 2607],
+      "lines": [2587, 2599],
       "sha256": "8dc53d0a705c5eef3732a22c9a4b34a0900487f917f33ad0577869132afe6c5c",
       "requires": ["core.patch"],
       "status": "partial",
@@ -845,7 +853,7 @@
     },
     {
       "id": "req:delete-result-wire-body",
-      "lines": [2690, 2696],
+      "lines": [2682, 2688],
       "sha256": "e7b2bb7a15e0a7c4cf644f33418ec56450c628a96f157702c0ca6ee35e6b83f9",
       "requires": ["core.delete"],
       "status": "covered",
@@ -853,7 +861,7 @@
     },
     {
       "id": "req:delete-not-erasure",
-      "lines": [2698, 2707],
+      "lines": [2690, 2699],
       "sha256": "50ce3c7acecd108934bb57628a277ffb60e38a9c326f681f324d7da77c772feb",
       "requires": ["core.delete"],
       "status": "partial",
@@ -862,7 +870,7 @@
     },
     {
       "id": "req:delete-id-reuse-by-id-model",
-      "lines": [2709, 2715],
+      "lines": [2701, 2707],
       "sha256": "dfadbdd9add8332206a9734670184d8a8fdccb047ac96495d53580e8029986e2",
       "requires": ["core.delete"],
       "status": "partial",
@@ -871,7 +879,7 @@
     },
     {
       "id": "req:delete-idempotent-existing-only",
-      "lines": [2717, 2731],
+      "lines": [2709, 2723],
       "sha256": "ccbcd3e690160fcf763529fcb86f397242811081962fa8ca4599f7a226ef8937",
       "requires": ["core.delete"],
       "status": "covered",
@@ -879,7 +887,7 @@
     },
     {
       "id": "req:delete-idempotency-unconditional",
-      "lines": [2733, 2745],
+      "lines": [2725, 2737],
       "sha256": "4d9d3e3f0607e61126957bfee0bbab501073462891907f9107b7d4846277af34",
       "requires": ["core.delete"],
       "status": "covered",
@@ -887,7 +895,7 @@
     },
     {
       "id": "req:delete-retired-target-write-gone",
-      "lines": [2747, 2759],
+      "lines": [2739, 2751],
       "sha256": "d31fc7a3722f82f8c214dd91c701193957758b5eb1e950488aba84952f6fd79a",
       "requires": ["core.delete"],
       "status": "covered",
@@ -895,7 +903,7 @@
     },
     {
       "id": "req:delete-dangle-references-dangle",
-      "lines": [2761, 2770],
+      "lines": [2753, 2762],
       "sha256": "a626dcd5f5aaf061484e56fe4bdee3580767b3851e3131eb70b8306bc211eadb",
       "requires": ["core.delete"],
       "status": "partial",
@@ -904,7 +912,7 @@
     },
     {
       "id": "req:delete-cascade-reaps-or-restricts",
-      "lines": [2772, 2788],
+      "lines": [2764, 2780],
       "sha256": "e59aa3d45a69681aaea4f8e4b06d6494e289a622980fd0fca240f87567b4c2c9",
       "requires": ["core.delete"],
       "status": "gap",
@@ -912,7 +920,7 @@
     },
     {
       "id": "req:delete-dry-run-preview",
-      "lines": [2790, 2797],
+      "lines": [2782, 2789],
       "sha256": "d0f26fac93992c5387ff48b74dab356b105b2fa8bfef61a438aee9cb7f907109",
       "requires": ["core.delete"],
       "status": "covered",
@@ -920,7 +928,7 @@
     },
     {
       "id": "req:enumerate-continuation",
-      "lines": [2877, 2887],
+      "lines": [2869, 2879],
       "sha256": "44c7d368902f665b000cf416dc1c27c260341a2d295855248cfe9831a07e3a08",
       "requires": ["core.enumerate"],
       "status": "partial",
@@ -936,7 +944,7 @@
     },
     {
       "id": "req:enumerate-current-members",
-      "lines": [2889, 2894],
+      "lines": [2881, 2886],
       "sha256": "5038890626e89defacf4762410207177cce5c3785bde0dd6c323fb68230e2529",
       "requires": ["core.enumerate"],
       "status": "covered",
@@ -948,7 +956,7 @@
     },
     {
       "id": "req:enumerate-computed-members-filterable",
-      "lines": [2896, 2902],
+      "lines": [2888, 2894],
       "sha256": "0d003e416e59233b96e5284692c66c5efc19809cbe24ea25c7626e1179636107",
       "requires": ["core.enumerate"],
       "status": "gap",
@@ -956,7 +964,7 @@
     },
     {
       "id": "req:enumerate-select-unsupported-faults",
-      "lines": [2904, 2907],
+      "lines": [2896, 2899],
       "sha256": "b6c7c24c11cb12d6d90f9adee3678bf174be4054f60c65c722cafc74c7f269e7",
       "requires": ["core.enumerate.selector=false"],
       "status": "gap",
@@ -964,7 +972,7 @@
     },
     {
       "id": "req:revisions-continuation",
-      "lines": [2968, 2974],
+      "lines": [2960, 2966],
       "sha256": "3acdf63652618b2ca42da7aa934e40043e3a13cc4becd941d4b4c37bcdd1337d",
       "requires": ["core.revisions"],
       "status": "partial",
@@ -978,14 +986,14 @@
     },
     {
       "id": "req:selector-query-encoding",
-      "lines": [2994, 3001],
+      "lines": [2986, 2993],
       "sha256": "fb62a24c6b8d3e3e89ab95feae4ef01a24f206d838a8232e69177f01a862ea9f",
       "status": "covered",
       "evidence": ["wire.selector", "wire.selector-pages"]
     },
     {
       "id": "req:selector-combine-rules",
-      "lines": [3003, 3015],
+      "lines": [2995, 3007],
       "sha256": "39b195cf87e7f028496e16a0f698de8d3dfb5fb7634b239c18eebfd5aeebae5d",
       "status": "partial",
       "evidence": ["wire.selector", "wire.selector-pages"],
@@ -993,7 +1001,7 @@
     },
     {
       "id": "req:selector-expand-name-by-scope",
-      "lines": [3017, 3026],
+      "lines": [3009, 3018],
       "sha256": "36f8cde6334b4a8e206be3f9189c9a4a8db756e1dd46d59332caa42ac3214bb4",
       "status": "partial",
       "evidence": ["wire.selector", "wire.selector-pages"],
@@ -1001,7 +1009,7 @@
     },
     {
       "id": "req:envelope-body-form-spill",
-      "lines": [3098, 3106],
+      "lines": [3090, 3098],
       "sha256": "23e23539a364f5846d0c45bad6b518496a01cab1edfa2e8ee9da2e6e5f0097d9",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "gap",
@@ -1009,7 +1017,7 @@
     },
     {
       "id": "req:list-condition-field-path-array",
-      "lines": [3153, 3159],
+      "lines": [3145, 3151],
       "sha256": "ebd9189321a229f0097dadce7a008f5edc64aa58e2c9e414f135c7f935e246fe",
       "requires": ["core.enumerate"],
       "status": "partial",
@@ -1018,7 +1026,7 @@
     },
     {
       "id": "req:list-condition-absence-operator-keyed",
-      "lines": [3161, 3173],
+      "lines": [3153, 3165],
       "sha256": "ae7b24e8e502a1664d5610e88dcbb32d776d5aea69f4c6b8b0513ca8e95bf992",
       "requires": ["core.enumerate"],
       "status": "partial",
@@ -1032,14 +1040,14 @@
     },
     {
       "id": "req:list-condition-not-matches-absence",
-      "lines": [3175, 3183],
+      "lines": [3167, 3175],
       "sha256": "340f59fd75fcad52b4d50712ab20d9206bf94f504e9087273a8d89bc9d0b3909",
       "status": "gap",
       "reason": "The optional not condition is not advertised, and a filter carrying one is refused 400 invalid-parameter."
     },
     {
       "id": "req:list-condition-internally-tagged",
-      "lines": [3185, 3198],
+      "lines": [3177, 3190],
       "sha256": "c794bff14e0285cd1ee8994c850b24e708500cf0183c8d5fefb126ddaee0014a",
       "requires": ["core.enumerate"],
       "status": "covered",
@@ -1047,15 +1055,15 @@
     },
     {
       "id": "req:list-condition-sort-query-json",
-      "lines": [3200, 3206],
-      "sha256": "e2bec3ca4f5aa294a9db162126217145c69ceb69a43e825e691fb280d98e2531",
+      "lines": [3192, 3198],
+      "sha256": "186b3b6920f914ff2ecc0ee8dab6567932ff43d3b49e4ef0f4e402d5e9d13d9b",
       "requires": ["core.enumerate.sort=true"],
       "status": "gap",
       "reason": "No implementation offers sort."
     },
     {
       "id": "req:list-condition-json-type-comparison",
-      "lines": [3208, 3224],
+      "lines": [3200, 3216],
       "sha256": "0aad887cf19af8469c39fb21af71083fa5e683c4fb1d12800b02e17401abf900",
       "requires": ["core.enumerate"],
       "status": "partial",
@@ -1064,7 +1072,7 @@
     },
     {
       "id": "req:sort-key-missing-sorts-first",
-      "lines": [3251, 3260],
+      "lines": [3243, 3252],
       "sha256": "0f041cbe0e1e567abb5773b0e6738c0401a2bb4fe884cee8da1adb8b0ff82829",
       "requires": ["core.enumerate.sort=true"],
       "status": "gap",
@@ -1072,7 +1080,7 @@
     },
     {
       "id": "req:change-event-one-per-resource-commit",
-      "lines": [3302, 3313],
+      "lines": [3294, 3305],
       "sha256": "975389f61f9e8c9e2a9654dca0cd8d26871613179824e08eecde9965d323b049",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1081,15 +1089,15 @@
     },
     {
       "id": "req:change-event-call-frames-unsafe-only",
-      "lines": [3315, 3323],
+      "lines": [3307, 3315],
       "sha256": "6b26199171e7fc70396f1f2b112e7bd1124644eee83afad10139f611bf14f9d4",
       "requires": ["core.call"],
       "status": "gap",
-      "reason": "The provider does not offer Call or Cancel."
+      "reason": "The provider does not offer Call."
     },
     {
       "id": "req:export-change-position",
-      "lines": [3480, 3493],
+      "lines": [3472, 3485],
       "sha256": "97f43a53e896d50a7b0aa1bef19465e2495a38a9ca159082845a1d30d16427f9",
       "requires": ["core.export"],
       "status": "gap",
@@ -1097,7 +1105,7 @@
     },
     {
       "id": "req:export-begin-filtered-projected-flags",
-      "lines": [3495, 3502],
+      "lines": [3487, 3494],
       "sha256": "561fde3edf94f054b3d66b84a3392ae77b5a38fc68357d9f37a9d0f0531861f1",
       "requires": ["core.export"],
       "status": "gap",
@@ -1105,7 +1113,7 @@
     },
     {
       "id": "req:export-end-required",
-      "lines": [3520, 3526],
+      "lines": [3512, 3518],
       "sha256": "b7f20f384a10bb3282135905053bbb772a81250076bc96e46e1e9fe950e129a4",
       "requires": ["core.import"],
       "status": "gap",
@@ -1113,7 +1121,7 @@
     },
     {
       "id": "req:export-end-count-checked",
-      "lines": [3528, 3532],
+      "lines": [3520, 3524],
       "sha256": "b9615cbb2abfa44987ed1eccbb82e798ea782ce09f0afc0921bfee403dd818d5",
       "requires": ["core.import"],
       "status": "gap",
@@ -1121,15 +1129,15 @@
     },
     {
       "id": "req:export-honors-after-and-limit",
-      "lines": [3596, 3603],
-      "sha256": "c4fce62f358ccd0fdf4527f64c2e9dfd320c54b9e387a6ecdc04f2216bd6ee74",
+      "lines": [3591, 3597],
+      "sha256": "3879621dc5fb37563efa3b59f5d40ab87fc47e200d07633d8a922438d15b3f35",
       "requires": ["core.export"],
       "status": "gap",
       "reason": "The provider does not offer Export."
     },
     {
       "id": "req:export-history-unfiltered",
-      "lines": [3605, 3612],
+      "lines": [3599, 3606],
       "sha256": "194eaccffeb4574e32d130c6b717b0a37176846203af4f09e18aaeb370c506ae",
       "requires": ["core.export"],
       "status": "gap",
@@ -1137,7 +1145,7 @@
     },
     {
       "id": "req:export-select-advertised",
-      "lines": [3614, 3620],
+      "lines": [3608, 3614],
       "sha256": "de83b98333b08453e929e1aed4eaf4fc18212c5dc78ecc97228f13e7aad5cd8d",
       "requires": ["core.export"],
       "status": "gap",
@@ -1145,15 +1153,15 @@
     },
     {
       "id": "req:export-chunk-framing",
-      "lines": [3622, 3632],
-      "sha256": "01bae4730b074490338ae3ce1216cd7c8675246af8dc2edba9c173e166daade7",
+      "lines": [3616, 3626],
+      "sha256": "0f28891b9ba6149989bba3703d7da2d19d639f2aa72b10df0eda30190adbeb63",
       "requires": ["core.export"],
       "status": "gap",
       "reason": "The provider does not offer Export."
     },
     {
       "id": "req:import-conflict-keyed-by-ordinal",
-      "lines": [3670, 3676],
+      "lines": [3664, 3670],
       "sha256": "8d32b84d6534597496792798fa1799870ca8fe22fb57f0a101f08fe58da06773",
       "requires": ["core.import"],
       "status": "gap",
@@ -1161,7 +1169,7 @@
     },
     {
       "id": "req:import-bulk-write",
-      "lines": [3830, 3833],
+      "lines": [3824, 3827],
       "sha256": "e721603a203977dc11788bc29be7b0914e2fb1d14d72f22bd446a5123f4029ca",
       "requires": ["core.import"],
       "status": "gap",
@@ -1169,7 +1177,7 @@
     },
     {
       "id": "req:import-refuses-projected",
-      "lines": [3835, 3840],
+      "lines": [3829, 3834],
       "sha256": "d8fc612bafedab3408a67fd2616fa0a0dcc47e75288cef89aafffca3ca447549",
       "requires": ["core.import"],
       "status": "gap",
@@ -1177,7 +1185,7 @@
     },
     {
       "id": "req:import-never-deletes-absent",
-      "lines": [3842, 3845],
+      "lines": [3836, 3839],
       "sha256": "d698fa9bc0dcc8d829ed6456c2bc184c56ea8890a6d056f8f64322b65574ed39",
       "requires": ["core.import"],
       "status": "gap",
@@ -1185,7 +1193,7 @@
     },
     {
       "id": "req:import-resumable-ordinals",
-      "lines": [3847, 3858],
+      "lines": [3841, 3852],
       "sha256": "021f2b154ac7aefd01b7499f8db3c546d5efd167c9a40100ec9f9763fda60cc9",
       "requires": ["core.import"],
       "status": "gap",
@@ -1193,7 +1201,7 @@
     },
     {
       "id": "req:import-retired-target-conflicted",
-      "lines": [3860, 3872],
+      "lines": [3854, 3866],
       "sha256": "0e9890a17dc1cb9bfb92f47a8ca88a19b6d1c862f1d94704d376481f06174eb2",
       "requires": ["core.import"],
       "status": "gap",
@@ -1201,7 +1209,7 @@
     },
     {
       "id": "req:import-two-idempotencies",
-      "lines": [3874, 3880],
+      "lines": [3868, 3874],
       "sha256": "126b9f9a2038e6e0ed05edc83afda798c8a11d036c9d04a330a99839e3a3e4c2",
       "requires": ["core.import"],
       "status": "gap",
@@ -1209,7 +1217,7 @@
     },
     {
       "id": "req:import-backpressure-not-error",
-      "lines": [3882, 3888],
+      "lines": [3876, 3882],
       "sha256": "fabaf417eb052750293b94ae04927e6e32e723c4e785afbea13d5c5799c20dbb",
       "requires": ["core.import"],
       "status": "gap",
@@ -1217,7 +1225,7 @@
     },
     {
       "id": "req:import-caller-driven",
-      "lines": [3890, 3894],
+      "lines": [3884, 3888],
       "sha256": "1972f0c07773e0bd2c52a058c17ff3372c677cec56a5e08115f4431670761a74",
       "requires": ["core.import"],
       "status": "gap",
@@ -1225,7 +1233,7 @@
     },
     {
       "id": "req:import-tombstone-record-minted",
-      "lines": [3896, 3903],
+      "lines": [3890, 3897],
       "sha256": "0f04e048586b63047d3e12dd974ff7692a1574145e6ba8aa9ad68a9797ef4057",
       "requires": ["core.import"],
       "status": "gap",
@@ -1233,14 +1241,14 @@
     },
     {
       "id": "req:service-descriptor-floor-routes",
-      "lines": [3965, 3969],
+      "lines": [3959, 3963],
       "sha256": "d4e36195af76d81d4effbd51a0996d63c96693a623344f19874737cbbdba2658",
       "status": "covered",
       "evidence": ["wire.discovery", "wire.open-discovery"]
     },
     {
       "id": "req:service-links-relations",
-      "lines": [4003, 4016],
+      "lines": [3997, 4010],
       "sha256": "5a22a7de1759a94f9947c5909f08028c56ed58773c9078dcd2cc613fa52ec352",
       "status": "partial",
       "evidence": ["wire.discovery"],
@@ -1248,21 +1256,21 @@
     },
     {
       "id": "req:capabilities-presence-means-support",
-      "lines": [4036, 4041],
+      "lines": [4030, 4035],
       "sha256": "2e59e402bc7c711cdf86e26069319dddd5b3f79b917bb1d915a19e6a4faa9035",
       "status": "covered",
       "evidence": ["wire.discovery"]
     },
     {
       "id": "req:capabilities-served-as-rep",
-      "lines": [4043, 4047],
+      "lines": [4037, 4041],
       "sha256": "7c451c7fdd6c1985037333169275aed019866598579c0a02436bde7f66226f5e",
       "status": "covered",
       "evidence": ["wire.discovery"]
     },
     {
       "id": "req:core-capabilities-govern-behaviour",
-      "lines": [4087, 4093],
+      "lines": [4081, 4087],
       "sha256": "8ba7be8e4db8b72df7ad550c9544769ab3cb6916ec6412176ce887f0ced4032a",
       "status": "partial",
       "evidence": [
@@ -1277,7 +1285,7 @@
     },
     {
       "id": "req:scope-capabilities-versioned-requires-permanent",
-      "lines": [4123, 4135],
+      "lines": [4117, 4129],
       "sha256": "cd26e989f4f0c41e9ace2312973d1f2a9a9f189b0704dd89e05b1a08328f440c",
       "status": "partial",
       "evidence": ["wire.discovery"],
@@ -1285,7 +1293,7 @@
     },
     {
       "id": "req:revision-model-versioned-or-unversioned",
-      "lines": [4157, 4166],
+      "lines": [4151, 4160],
       "sha256": "5da285d38145dfb14752a9b777dd212feda767b8c27ba384c697741991e3ef96",
       "status": "covered",
       "evidence": [
@@ -1299,7 +1307,7 @@
     },
     {
       "id": "req:id-model-permanent-or-reusable",
-      "lines": [4179, 4196],
+      "lines": [4173, 4190],
       "sha256": "19f177fbbf1f624a1354977b90a097d014860e2cd61eeb0cb4eb2e42226f687a",
       "status": "partial",
       "evidence": ["wire.lifecycle", "wire.delete", "storage.trace"],
@@ -1317,14 +1325,14 @@
     },
     {
       "id": "req:id-model-declared-not-inferred",
-      "lines": [4198, 4204],
+      "lines": [4192, 4198],
       "sha256": "c07d69ad43f5aeb69cd704defe07bc36011c89f6e686c6ccb75c43733e542dcb",
       "status": "covered",
       "evidence": ["wire.discovery", "storage.trace"]
     },
     {
       "id": "req:id-model-reusable-delete-precondition",
-      "lines": [4206, 4217],
+      "lines": [4200, 4211],
       "sha256": "17813574d9f3f204b1976e819678de76cff12bc19e34fd4f4defd762cdd3faba",
       "requires": ["scope.idModel=reusable", "core.delete"],
       "status": "gap",
@@ -1332,7 +1340,7 @@
     },
     {
       "id": "req:condition-kind-kebab-wire",
-      "lines": [4265, 4270],
+      "lines": [4259, 4264],
       "sha256": "8d9ac027a7bc32d5e0685d0dce8776f1a0fb91832c207cf210a8d58250075171",
       "requires": ["core.enumerate"],
       "status": "covered",
@@ -1340,7 +1348,7 @@
     },
     {
       "id": "lumen:enumerate:sort-option",
-      "lines": [2872, 2873],
+      "lines": [2864, 2865],
       "sha256": "d829a6501f4b2e9ef585c38e1c38e30a055b3a47156c6a68c8ea6dff04bb92fb",
       "requires": ["core.enumerate"],
       "status": "covered",
@@ -1348,7 +1356,7 @@
     },
     {
       "id": "lumen:EnumerateCaps:sort",
-      "lines": [4251, 4252],
+      "lines": [4245, 4246],
       "sha256": "d75ec449a2340bafa033ee4868d956ff9b1a7312847a292cbb2b8978c1b53913",
       "requires": ["core.enumerate"],
       "status": "covered",
@@ -1356,7 +1364,7 @@
     },
     {
       "id": "http:D.1",
-      "lines": [4650, 4668],
+      "lines": [4644, 4662],
       "sha256": "1b776bfa4de9b01d46bf42c72a3d9b9bd3df294781cc109b67cae1e4c4703cf0",
       "status": "partial",
       "evidence": [
@@ -1370,14 +1378,14 @@
     },
     {
       "id": "http:D.2",
-      "lines": [4670, 4681],
+      "lines": [4664, 4675],
       "sha256": "fbac02fcce5435030f56019364c4beab52e8c70b09193579bd5ba1e9a2364c42",
       "status": "covered",
       "evidence": ["wire.discovery", "wire.open-discovery"]
     },
     {
       "id": "http:D.3",
-      "lines": [4683, 4710],
+      "lines": [4677, 4704],
       "sha256": "fdc60f30f678fc26734cac6172f9951b898196d7c819ffc9a4a40ad4569fe3ae",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1392,15 +1400,15 @@
     },
     {
       "id": "http:D.4",
-      "lines": [4712, 4725],
-      "sha256": "0b9790f870c0adfae9112a68bc36b68a4b41f0f33389cf79ebae16b6eea64b46",
+      "lines": [4706, 4722],
+      "sha256": "a8d7cd331f17f7aac11d4301f95a90fa8cee35aef5af6ef4a26640dbe54883fe",
       "status": "partial",
       "evidence": ["wire.pages", "wire.put", "wire.selector", "wire.show-only"],
       "reason": "JSON filter and selector query encodings are tested, and show refuses page and change controls on its query string. Body-form spill and intermediary limits are not part of these cases."
     },
     {
       "id": "http:D.5",
-      "lines": [4727, 4742],
+      "lines": [4724, 4739],
       "sha256": "c07552f770e3e79dbc4997f346ff6a4a69b27234a6f3b8e6a27b45f239fb8dd3",
       "status": "covered",
       "evidence": [
@@ -1413,7 +1421,7 @@
     },
     {
       "id": "http:D.6",
-      "lines": [4744, 4758],
+      "lines": [4741, 4755],
       "sha256": "5babb7e454485ce1b6a524ee0751817c1598a291817aac75e4bce957494f19d0",
       "status": "partial",
       "evidence": [
@@ -1428,7 +1436,7 @@
     },
     {
       "id": "http:D.7",
-      "lines": [4760, 4769],
+      "lines": [4757, 4766],
       "sha256": "3f747bea572b4ebf2d5df7edfdc14e3eb4747b56a996e3fb79519ff156250a3a",
       "status": "partial",
       "evidence": [
@@ -1442,7 +1450,7 @@
     },
     {
       "id": "http:D.8",
-      "lines": [4771, 4884],
+      "lines": [4768, 4881],
       "sha256": "b985b6de5ec1a46f56166fd824e5245b083be79f25532e7d37ac5cb026e0e968",
       "status": "partial",
       "evidence": [
@@ -1456,7 +1464,7 @@
     },
     {
       "id": "http:D.9",
-      "lines": [4886, 4899],
+      "lines": [4883, 4896],
       "sha256": "537cab129b5fde811ca3cf37f9e782339a79ab77a7b227a22663e12fc65cdb9f",
       "status": "partial",
       "evidence": ["wire.read", "wire.unoffered", "wire.patch", "wire.pages"],
@@ -1464,7 +1472,7 @@
     },
     {
       "id": "http:D.10",
-      "lines": [4901, 4952],
+      "lines": [4898, 4949],
       "sha256": "ef6a520b11ea5236bf2648b3cdad948d2491fae4a853a59d60bc2970697f8ded",
       "status": "covered",
       "evidence": [
@@ -1476,7 +1484,7 @@
     },
     {
       "id": "http:D.8:200",
-      "lines": [4773, 4773],
+      "lines": [4770, 4770],
       "sha256": "da528af4b0817f5a0cd669f951beadfa8bb20ecf3aa0d2c9735dbe8cc30ae93e",
       "status": "partial",
       "evidence": ["wire.read", "wire.pages", "wire.changes", "wire.lifecycle"],
@@ -1484,7 +1492,7 @@
     },
     {
       "id": "http:D.8:201",
-      "lines": [4774, 4774],
+      "lines": [4771, 4771],
       "sha256": "bacae84c149f84139a10f06e774d578c5f81cdfa7110cc89ac52eae5132d04cf",
       "requires": ["core.create"],
       "status": "covered",
@@ -1492,7 +1500,7 @@
     },
     {
       "id": "http:D.8:400",
-      "lines": [4780, 4807],
+      "lines": [4777, 4804],
       "sha256": "e182f591765b47ac14a05e2b08ae4f645c9512b8d758b6752f51a044ce1272c3",
       "status": "partial",
       "evidence": [
@@ -1509,7 +1517,7 @@
     },
     {
       "id": "http:D.8:409",
-      "lines": [4821, 4822],
+      "lines": [4818, 4819],
       "sha256": "133524c0f9284c572df207cb4a046c74ed5074a9e40fdd4c3da592c57d1a69a8",
       "requires": ["core.create|core.put"],
       "status": "partial",
@@ -1518,7 +1526,7 @@
     },
     {
       "id": "http:D.8:412",
-      "lines": [4823, 4825],
+      "lines": [4820, 4822],
       "sha256": "634446d407291af6dc5ebb6cd12fa104b6ff6f8d70ca1f66141414a64bf313e1",
       "requires": ["core.put|core.patch|core.delete"],
       "status": "covered",
@@ -1526,7 +1534,7 @@
     },
     {
       "id": "http:D.8:413",
-      "lines": [4826, 4831],
+      "lines": [4823, 4828],
       "sha256": "69db29a648e5a55b4e22a2a3555ef2b9536d74cebc5b90bab41e2ff16c9ac89f",
       "requires": ["core.put|core.create|core.patch"],
       "status": "covered",
@@ -1534,14 +1542,14 @@
     },
     {
       "id": "http:D.8:414",
-      "lines": [4832, 4837],
+      "lines": [4829, 4834],
       "sha256": "465a6bcf93cb0e5e149e2547867b79e6003abf5ec0241a71fecba3ee5485a4d4",
       "status": "outside",
       "reason": "The rule concerns intermediary URL limits. This authority does not own them."
     },
     {
       "id": "http:D.8:415",
-      "lines": [4843, 4846],
+      "lines": [4840, 4843],
       "sha256": "3a554e39157004e1070ec431cbf469b863b232f7fc4898176c1171d583195577",
       "requires": ["core.patch"],
       "status": "covered",
@@ -1549,28 +1557,28 @@
     },
     {
       "id": "http:D.8:404",
-      "lines": [4847, 4847],
+      "lines": [4844, 4844],
       "sha256": "6dcc382c8d69f791f1bf03f5ff781cb8b3c454e78168ed64cd96588fc5d82f1c",
       "status": "covered",
       "evidence": ["wire.read", "wire.fence", "storage.trace", "nicia.hidden"]
     },
     {
       "id": "http:D.8:406",
-      "lines": [4848, 4848],
+      "lines": [4845, 4845],
       "sha256": "a1326116842714c179274ed2c05d8b33eee549a86cf8b88f56b4110d5dff7e02",
       "status": "covered",
       "evidence": ["wire.accept", "wire.changes"]
     },
     {
       "id": "http:D.8:405",
-      "lines": [4854, 4855],
+      "lines": [4851, 4852],
       "sha256": "4d2bed741f1ef5e8bee46ce5ba348b5a230047793883647b4152f4483398221d",
       "status": "covered",
       "evidence": ["wire.unoffered", "wire.method-allow"]
     },
     {
       "id": "http:D.8:410",
-      "lines": [4856, 4856],
+      "lines": [4853, 4853],
       "sha256": "d9d03a2c14cc44bec04c219a2c79c0e27bcfbfbf4c901ecd1deb2f9fe2dec753",
       "requires": ["scope.idModel=permanent"],
       "status": "partial",
@@ -1579,7 +1587,7 @@
     },
     {
       "id": "http:D.8:401",
-      "lines": [4857, 4859],
+      "lines": [4854, 4856],
       "sha256": "416cdc9cd4f7e81e527d5812f4873ecbf4d4c643d0a316a1bfa09f55418c08e3",
       "status": "partial",
       "evidence": ["wire.authorization"],
@@ -1587,7 +1595,7 @@
     },
     {
       "id": "http:D.8:403",
-      "lines": [4860, 4865],
+      "lines": [4857, 4862],
       "sha256": "a271f3271d2984ccfe8a027a7e99958fd9c54c135ef78c43ada9022e4d0eb9e9",
       "requires": ["feature:operation-roles"],
       "status": "gap",
@@ -1595,7 +1603,7 @@
     },
     {
       "id": "http:D.8:429",
-      "lines": [4866, 4867],
+      "lines": [4863, 4864],
       "sha256": "fce87a5e59b8e99890aeb7a6a4545fe15c7662c78198a6cacf173a26016ecfcc",
       "requires": ["feature:rate-limits"],
       "status": "gap",
@@ -1603,7 +1611,7 @@
     },
     {
       "id": "http:D.8:4xx",
-      "lines": [4868, 4869],
+      "lines": [4865, 4866],
       "sha256": "ad781e813cc535aca66f0919886aba337914a1096185608285e0511fa01276fc",
       "status": "partial",
       "evidence": [
@@ -1620,14 +1628,14 @@
     },
     {
       "id": "http:D.8:5xx",
-      "lines": [4870, 4880],
+      "lines": [4867, 4877],
       "sha256": "51093447052af17bd2bb9b4f53747869f246ed3acf80bb4b61a235da37b2c5f5",
       "status": "outside",
       "reason": "D.8 states that server errors are outside its conformance surface."
     },
     {
       "id": "http:D.8:d8-400",
-      "lines": [4776, 4807],
+      "lines": [4773, 4804],
       "sha256": "da21d7083294853cf5a5dfe172ea61cb44a56fb280a76223395771b744a47d22",
       "status": "partial",
       "evidence": [
@@ -1644,7 +1652,7 @@
     },
     {
       "id": "http:D.8:d8-422-membership",
-      "lines": [4809, 4815],
+      "lines": [4806, 4812],
       "sha256": "71126c02cb50b0c1c3d8748427d740459f5aefb9c912eb5d06436a39c522bcfd",
       "status": "covered",
       "evidence": ["wire.pages", "wire.numbers", "wire.patch", "wire.selector"],
@@ -1657,7 +1665,7 @@
     },
     {
       "id": "http:D.8:d8-409",
-      "lines": [4817, 4822],
+      "lines": [4814, 4819],
       "sha256": "b0661483a59f3cdcff65c17ae65142fede67c6221dc1afb6533155fcfcad9d06",
       "requires": ["core.create|core.put"],
       "status": "partial",
@@ -1666,7 +1674,7 @@
     },
     {
       "id": "http:D.8:d8-415",
-      "lines": [4839, 4846],
+      "lines": [4836, 4843],
       "sha256": "12aa704ce4e025bc431c83e43a9fab8ca0753bb1a3d0393e4f7f2aed625b013d",
       "requires": ["core.patch"],
       "status": "covered",
@@ -1674,14 +1682,14 @@
     },
     {
       "id": "http:D.8:d8-405",
-      "lines": [4850, 4855],
+      "lines": [4847, 4852],
       "sha256": "6a6d7117be9e76c95239dc71ebdc41019a4df6e84e3c1867f20cf4d03e01d3ac",
       "status": "covered",
       "evidence": ["wire.unoffered", "wire.method-allow"]
     },
     {
       "id": "guarantee:E.1",
-      "lines": [4468, 4473],
+      "lines": [4462, 4467],
       "sha256": "7580f36ea8f88b1868ed033e12474156811d6e1b960eb9193b5aa62e6c04c642",
       "status": "covered",
       "evidence": [
@@ -1703,7 +1711,7 @@
     },
     {
       "id": "guarantee:E.2",
-      "lines": [4474, 4475],
+      "lines": [4468, 4469],
       "sha256": "9c29a9999f7677e21fe89fb648c275a8b00345f5687644a6f3d53bf804e1f85a",
       "status": "partial",
       "evidence": [
@@ -1716,7 +1724,7 @@
     },
     {
       "id": "guarantee:E.3",
-      "lines": [4476, 4476],
+      "lines": [4470, 4470],
       "sha256": "859af53a883310d451b8a40693ae2f34a9b9764b42e44b739262d07c93915ccf",
       "status": "partial",
       "evidence": [
@@ -1731,7 +1739,7 @@
     },
     {
       "id": "guarantee:E.4",
-      "lines": [4477, 4478],
+      "lines": [4471, 4472],
       "sha256": "86433b05dbf6d66e50ac3753d21f765500d185128ae751d1f4a07542207ba9ae",
       "status": "covered",
       "evidence": ["wire.discovery", "wire.intrinsics", "wire.lifecycle"],
@@ -1748,7 +1756,7 @@
     },
     {
       "id": "guarantee:E.5",
-      "lines": [4479, 4482],
+      "lines": [4473, 4476],
       "sha256": "1db25cb9cb3059e0248eb290ab7f2e6bd4241f014762ba6a60756c1efcbab5c0",
       "requires": ["scope.revisionModel=versioned"],
       "status": "covered",
@@ -1756,7 +1764,7 @@
     },
     {
       "id": "guarantee:E.6",
-      "lines": [4483, 4483],
+      "lines": [4477, 4477],
       "sha256": "fe22fb0193b157635b3ce4584bdfde9188ad8b44a1e306b0ecaa65f6ee4e28fc",
       "requires": ["core.revisions"],
       "status": "covered",
@@ -1770,7 +1778,7 @@
     },
     {
       "id": "guarantee:E.7",
-      "lines": [4484, 4484],
+      "lines": [4478, 4478],
       "sha256": "15fae4afd6838492ddcb4630f10295e94bc17fab6907ef168ee3a8bea39bf85b",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1784,7 +1792,7 @@
     },
     {
       "id": "guarantee:E.8",
-      "lines": [4485, 4485],
+      "lines": [4479, 4479],
       "sha256": "fc94a31de478c18abac236dce5263bf6f514c36c02c5a82c71ee24d88168a34b",
       "status": "partial",
       "evidence": [
@@ -1797,7 +1805,7 @@
     },
     {
       "id": "guarantee:E.9",
-      "lines": [4486, 4486],
+      "lines": [4480, 4480],
       "sha256": "698a3b2611530311f2d76b9fed5cfb97a95b496fd9d4b26fa044976b90741bae",
       "status": "partial",
       "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
@@ -1815,7 +1823,7 @@
     },
     {
       "id": "guarantee:E.10",
-      "lines": [4487, 4487],
+      "lines": [4481, 4481],
       "sha256": "22277f50846863010e9667d9597a9d90ba7e7b24b06a6ab2c3696289e7c7143d",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "partial",
@@ -1824,7 +1832,7 @@
     },
     {
       "id": "guarantee:E.11",
-      "lines": [4488, 4490],
+      "lines": [4482, 4484],
       "sha256": "acfb233680ac811ef7c8fc9de620196d719e6721ed42f2610ee3d73fbdfdaf55",
       "requires": ["core.changes"],
       "status": "partial",
@@ -1838,7 +1846,7 @@
     },
     {
       "id": "guarantee:E.12",
-      "lines": [4491, 4491],
+      "lines": [4485, 4485],
       "sha256": "2d8225f3607b77b1c54b56612822f877a6fd989d0f21ca11a1e026e9e4fcf12a",
       "requires": ["core.export"],
       "status": "gap",
@@ -1846,7 +1854,7 @@
     },
     {
       "id": "guarantee:E.13",
-      "lines": [4492, 4492],
+      "lines": [4486, 4486],
       "sha256": "e28bb2e2757fe36eae13b6344f6895f64a7a8cf1e642e16bdf443cff6b17bdf8",
       "requires": ["feature:authorization-view"],
       "status": "partial",
@@ -1855,7 +1863,7 @@
     },
     {
       "id": "guarantee:E.14",
-      "lines": [4493, 4496],
+      "lines": [4487, 4490],
       "sha256": "4f3523ce0cc18648d66419c1846697981f698361bf29d34f4a7d2b64bbf5f7b4",
       "requires": ["core.create|core.put|core.patch|core.delete"],
       "status": "covered",
@@ -1863,7 +1871,7 @@
     },
     {
       "id": "guarantee:E.discovery",
-      "lines": [4457, 4461],
+      "lines": [4451, 4455],
       "sha256": "69a4590e019624101360bc9a1bc3ddd76350a23a647e4a5efe4e45594c6ee38a",
       "status": "partial",
       "evidence": [
