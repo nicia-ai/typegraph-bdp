@@ -2044,27 +2044,8 @@
         ],
         "additionalProperties": false
       },
-      "Page": {
-        "description": "One window of a sequence — some values, and how to get the rest.",
-        "type": "object",
-        "properties": {
-          "items": {
-            "description": "Values in delivery order.",
-            "type": "array",
-            "items": {}
-          },
-          "cursor": {
-            "description": "Resume the same read after the last item. Absent at completion.",
-            "$ref": "#/components/schemas/Cursor"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "additionalProperties": false
-      },
       "ResourcePage": {
-        "description": "A `Page` of (possibly projected) representations — what `enumerate` and `revisions` answer.",
+        "description": "One window of representations returned by enumerate or revisions.",
         "type": "object",
         "properties": {
           "items": {
@@ -2082,36 +2063,6 @@
         "required": [
           "items"
         ],
-        "additionalProperties": false
-      },
-      "ReadRequest": {
-        "description": "The input to a primitive that returns a sequence — where to resume, how much, the pattern, and shaping.",
-        "type": "object",
-        "properties": {
-          "after": {
-            "description": "Resume at an opaque cursor (exact).",
-            "$ref": "#/components/schemas/Cursor"
-          },
-          "limit": {
-            "description": "Cap the window size.",
-            "type": "integer"
-          },
-          "sort": {
-            "description": "Ordering for enumeration.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SortKey"
-            }
-          },
-          "filter": {
-            "description": "Filter the stream.",
-            "$ref": "#/components/schemas/Filter"
-          },
-          "select": {
-            "description": "Project each event.",
-            "$ref": "#/components/schemas/selector"
-          }
-        },
         "additionalProperties": false
       },
       "Cursor": {
@@ -2239,26 +2190,14 @@
         "pattern": "^[A-Za-z0-9_-]{1,256}$"
       },
       "Request": {
-        "description": "What a caller sends to `call`. `arguments` is a name/value list whose shape the Operation's `parameters` dictate.",
+        "description": "What a caller sends to an operation.",
         "type": "object",
         "properties": {
           "arguments": {
-            "description": "The positional-by-name arguments, shaped by the Operation's `parameters`.",
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "value": {}
-              },
-              "required": [
-                "name",
-                "value"
-              ],
-              "additionalProperties": false
-            }
+            "description": "One property per supplied parameter, keyed by its declared name.",
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
           },
           "causedBy": {
             "description": "The cause that triggered this call (correlation).",

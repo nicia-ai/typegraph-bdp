@@ -1,14 +1,29 @@
 # BDP draft implementation findings
 
-As of December 14, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`66ccf60d`](https://github.com/gastownhall/bdp/tree/66ccf60df424f671c603c1e5c3b88fd8c8f4d026). Core is written as
+As of December 15, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
+[`334454a4`](https://github.com/gastownhall/bdp/tree/334454a4fbece71f7b3c6ec14532acecd91de4b7). Core is written as
 literate Lumen, `core.lumen.md`, which last changed in
-[`dba1951f`](https://github.com/gastownhall/bdp/commit/dba1951ff60d06331c533364fb98f7755d4fe97a).
+[`4b47af72`](https://github.com/gastownhall/bdp/commit/4b47af726718a00be9849a635da90a55fabd6d26).
 [Source lock](../conformance/bdp-pin.json)
 
 ## Changes adopted from the previous pin
 
-The previous pin was [`00080a9f`](https://github.com/gastownhall/bdp/tree/00080a9f404792bf73d5213c0998ff3213ab18b5).
+The previous pin was [`66ccf60d`](https://github.com/gastownhall/bdp/tree/66ccf60df424f671c603c1e5c3b88fd8c8f4d026).
+Core retired `Page<T>` and `ReadRequest` ([`48771ca9`](https://github.com/gastownhall/bdp/commit/48771ca9d3bf798994de8be67bb59b5463307618)).
+`ResourcePage` is now a type of its own, `export` takes `after` and `limit` directly, and body-form spill lists the
+fields of its body. The wire is unchanged, so no code changed. Pages here already have the `ResourcePage` shape, and
+this provider offers no `export`, `sort` or body-form spill. Four clauses were reworded and keep their assessments:
+`req:list-condition-sort-query-json`, `req:export-honors-after-and-limit`, `req:export-chunk-framing` and `http:D.4`.
+The rest of the range is outside Core: the temporary `proposed` package
+([#871](https://github.com/gastownhall/bdp/pull/871)), Memory link writes
+([#953](https://github.com/gastownhall/bdp/pull/953)) and `bdp-cli` exit codes
+([#954](https://github.com/gastownhall/bdp/pull/954)).
+
+`call` binds arguments by parameter name ([#961](https://github.com/gastownhall/bdp/issues/961)):
+`Request.arguments` is an object keyed by parameter name, and the former name/value array faults
+`400 malformed-request`. The new `req:call-named-arguments` is a gap, since this provider offers no `call`.
+
+The pin before that was [`00080a9f`](https://github.com/gastownhall/bdp/tree/00080a9f404792bf73d5213c0998ff3213ab18b5).
 Core retired channels and streams sequences over JSON Lines and server-sent events
 ([#952](https://github.com/gastownhall/bdp/pull/952)), and made OpenAPI an optional link
 ([#958](https://github.com/gastownhall/bdp/pull/958)):
@@ -94,7 +109,7 @@ These readings of the new text are this provider's own, and upstream has not con
 
 ## Upstream feedback at this pin
 
-Open questions at `66ccf60d`, not yet raised:
+Open questions at `334454a4`, not yet raised:
 
 - **Binding a cursor to its caller.** `req:enumerate-continuation` binds a cursor to "the caller". This provider's
   `authorize` is an opaque decision on each request, and no scope here has per-caller views, so it binds a cursor to
@@ -110,16 +125,19 @@ Open questions at `66ccf60d`, not yet raised:
   description to agree with the scope's declarations. This provider links Core's own description, which also
   describes primitives the scope refuses with `405`. Does agreement require trimming it to the offered primitives?
 - **Cut preservation on an unversioned scope.** `req:enumerate-continuation` says a continuation MUST preserve the
-  cut. The unversioned graph scope pages current state, so it cannot, as the comment on #946 asked of channels.
+  cut. The unversioned graph scope pages current state, so it cannot. The comment on #946 asked this of channels, and
+  #946 closed without an answer.
 
 Raised on December 13, 2026, at `00080a9f`:
 
-- **Enumerate on an unversioned scope** (commented on [#946](https://github.com/gastownhall/bdp/issues/946)). Channels
-  are gone, but `req:enumerate-continuation` carries the same cut requirement, so the question stands.
-- **Channels and `storageClasses`** (commented on [#942](https://github.com/gastownhall/bdp/issues/942)). Moot: #952
-  retired channels, so `enumerate` mints no `ephemeral` resource.
-- **D.10's header lists** ([#955](https://github.com/gastownhall/bdp/issues/955)). The `transport` part is moot.
-  `Access-Control-Expose-Headers` still omits `Retry-After` and `Allow`.
+- **Enumerate on an unversioned scope** (commented on [#946](https://github.com/gastownhall/bdp/issues/946)). Closed
+  as superseded by #952 and #959, which keep `revisions` and resumable `export`. The cut question moves to the open
+  list above.
+- **Channels and `storageClasses`** (commented on [#942](https://github.com/gastownhall/bdp/issues/942)). Closed as
+  superseded by #952: `enumerate` mints no `ephemeral` resource.
+- **D.10's header lists** ([#955](https://github.com/gastownhall/bdp/issues/955)). The `transport` part is obsolete.
+  The maintainers kept the issue open for the response headers: a browser test should read `Retry-After` on a `503`
+  and `Allow` on a `405`.
 - **`revive` and the envelope** ([#956](https://github.com/gastownhall/bdp/issues/956)). Still open.
 - **`Accept` after `transport`** (email). Settled: D.8 adds `406 not-acceptable` for an `Accept` no offered
   representation satisfies.
@@ -128,8 +146,9 @@ Raised on December 13, 2026, at `00080a9f`:
   `req:enumerate-continuation` says the service chooses when it is absent.
 
 Settled since they were raised: `req:type-ref-filter-served-form` compares absolute authorities exactly as written, so
-`{ scope: "uri", id: <base>/x }` and `{ scope: <base>, id: "x" }` differ, as this provider already treats them. #946
-retires `revisions`, so the status of `sys/capabilities/-/revisions` on a scope without it no longer needs a ruling.
+`{ scope: "uri", id: <base>/x }` and `{ scope: <base>, id: "x" }` differ, as this provider already treats them. D.8
+declines any un-offered primitive with `405`, so `sys/capabilities/-/revisions` on a scope without `revisions` is `405`,
+as this provider answers.
 
 Still open from earlier pins: computed members are schema-required on every access mode
 ([#718](https://github.com/gastownhall/bdp/issues/718)).

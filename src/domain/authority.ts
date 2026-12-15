@@ -12,7 +12,7 @@ import { isJsonArray, isJsonObject } from "./json.ts";
 
 // The Core revision this provider implements, which its discovery document
 // reports as `revision`.
-export const SPEC_REVISION = "66ccf60df424f671c603c1e5c3b88fd8c8f4d026";
+export const SPEC_REVISION = "334454a4fbece71f7b3c6ec14532acecd91de4b7";
 
 // The authority that defines Core's own types: the generated core document,
 // pinned to the revision implemented.
