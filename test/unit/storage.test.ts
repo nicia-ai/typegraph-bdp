@@ -63,7 +63,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       let after: PageCursor | undefined;
       do {
         const page = success(
-          await store.list({
+          await store.enumerate({
             limit: limitOf(1),
             ...(after === undefined ? {} : { after }),
           }),
@@ -98,13 +98,15 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       );
       const firstHistory = success(await store.revisions({ ...fullPage, id }));
       for (const page of [
-        success(await store.list(fullPage)),
+        success(await store.enumerate(fullPage)),
         firstHistory,
-        success(await store.pull(wholeFeed)),
       ]) {
         expect(page.items).toHaveLength(LIMITS.pageMaximum);
-        expect(page.head).toBe(false);
+        expect(page.cursor).toBeDefined();
       }
+      const log = success(await store.changes(wholeFeed));
+      expect(log.items).toHaveLength(LIMITS.pageMaximum);
+      expect(log.head).toBe(2 * (LIMITS.pageMaximum + 1));
       const tail = success(
         await store.revisions({
           ...fullPage,
@@ -115,19 +117,12 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           ),
         }),
       );
-      expect(tail).toStrictEqual({ items: [expect.any(Object)], head: true });
+      expect(tail).toStrictEqual({ items: [expect.any(Object)] });
     });
   });
 
   it("retains pinned intrinsic bodies through rollback, configuration changes, and reopen", async () => {
     const id = resourceIdSchema.parse("sys/capabilities");
-    const channelId = resourceIdSchema.parse("sys/changes");
-    const channel = resourceSchema.parse({
-      id: { id: channelId, rev: "source" },
-      type: "channel",
-      storageClass: "intrinsic",
-      body: { direction: "source" },
-    });
     const initial = resourceSchema.parse({
       id: { id, rev: "initial" },
       type: "capabilities",
@@ -151,7 +146,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       const saved = await withStore(
         engine.open({ location, beforeCommit }),
         async (first) => {
-          const feed = success(await first.pull(wholeFeed));
+          const feed = success(await first.changes(wholeFeed));
           success(
             await first.put({
               id: resourceIdSchema.parse("ordinary"),
@@ -160,16 +155,13 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
               context: {},
             }),
           );
-          const both = intrinsicDescriptors({
-            capabilities: initial,
-            changes: channel,
-          });
-          await first.configureIntrinsics(both);
-          await first.configureIntrinsics(both);
+          const configured = intrinsicDescriptors({ capabilities: initial });
+          await first.configureIntrinsics(configured);
+          await first.configureIntrinsics(configured);
           expect(
             success(await first.revisions({ ...fullPage, id })).items,
           ).toEqual([initial]);
-          const list = success(await first.list({ limit: limitOf(1) }));
+          const list = success(await first.enumerate({ limit: limitOf(1) }));
           expect(list.items.map((item) => item.id.id)).toEqual(["ordinary"]);
           failCommit = true;
           await expect(
@@ -178,9 +170,8 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
             ),
           ).rejects.toThrow();
           expect(success(await first.get({ id }))).toEqual(initial);
-          expect(success(await first.get({ id: channelId }))).toEqual(channel);
           return {
-            feed: feed.cursor,
+            feed: feed.head,
             list: requireDefined(cursorOf(list), "List cursor missing"),
           };
         },
@@ -199,21 +190,9 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           ),
         ).toEqual(initial);
         expect(
-          success(await reopened.list({ ...fullPage, after: saved.list }))
+          success(await reopened.enumerate({ ...fullPage, after: saved.list }))
             .items,
-        ).toEqual([initial, channel]);
-        expect(await reopened.get({ id: channelId })).toEqual({
-          ok: false,
-          error: { code: "resource-not-found" },
-        });
-        expect(
-          success(
-            await reopened.get({
-              id: channelId,
-              revision: revisionSchema.parse("source"),
-            }),
-          ),
-        ).toEqual(channel);
+        ).toEqual([initial]);
         const where = filterSchema.parse([
           {
             kind: "compare",
@@ -223,7 +202,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           },
         ]);
         expect(
-          success(await reopened.list({ ...fullPage, where })).items,
+          success(await reopened.enumerate({ ...fullPage, where })).items,
         ).toEqual([changed]);
         const firstHistory = success(
           await reopened.revisions({ id, limit: limitOf(1) }),
@@ -241,7 +220,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
             ),
           }),
         );
-        expect(resumed).toEqual({ items: [changed], head: true });
+        expect(resumed).toEqual({ items: [changed] });
         const reactivated = success(await reopened.get({ id }));
         expect(reactivated.body).toEqual(initial.body);
         expect(reactivated.id.rev).not.toBe(initial.id.rev);
@@ -249,7 +228,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           success(await reopened.revisions({ ...fullPage, id })).items,
         ).toEqual([initial, changed, reactivated]);
         expect(
-          success(await reopened.pull(feedAfter(saved.feed))).items.map(
+          success(await reopened.changes(feedAfter(saved.feed))).items.map(
             (item) => item.ordinal,
           ),
         ).toEqual([1]);
@@ -273,19 +252,25 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
             }),
           );
         const after = requireDefined(
-          cursorOf(success(await store.list({ where, limit: limitOf(1) }))),
+          cursorOf(
+            success(await store.enumerate({ where, limit: limitOf(1) })),
+          ),
           "Snapshot cursor missing",
         );
         expect(
-          success(await store.list({ ...fullPage, where, after })).items.map(
-            (item) => item.id.id,
-          ),
+          success(
+            await store.enumerate({ ...fullPage, where, after }),
+          ).items.map((item) => item.id.id),
         ).toEqual(["b"]);
         expect({
-          selection: await store.list({ ...fullPage, after }),
-          stream: await store.pull(feedAfter(after)),
-          scope: await other.list({ ...fullPage, where, after }),
-          altered: await store.list({
+          selection: await store.enumerate({ ...fullPage, after }),
+          stream: await store.revisions({
+            ...fullPage,
+            id: resourceIdSchema.parse("a"),
+            after,
+          }),
+          scope: await other.enumerate({ ...fullPage, where, after }),
+          altered: await store.enumerate({
             ...fullPage,
             where,
             after: pageCursorSchema.parse(`${after}x`),
@@ -333,8 +318,9 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
               claimant: winner,
             });
           expect(
-            success(await requireDefined(stores[0], "No store").pull(wholeFeed))
-              .items,
+            success(
+              await requireDefined(stores[0], "No store").changes(wholeFeed),
+            ).items,
           ).toHaveLength(1);
         } finally {
           await Promise.all(stores.map((store) => store.close()));
@@ -385,7 +371,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       });
       expect(rolledBack).toMatchObject(refused);
       expect(success(await store.get({ id })).id).toEqual(changed.ref);
-      expect(success(await store.pull(wholeFeed)).items).toHaveLength(2);
+      expect(success(await store.changes(wholeFeed)).items).toHaveLength(2);
     });
   });
 });

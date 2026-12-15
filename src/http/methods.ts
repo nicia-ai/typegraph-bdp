@@ -15,15 +15,13 @@ function allowedAt(route: Route, service: Service): ReadonlyArray<string> {
       return reads;
     case "scope-action":
       return (
-        route.action === "list" && service.list !== undefined ? reads
+        route.action === "enumerate" && service.enumerate !== undefined ? reads
+        : route.action === "changes" && service.changes !== undefined ? reads
         : route.action === "create" && service.create !== undefined ? ["POST"]
         : []
       );
     case "resource-action":
-      return (
-          (route.action === "revisions" && service.revisions !== undefined) ||
-            (route.action === "pull" && service.pull !== undefined)
-        ) ?
+      return route.action === "revisions" && service.revisions !== undefined ?
           reads
         : [];
     case "resource":

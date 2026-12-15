@@ -83,7 +83,7 @@ There is one reference world. A resource names another only through a
 keeps "which resource" and "which version" in one place instead of two.
 
 Two first path segments are reserved: `bdp` for the protocol's own routes, and
-`sys` for in-band system resources such as the changefeed at `/sys/changes`.
+`sys` for in-band system resources such as `/sys/capabilities`.
 
 A scope may also give a resource a second name — an alias. An alias is not a
 special operation; it is itself a resource, an [[core.lumen#Alias]] bead that
@@ -103,8 +103,8 @@ does not resolve through: deleting the record removes the name without touching
 the resource, while deleting the bare name deletes the resource.
 
 Two questions therefore need their own answer. To ask whether a name is an alias,
-read it under the alias root; to ask which names point at a resource, list the
-root filtered by target. And because a bare name now has two possible kinds of
+read it under the alias root; to ask which names point at a resource, enumerate
+the scope filtered by target. And because a bare name now has two possible kinds of
 claimant, it is held by at most one — a resource or an alias, never both. Creating
 a resource at a name that is already an alias is refused, binding an alias at a
 name that is already a resource is refused, and a server that mints its own id
@@ -164,7 +164,7 @@ is the representation, [[core.lumen#rep]] — the protocol envelope around a
 `body: T`. So `ref<T>` is the by-reference form and `rep<T>` is the by-value form,
 and [[core.lumen#Resource]] is the untyped representation, `rep<any>`.
 
-[[core.lumen#get]] resolves a `ref<T>` to a `rep<T>`. It is safe — it never changes
+[[core.lumen#show]] resolves a `ref<T>` to a `rep<T>`. It is safe — it never changes
 anything — and it has no declared failure: it returns the representation or it
 faults with a [[core.lumen#Problem]]. A read can carry a selector that keeps only
 part of the representation, and a projected read gets its own cacheable identity.
@@ -252,38 +252,20 @@ The type path is also the resource's **type**. The type is not a stored field; i
 the type's id. A filter that asks "is this an issue?" tests the path by prefix.
 
 A [[core.lumen#BeadSchema]] is a type represented as a value — the form an
-operation or channel schema takes, and the form that lowers to a JSON Schema for
-consumers outside BDP. Writing a type down as a published definition — and
-discovering the types, operations and channels a scope installs — is the work of a
-stdlib profile, not Core; Core needs only the type path and the authority that
-qualifies it.
+operation signature uses to describe each parameter and result.
 
-## 6. Channels and the streaming model
+## 6. Sequences and the streaming model
 
-Some resources are read as a sequence rather than a single value. A
-[[core.lumen#Channel]] is such a sequence — an event stream with a declared event
-schema, a direction, and delivery characteristics. The changefeed is the
-built-in example.
+Use [[core.lumen#changes]] to catch up in JSON Lines or follow live commits
+with server-sent events. Each event carries an ordinal. A reader can
+switch formats and continue after the last ordinal it received.
 
-A reader consumes a sequence by its NATURE — a `source` (a live feed, `pull`ed
-from a channel) or a `snapshot` (a finite cut: `list`, `revisions`, `export`) —
-in one of three transport forms, chosen by `--format`. Windowed JSON returns one
-page at a time and is the floor every service offers. Bulk JSONL returns the whole
-sequence, one item per line. Live SSE follows the sequence as it grows. SSE is
-live-only, so a `source` supports all three while a `snapshot` has no live edge to
-follow and never carries SSE. Among the snapshots the form then depends on the
-read: the windowed resource reads, `list` and `revisions`, are JSON-page only and
-refuse JSONL, while the bulk backup path, `export`, is JSONL. One
-[[core.lumen#Cursor]] spans a source's three forms: page through in JSON, catch up
-in JSONL, then hand the same cursor to SSE to go live.
+A call takes one JSON request. An operation returning an array can
+advertise JSON Lines or server-sent events in `produces`. A streaming reply
+delivers values before its terminal [[core.lumen#Reply]]. Only that reply
+settles the invocation. A broken connection leaves the outcome unknown.
 
-[[core.lumen#pull]] reads a channel. [[core.lumen#push]] writes one — the dual of
-pull, and the channel's version of bulk import. How far back a cursor can resume
-is the channel's [[core.lumen#Retention]]; below the floor, a stale cursor faults
-and the reader resyncs. The request bundle for any streaming read is a
-[[core.lumen#ReadRequest]], and a windowed response is a [[core.lumen#Page]].
-
-## 7. Operations — call, cancel, and the reply model
+## 7. Operations — call and the reply model
 
 Most of BDP is data: you read and write resources, and a data operation returns
 its value directly or faults with a Problem. One operation is different.
@@ -304,10 +286,6 @@ read returns a representation, a write returns a pinned reference, a delete retu
 a tombstone revision. Keeping the rich result in one place keeps the other
 operations simple.
 
-A call can run asynchronously. Then it returns at once with an
-[[core.lumen#AsyncResult]] — a resource you poll or watch until it settles.
-[[core.lumen#cancel]] stops a running one.
-
 Three tokens tie an effect back to the work that set it off, and they are three
 orthogonal axes rather than one. The **call** ([[core.lumen#CallId]]) is the call
 tree: each call has an id, and `calledBy` points at its caller — control flow, who
@@ -326,8 +304,7 @@ caller's transaction, starts its own, or runs in none, by a declared disposition
 The default is *Required*: enlist in the caller's transaction if there is one, else
 start a fresh one. *RequiresNew* always starts its own, keeping the cause but
 beginning a new transaction. A **detach** is the full boundary — a new cause and a
-new transaction both — and it is a propagation boundary in its own right,
-independent of whether the call is asynchronous.
+new transaction both — and it is a propagation boundary in its own right.
 
 Crossing a scope forces a transaction boundary. The base protocol has no
 distributed commit, so a call into another store commits there on its own. The
@@ -351,8 +328,10 @@ user-defined callable. A service advertises which it offers.
   provenance. Whether a retired id may be minted again is the scope's declared id
   model ([[core.lumen#IdModel]]), not a property of `delete` — never under
   `permanent`, possibly under `reusable` (§1).
-- [[core.lumen#get]], [[core.lumen#list]] and [[core.lumen#revisions]] are the
-  reads — one resource, a scope's current resources, and one resource's history.
+- [[core.lumen#show]], [[core.lumen#enumerate]] and [[core.lumen#revisions]] are the
+  reads — one resource, a scope's current resources (`GET /-/enumerate`, beside
+  `GET /` for discovery), and one resource's history. `enumerate`
+  and `revisions` return pages. Resume at the same URL using `after`.
 
 The write operations take guards, and every guard rides the request line — a
 header or the query string — never the body, so a `put` body stays exactly the
@@ -365,12 +344,11 @@ the write applies only if nothing is there, and a collision faults
 one id-taken handler. `precondition` (`?precondition=`) is a state guard: the
 write applies only if the current resource satisfies a flat-AND filter, and a miss
 faults `precondition-failed` (412). There is no revision-keyed read cursor; a
-specific revision is read with `get` under `?revision=`.
+specific revision is read with `show` under `?revision=`.
 
 ## 9. Change events and the changefeed
 
-Every store has one built-in changefeed — a channel at `/sys/changes` whose
-events are what the write operations commit. Read it with `pull`.
+Where offered, `GET /-/changes` reads the scope change log.
 
 A [[core.lumen#ChangeEvent]] reports one committed change to one resource, sorted
 by lifecycle: [[core.lumen#Created]], [[core.lumen#Updated]],
@@ -424,11 +402,9 @@ afterthought. Each operation has a method, a path, query parameters, headers, a
 body and a set of status codes. The only type system on the wire is the media
 type.
 
-Discovery has a floor of fixed, well-known paths a client may hardcode: `GET /`
-returns a thin service descriptor (its protocol version and typed links to the
-rest), `GET /sys/capabilities` the live capabilities, and `GET /bdp/openapi` the
-static contract. The links repeat in a `Link` header as an optional convenience,
-but the paths, not the links, are load-bearing.
+Every scope serves a descriptor at `GET /` and its live capabilities at
+`GET /sys/capabilities`. Clients can use these paths directly. The service
+can advertise other resources through HTTP links.
 
 The guards carry the rest of the weight. A stale `If-Match` faults with 412
 (optimistic concurrency); an `If-None-Match: *` collision and a `create` collision
@@ -454,8 +430,8 @@ as a missing one — are gathered in the reference's conformance checklist. Id
 permanence is not among them: whether a retired id is ever reused is a scope-wide
 trait (the id model, §1), held under `permanent` and not under `reusable`.
 
-There are no fixed tiers. The floor is `get` and a readable `/sys/capabilities`;
-everything else — list, the writes, pull and push, the operation calls, and export
+There are no fixed tiers. The floor is `show` and a readable `/sys/capabilities`;
+everything else — enumerate, the writes, changes, the operation calls, and export
 and import — is offered à la carte. A service advertises exactly what it offers
 through discovery (its [[core.lumen#Capabilities]]): a primitive is supported if and
 only if it is advertised, and a

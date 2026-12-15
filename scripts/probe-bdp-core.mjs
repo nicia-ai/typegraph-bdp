@@ -99,14 +99,20 @@ function refusedOrCurrent(reply, current) {
 }
 
 function page(body) {
-  closed(body, ["items"], ["items", "head", "cursor"]);
+  closed(body, ["items"], ["items", "cursor"]);
   assert.ok(Array.isArray(body.items), "Page.items must be an array");
   assert.ok(body.items.length <= 1, "Page ignored limit=1");
-  if (body.head === true)
-    assert.ok(
-      !Object.hasOwn(body, "cursor"),
-      "a finished snapshot carried a cursor",
-    );
+  assert.ok(
+    body.cursor === undefined ||
+      (typeof body.cursor === "string" && body.cursor.length > 0),
+    "a page cursor must be a nonempty string",
+  );
+}
+
+// The `service-desc` target a `Link` header names, if any.
+function serviceDescription(link) {
+  const match = /<([^>]+)>\s*;[^,]*rel="?service-desc"?/u.exec(link ?? "");
+  return match?.[1];
 }
 
 export async function probeBdpCore({
@@ -160,17 +166,34 @@ export async function probeBdpCore({
       ?.split(";")[0]
       .trim();
     assert.ok(
-      ["application/json", "application/problem+json"].includes(mediaType),
+      [
+        "application/json",
+        "application/jsonl",
+        "application/problem+json",
+      ].includes(mediaType),
       "unexpected media type",
     );
-    const body = await response.json().catch(() => {
-      throw new Error("response body is not JSON");
-    });
+    const text = await response.text();
+    const parse = (json) => {
+      try {
+        return JSON.parse(json);
+      } catch {
+        throw new Error("response body is not JSON");
+      }
+    };
     return {
       status: response.status,
       mediaType,
-      body,
+      body:
+        mediaType === "application/jsonl" ?
+          text
+            .split("\n")
+            .filter((line) => line !== "")
+            .map(parse)
+        : parse(text),
       etag: response.headers.get("ETag"),
+      link: response.headers.get("Link"),
+      cacheControl: response.headers.get("Cache-Control"),
     };
   };
   const run = async (id, check) => {
@@ -184,19 +207,19 @@ export async function probeBdpCore({
   const skip = (id, reason) => report.push({ id, state: "not-run", reason });
 
   await run("discovery", async () => {
-    const descriptor = success(await request(""));
+    const root = await request("");
+    const descriptor = success(root);
     closed(descriptor, ["version", "links"], descriptorFields);
     assert.ok(descriptor.version === pin.version, "wrong protocol version");
-    closed(
-      descriptor.links,
-      [],
-      ["serviceDesc", "serviceMeta", "serviceDoc", "changes"],
-    );
-    const catalog = success(await request("bdp/openapi"));
+    closed(descriptor.links, [], ["serviceMeta", "serviceDoc", "changes"]);
+    // OpenAPI is optional, and only the Link header advertises it.
+    const described = serviceDescription(root.link);
+    if (described === undefined) return;
+    const catalog = success(await request(described));
     assert.ok(catalog.info?.version === pin.version, "wrong catalog version");
     assert.ok(
-      catalog.paths?.["/{id}"]?.get?.operationId === "get",
-      "missing Core get in catalog",
+      catalog.paths?.["/{id}"]?.get?.operationId === "show",
+      "missing Core show in catalog",
     );
   });
 
@@ -206,8 +229,8 @@ export async function probeBdpCore({
     representation(cap, "sys/capabilities");
     assert.ok(object(cap.body?.core), "missing core capabilities");
     assert.ok(
-      typeof cap.body.core.get?.selector === "boolean",
-      "missing get capabilities",
+      typeof cap.body.core.show?.selector === "boolean",
+      "missing show capabilities",
     );
     const { scope } = cap.body;
     assert.ok(Array.isArray(scope?.storageClasses), "missing storage classes");
@@ -248,8 +271,8 @@ export async function probeBdpCore({
       success(await request(path, headers)),
       decodeURIComponent(path),
     );
-    if (capabilities?.list !== undefined)
-      page(success(await request("-/list?limit=1", headers)));
+    if (capabilities?.enumerate !== undefined)
+      page(success(await request("-/enumerate?limit=1", headers)));
   });
   async function inventoryItem(id) {
     const where = encodeURIComponent(
@@ -257,7 +280,7 @@ export async function probeBdpCore({
         { kind: "compare", field: ["id", "id"], op: "eq", value: id },
       ]),
     );
-    const result = success(await request(`-/list?where=${where}&limit=1`));
+    const result = success(await request(`-/enumerate?where=${where}&limit=1`));
     page(result);
     assert.equal(
       result.items.length,
@@ -267,7 +290,7 @@ export async function probeBdpCore({
     representation(result.items[0], id);
     return result.items[0];
   }
-  if (capabilities?.list?.conditions?.includes("compare")) {
+  if (capabilities?.enumerate?.conditions?.includes("compare")) {
     await run("intrinsic-inventory", async () => {
       const listed = await inventoryItem("sys/capabilities");
       assert.deepEqual(listed, success(await request("sys/capabilities")));
@@ -281,27 +304,8 @@ export async function probeBdpCore({
       if (capabilities.revisions !== undefined)
         refusedOrCurrent(await request("sys/capabilities/-/revisions"));
     });
-    if (capabilities.pull !== undefined) {
-      await run("channel-descriptor", async () => {
-        const channel = await inventoryItem("sys/changes");
-        assert.equal(channel.body.direction, "source");
-        assert.ok(
-          object(channel.body.pullSchema),
-          "missing change event schema",
-        );
-        assert.deepEqual(channel, success(await request("sys/changes")));
-        if (channel.id.rev !== undefined)
-          refusedOrCurrent(
-            await request(
-              "sys/changes?revision=" + encodeURIComponent(channel.id.rev),
-            ),
-            channel,
-          );
-      });
-    } else skip("channel-descriptor", "requires an advertised changefeed");
   } else {
-    skip("intrinsic-inventory", "requires List with compare filters");
-    skip("channel-descriptor", "requires List with compare filters");
+    skip("intrinsic-inventory", "requires Enumerate with compare filters");
   }
 
   await run("context-floor", async () => {
@@ -323,52 +327,64 @@ export async function probeBdpCore({
     );
   });
 
-  const windowed = async (path) => {
-    page(success(await request(`${path}?limit=1`, { format: "page" })));
-    for (const format of ["jsonl", "sse"]) {
-      problem(await request(path, { format }), 400, "invalid-parameter");
-    }
-    problem(await request(`${path}?from=1`), 400, "invalid-parameter");
+  // A page read continues at its own URL, and refuses a nonpositive limit.
+  const paged = async (path) => {
+    const first = await request(`${path}?limit=1`);
+    page(success(first));
+    assert.ok(
+      first.cacheControl?.toLowerCase().includes("no-store"),
+      "a page must not be stored",
+    );
+    if (first.body.cursor !== undefined)
+      page(
+        success(
+          await request(
+            `${path}?limit=1&after=${encodeURIComponent(first.body.cursor)}`,
+          ),
+        ),
+      );
+    for (const limit of ["0", "-1"])
+      problem(
+        await request(`${path}?limit=${limit}`),
+        400,
+        "invalid-parameter",
+      );
   };
   if (capabilities === undefined) {
-    skip("list-transports", "capability admission failed");
-  } else if (capabilities.list === undefined) {
-    await run("unoffered-list", async () => {
-      problem(await request("-/list"), 405, "capability-not-supported");
+    skip("enumerate-pages", "capability admission failed");
+  } else if (capabilities.enumerate === undefined) {
+    await run("unoffered-enumerate", async () => {
+      problem(await request("-/enumerate"), 405, "capability-not-supported");
     });
   } else {
-    await run("list-transports", () => windowed("-/list"));
+    await run("enumerate-pages", () => paged("-/enumerate"));
   }
   if (capabilities?.revisions !== undefined && fixturePath !== undefined) {
-    await run("history-transports", () =>
-      windowed(`${fixturePath}/-/revisions`),
-    );
+    await run("history-pages", () => paged(`${fixturePath}/-/revisions`));
   } else {
     skip(
-      "history-transports",
+      "history-pages",
       "requires advertised revisions and a readable fixture path",
     );
   }
-  if (capabilities?.pull === undefined) {
-    skip("feed-window", "requires advertised pull");
+  if (capabilities?.changes === undefined) {
+    skip("changes", "requires advertised changes");
   } else {
-    await run("feed-window", async () => {
-      const feed = async (path) => {
-        const body = success(await request(path, { format: "page" }));
-        closed(body, ["items", "cursor"], ["items", "head", "cursor"]);
+    await run("changes", async () => {
+      const reply = await request("-/changes?limit=1");
+      assert.equal(reply.status, 200);
+      assert.equal(reply.mediaType, "application/jsonl");
+      assert.ok(reply.body.length <= 1, "the change log ignored limit=1");
+      for (const event of reply.body)
         assert.ok(
-          Array.isArray(body.items) && body.items.length <= 1,
-          "feed ignored limit=1",
+          Number.isSafeInteger(event.ordinal) && event.ordinal > 0,
+          "a change event needs a positive ordinal",
         );
-        assert.ok(
-          typeof body.cursor === "string" && body.cursor.length > 0,
-          "feed needs a continuation cursor even at head",
-        );
-        return body.cursor;
-      };
-      const cursor = await feed("sys/changes/-/pull?limit=1");
-      await feed(
-        `sys/changes/-/pull?limit=1&after=${encodeURIComponent(cursor)}`,
+      problem(await request("-/changes?limit=0"), 400, "invalid-parameter");
+      problem(
+        await request("-/changes", { Accept: "text/plain" }),
+        406,
+        "not-acceptable",
       );
     });
   }

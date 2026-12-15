@@ -1,9 +1,8 @@
-// Harvests the located BDP Core obligations from the two pinned sources: the
-// literate `core.lumen.md`, whose prose carries Appendix D, the §4 guarantees
-// and the member clauses, and the `core.lumen` extract of its declarations,
-// whose `/// normative:` lines are the per-declaration requirements. An
-// obligation's lines locate it in the extract when its ID starts `lumen:` and
-// has a numbered suffix, and in the literate source otherwise.
+// Harvests the located BDP Core obligations from the literate `core.lumen.md`:
+// its id'd requirements, Appendix D, the §4 guarantees and two member clauses.
+// Every obligation's lines locate it there. The `core.lumen` extract folds each
+// requirement into a `/// normative:` line, and the harvest checks that the
+// two agree, in order and in text.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
@@ -46,35 +45,63 @@ function blockEnd(lines, start) {
   return end;
 }
 
-function declarationRequirements(lines) {
-  const sections = lines.flatMap((line, index) =>
-    line.startsWith("## ") ? [{ name: line.slice(3), start: index }] : [],
-  );
-  return sections.flatMap(({ name, start }, index) => {
-    const end = sections[index + 1]?.start ?? lines.length;
-    const matches = lines
-      .slice(start, end)
-      .flatMap((line, offset) =>
-        /^\s*\/\/\/ normative: /.test(line) ? [start + offset] : [],
-      );
-    return matches.map((first, annotation) => {
-      let last = first + 1;
-      while (/^\s*\/\/\/\s{2,}\S/.test(lines[last] ?? "")) last++;
-      return sourceRow(
-        `lumen:${name}:${annotation + 1}`,
-        lines.slice(first, last),
-        first,
-      );
-    });
+const fold = (text) => text.replaceAll("•", "").replace(/\s+/g, " ").trim();
+
+// The text of each `/// normative:` line of the extract, continuations joined.
+function normativeTexts(lines) {
+  return lines.flatMap((line, index) => {
+    const first = /^\s*\/\/\/ normative: (.*)$/.exec(line);
+    if (first === null) return [];
+    const parts = [first[1]];
+    for (
+      let next = index + 1;
+      /^\s*\/\/\/\s{2,}\S/.test(lines[next] ?? "");
+      next++
+    )
+      parts.push(lines[next].replace(/^\s*\/\/\/\s+/, ""));
+    return [fold(parts.join(" "))];
   });
+}
+
+// Each `###### [id] Title` requirement runs to the next heading or fence.
+function requirements(literate, extract) {
+  const rows = literate.flatMap((line, start) => {
+    const heading = /^###### \[([a-z0-9-]+)\] \S/.exec(line);
+    if (heading === null) return [];
+    let end = start + 1;
+    while (
+      end < literate.length &&
+      !/^#{1,6} /.test(literate[end]) &&
+      !literate[end].startsWith("```")
+    )
+      end++;
+    const body = fold(literate.slice(start + 1, end).join(" "));
+    return [
+      {
+        ...sourceRow(`req:${heading[1]}`, literate.slice(start, end), start),
+        body,
+      },
+    ];
+  });
+  assert.equal(
+    new Set(rows.map(({ id }) => id)).size,
+    rows.length,
+    "duplicate requirement id",
+  );
+  assert.deepEqual(
+    rows.map(({ body }) => body),
+    normativeTexts(extract),
+    "requirements and the extract's normative lines disagree",
+  );
+  return rows.map(({ body, ...row }) => row);
 }
 
 // Two field clauses that bind `sort`; the literate source states them in the
 // member lists beside the declarations.
 function sortClauses(lines) {
   return [
-    ["lumen:list:sort-option", /^- `sort` — Server-side ordering /],
-    ["lumen:ListCaps:sort", /^- `sort` — Whether server-side `sort` /],
+    ["lumen:enumerate:sort-option", /^- `sort` — Server-side ordering /],
+    ["lumen:EnumerateCaps:sort", /^- `sort` — Whether server-side `sort` /],
   ].map(([id, pattern]) => {
     const start = lines.findIndex((line) => pattern.test(line));
     assert.ok(start >= 0, `missing ${id}`);
@@ -161,12 +188,16 @@ export function harvest({ declarations, prose }) {
     literate.includes("## Appendix D. The HTTP/BDP binding"),
     "missing the HTTP binding appendix",
   );
-  const http = headingSections(literate, /^### D\.([1-9]) /, "http:D.");
-  assert.equal(http.length, 9, "missing normative HTTP binding sections");
+  const http = headingSections(literate, /^### D\.(\d+) /, "http:D.");
+  assert.deepEqual(
+    http.map(({ id }) => id),
+    Array.from({ length: 10 }, (_, index) => `http:D.${index + 1}`),
+    "missing normative HTTP binding sections",
+  );
   const statusSection = http.find(({ id }) => id === "http:D.8");
   assert.ok(statusSection, "missing HTTP status clauses");
   return [
-    ...declarationRequirements(extract),
+    ...requirements(literate, extract),
     ...sortClauses(literate),
     ...http,
     ...statusClauses(literate, statusSection),

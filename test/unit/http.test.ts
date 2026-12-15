@@ -82,6 +82,36 @@ describe("the BDP handler over a stubbed store", () => {
     expect(service.get).toHaveBeenCalledTimes(1);
   });
 
+  it("answers discovery and the capabilities document without credentials", async () => {
+    const service = stubStore();
+    const authorize = vi.fn(() => new Response(null, { status: 401 }));
+    const { handle } = await serve({ service, authorize });
+    for (const method of ["GET", "HEAD"])
+      for (const path of ["", "sys/capabilities"])
+        expect({
+          method,
+          path,
+          status: (await handle(new Request(`${SCOPE_URL}${path}`, { method })))
+            .status,
+        }).toStrictEqual({ method, path, status: 200 });
+    expect(authorize).not.toHaveBeenCalled();
+    // Only those two reads are open: a write to either path, and every other
+    // read, is authorized first.
+    for (const [path, method] of [
+      ["sys/capabilities", "PUT"],
+      ["", "POST"],
+      ["-/changes", "GET"],
+      ["item", "GET"],
+    ] as const)
+      expect({
+        path,
+        method,
+        status: (await handle(new Request(`${SCOPE_URL}${path}`, { method })))
+          .status,
+      }).toStrictEqual({ path, method, status: 401 });
+    expect(authorize).toHaveBeenCalledTimes(4);
+  });
+
   it("reports each server fault with its cause, answers 502 only for a failed upstream, and reports no refusal", async () => {
     const service = stubStore();
     const { send, faults } = await serve({ service });

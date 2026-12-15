@@ -3,14 +3,11 @@ import { createHash } from "node:crypto";
 import type { GraphDef, NodeType, Store } from "@nicia-ai/typegraph";
 
 import type { Fault, Filter, PageCursor, Resource } from "../contracts.ts";
+import { anchorFilter } from "../domain/authority.ts";
 import { compareCodeUnits } from "../domain/compare.ts";
 import { pageOf } from "../domain/page.ts";
 import { isReservedId } from "../domain/resource-id.ts";
-import {
-  anchorTypeRefs,
-  canonicalFilter,
-  matchesFilter,
-} from "../domain/resource-value.ts";
+import { canonicalFilter, matchesFilter } from "../domain/resource-value.ts";
 import {
   AppError,
   guardLocal,
@@ -59,7 +56,7 @@ export type GraphScopeOptions = Readonly<{
   kinds?: ReadonlyArray<string>;
 }>;
 
-export type GraphScope = Required<Pick<UnversionedStore, "get" | "list">>;
+export type GraphScope = Required<Pick<UnversionedStore, "get" | "enumerate">>;
 
 type Endpoint = Readonly<{ kind: string; path: string }>;
 type Section =
@@ -407,11 +404,10 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
         : ok(found);
     },
 
-    async list({ after, limit, where: requested = [] }) {
-      const where = anchorTypeRefs({
-        filter: requested,
-        scope: authority.scope,
-      });
+    // This scope keeps no snapshots, so a cursor resumes after an identity:
+    // a continuation reads the records current when it runs.
+    async enumerate({ after, limit, where: requested = [] }) {
+      const where = anchorFilter(requested, authority.scope);
       const selection = createHash("sha256")
         .update(canonicalFilter(where))
         .digest("base64url");

@@ -5,6 +5,12 @@
     "implementations": ["durable-object"],
     "observation": "The standalone Worker routes to its scope's object, which is evicted and reopened from its own SQLite storage through the scope opener the control plane's stores share; over HTTP the test verifies original create replay, idempotent retirement, immutable get and history by revision, and a resumed delete event with linked provenance."
   },
+  "graph.cursor": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope on SQLite > binds a cursor to its filter and refuses one it did not issue",
+    "implementations": ["graph"],
+    "observation": "A continuation that repeats a different filter, a malformed cursor, a position the scope did not sign, and a token whose carried filter was altered are each refused 400."
+  },
   "graph.pages": {
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
@@ -88,12 +94,12 @@
   "wire.accept": {
     "case": "negotiates acceptable representations on every read it offers",
     "requires": [],
-    "observation": "Point reads and every advertised List, Revisions and Pull accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406, and name Accept and format in Vary whether they serve or refuse."
+    "observation": "Point reads and every advertised Enumerate and Revisions accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406 not-acceptable, and name Accept and BDP-Cause in Vary whether they serve or refuse."
   },
   "wire.authority": {
     "case": "resolves registered media types and canonicalizes only protocol references",
     "requires": ["core.put"],
-    "observation": "A registered media type resolves to the pinned IANA authority, supplied authorities round-trip with null scope canonicalized, and a relative URI authority is refused. Create, put and a patch that would mint a bare Core type path are refused 400 invalid-parameter, while the same path under a supplied authority and a path beneath one are accepted. Where List is offered, an is-type reference with the IANA authority selects the registered type, and one with another authority or revision selects nothing."
+    "observation": "A registered media type resolves to the pinned IANA authority; a supplied local authority, with or without a null scope, is served absolute under the scope base; a relative URI authority is refused. Create, put and a patch that would mint a Core type path, bare or under the Core authority, are refused 400 invalid-parameter, while the same path under a supplied authority and a path beneath one are accepted. Where Enumerate is offered, an ad-hoc type extending a Core path is never is-a the Core type, a local or absolute authority in an is-type reference selects the type its writer stored, an is-type reference with the IANA authority selects the registered type, and one with another authority or revision selects nothing."
   },
   "wire.authorization": {
     "file": "test/unit/http.test.ts",
@@ -108,15 +114,77 @@
     ],
     "observation": "The shared Fetch handler with a stubbed store answers an unauthorized request with the 401 the authorizer returns without calling the store, and serves the authorized read."
   },
+  "wire.changes": {
+    "case": "streams the change log as JSON Lines and refuses formats it does not offer",
+    "requires": ["core.changes"],
+    "observation": "GET -/changes answers application/jsonl with Cache-Control no-store and Vary on Accept and BDP-Cause: one event a line in strictly increasing ordinal order, nothing after the head or past it, the first event alone at limit 1, and the rest after the first ordinal, alike for an absent Accept, */*, application/* and application/jsonl. JSON, plain text and, where SSE is not advertised, an event stream are refused 406 not-acceptable; limit 0, a negative limit and a negative or malformed position are refused 400 invalid-parameter, and from, where and a projection 400 malformed-request."
+  },
+  "wire.changes-abort": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > refuses a first batch the store refuses, and aborts the body when a later one fails",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
+    "observation": "A refusal of the first batch is answered as its Problem before anything is delivered; a fault in a later batch is reported with the request's cause and errors the body, so no completion framing follows the prefix."
+  },
+  "wire.changes-batches": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > reads in page-sized batches through the head its first batch observed",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
+    "observation": "Over a log that grows after every read, the handler reads a long change log in page-sized batches, holds every later batch to the head its first observed, and delivers nothing committed after it."
+  },
+  "wire.changes-limit": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > stops after the requested number of events, across batches",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
+    "observation": "A limit past one batch is honored exactly, the last batch asking for only the remainder."
+  },
   "wire.comparison": {
     "case": "compares filter values by their JSON type, ordering scalars by one total order",
-    "requires": ["core.put", "core.list"],
-    "observation": "Lists bodies holding null, true, 2, 10, \"10\", U+FFFF, U+1F600 and an object through compare conditions: numbers order by value, a string orders above every number, strings order by code point, eq and in match by JSON value with structured values compared deeply, and an ordering operator never matches a structured value."
+    "requires": ["core.put", "core.enumerate"],
+    "observation": "Enumerates bodies holding null, true, 2, 10, \"10\", U+FFFF, U+1F600 and an object through compare conditions: an ordering operator compares only within one JSON type, numbers by value, strings by code point and false before true, and never matches a value of another type or a structured one; eq and in match by JSON value with structured values compared deeply."
   },
   "wire.conditional-get": {
     "case": "revalidates point reads against the selected representation",
-    "requires": ["scope.revisionModel=versioned"],
-    "observation": "Revalidates the intrinsic sys/capabilities: strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
+    "requires": [],
+    "observation": "Revalidates the intrinsic sys/capabilities under either revision model: strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
+  },
+  "wire.cors-headers": {
+    "file": "test/unit/http-cors.test.ts",
+    "test": "BDP HTTP cross-origin access > allows every request header the server reads and exposes every response header it sets",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "nicia",
+      "graph"
+    ],
+    "observation": "Every request header the source reads is admitted in Access-Control-Allow-Headers, and every response header it sets, among them the D.10 reply context, is named in Access-Control-Expose-Headers."
+  },
+  "wire.cors-preflight": {
+    "file": "test/unit/http-cors.test.ts",
+    "test": "BDP HTTP cross-origin access > answers a preflight on any path before authorization or routing",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "nicia",
+      "graph"
+    ],
+    "observation": "The shared Fetch handler answers OPTIONS on present, absent and unrouted paths alike, before authorization and without reading the store, naming every method and request header the binding defines."
+  },
+  "wire.cors-replies": {
+    "file": "test/unit/http-cors.test.ts",
+    "test": "BDP HTTP cross-origin access > lets a browser read every reply: success, not-modified, refusal, rejection, and fault",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "nicia",
+      "graph"
+    ],
+    "observation": "A success, a 304, a refusal, an authorization rejection and a fault each answer Access-Control-Allow-Origin *, the exposed headers and Vary on Accept and BDP-Cause."
   },
   "wire.create": {
     "case": "returns a create ref, canonical Location, the caller's cause and a replayable transaction",
@@ -139,7 +207,7 @@
   "wire.discovery": {
     "case": "serves the descriptor, the capabilities its profile declares, and the catalog bytes below the scope base",
     "requires": [],
-    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile, checks the capabilities ETag against the revision model, reads the exact OpenAPI bytes, and answers a sibling path sharing the base prefix as missing."
+    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile: the body links service-meta and, where offered, the changes relation at -/changes, and the header adds the OpenAPI service-desc with its media type. Checks that the capabilities document is served under the Core authority pinned at the reported spec revision with its content-digest rev as ETag under either revision model, reads the exact OpenAPI bytes, and answers a sibling path sharing the base prefix as missing."
   },
   "wire.fence": {
     "case": "separates escaped resource segments from the last raw action fence",
@@ -158,9 +226,9 @@
   },
   "wire.intrinsics": {
     "file": "test/unit/wire-regressions.test.ts",
-    "test": "TypeGraph {name} BDP wire > lists intrinsics whose validator follows their content, without history or changes",
+    "test": "TypeGraph {name} BDP wire > enumerates intrinsics whose validator follows their content, without history or changes",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store list both built-in resources and validate the change channel descriptor as a Channel member whose event schema is a JsonType naming the served ChangeEvent schema. Across a configuration change the capabilities rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the changefeed stays empty."
+    "observation": "Fetch handler and actual store enumerate the capabilities document as the one built-in resource. Across a configuration change its rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the change log stays empty."
   },
   "wire.json-depth": {
     "case": "refuses JSON nested past its depth limit as a validation failure",
@@ -175,15 +243,15 @@
       "core.patch",
       "core.delete",
       "core.revisions",
-      "core.pull"
+      "core.changes"
     ],
-    "observation": "Creates, no-op PUTs, patches and deletes one resource; reads 410, the pinned original and three revisions, and resumes the changefeed with exactly the three commits."
+    "observation": "Creates, no-op PUTs, patches and deletes one resource; reads 410, the pinned original and three revisions, and reads the change log after the prior head with exactly the three commits."
   },
   "wire.list-limit": {
     "file": "test/unit/wire-regressions.test.ts",
-    "test": "TypeGraph {name} BDP wire > honors the advertised list cap when a limit is omitted or exceeds it",
+    "test": "TypeGraph {name} BDP wire > honors the advertised enumerate cap when a limit is omitted or exceeds it",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store omit List limit, and ask for more than a cap of one, and verify exactly one item plus a continuation cursor."
+    "observation": "Fetch handler and actual store omit the Enumerate limit, and ask for more than a cap of one, and verify exactly one item plus a continuation cursor."
   },
   "wire.method-allow": {
     "case": "names the methods a path serves in the Allow header of every 405",
@@ -205,34 +273,47 @@
   "wire.numbers": {
     "case": "refuses lossy JSON numbers without publishing a change",
     "requires": ["core.put"],
-    "observation": "Unrepresentable integers, decimals and exponents are refused 400 invalid-parameter with no transaction, rather than stored altered; the ETag and any changefeed are unchanged."
+    "observation": "Unrepresentable integers, decimals and exponents in a body, a metadata member or the BDP-Metadata header are refused 400 validation-failed with no transaction, rather than stored altered; the ETag and any changefeed are unchanged."
+  },
+  "wire.open-discovery": {
+    "file": "test/unit/http.test.ts",
+    "test": "the BDP handler over a stubbed store > answers discovery and the capabilities document without credentials",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "nicia",
+      "graph"
+    ],
+    "observation": "GET and HEAD of the root and sys/capabilities answer 200 without consulting an authorizer that refuses everything, while a write to either path and every other read is authorized first."
   },
   "wire.pages": {
-    "case": "honors page controls and refuses controls and transports it does not advertise",
-    "requires": ["core.list"],
-    "observation": "Pages List with a cursor, an is-type filter and a root-addressed compare to their end, refuses a non-envelope root and an empty field path, clamps an over-cap limit to the advertised maximum, accepts the page format header, refuses from, after with from, and JSONL or SSE in either encoding on every snapshot read, and refuses the Pull selector, cursor and SSE options the profile declines."
+    "case": "continues pages at their own URL and refuses controls it does not honor",
+    "requires": ["core.enumerate"],
+    "observation": "Enumerate answers a first page with Cache-Control no-store and a cursor exactly when more remain; repeating it with after continues without repeating a match, and paging one at a time reaches every match. A cursor carries its filter: after alone continues it, the same filter repeated continues it, and a different one is refused 400. Draining an is-type filter and a root-addressed compare reaches their end. Enumerate refuses a non-envelope root and an empty field path, clamps an over-cap limit to the advertised maximum, and on every offered page read refuses limit 0, a negative limit, an empty or malformed after, the retired from and transport parameters, and an enumeration cursor on a history."
   },
   "wire.pagination-property": {
     "file": "test/unit/tla-conformance.test.ts",
     "test": "Pagination {name} HTTP conformance > matches generated reads interleaved across the same commits",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fast-check interleaves List, Revisions and Pull cursor requests with real writes and compares the HTTP trace with the bounded page model."
+    "observation": "Fast-check interleaves Enumerate and Revisions reads, first pages and continuations with and without the selection repeated, and change log reads with and without a limit, with real writes, and compares the HTTP trace with the bounded Pagination model."
   },
   "wire.pagination-trace": {
     "file": "test/unit/tla-conformance.test.ts",
-    "test": "Pagination {name} HTTP conformance > matches real HTTP cursors across writes, filter changes, caps, and feed edges",
+    "test": "Pagination {name} HTTP conformance > matches real HTTP pages across writes, selections, caps and the change log",
     "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Actual store through the Fetch HTTP handler; a scripted trace exercises feed and read cursors across writes, changed filters, limits and feed edges against the Pagination model."
+    "observation": "Actual store through the Fetch HTTP handler; a scripted trace reads enumerations and histories and continues them at the same URL across intervening writes, with the selection carried or repeated, and reads the change log across writes, limits and positions past the head, against the Pagination model."
   },
   "wire.patch": {
     "case": "refuses the wrong PATCH media type and invalid guards before mutation",
     "requires": ["core.patch"],
-    "observation": "A missing or merge-patch media type is refused with 415, If-None-Match and a non-array body with 400, a failed test operation with 412 precondition-failed, and the sample is unchanged."
+    "observation": "A missing or merge-patch media type is refused with 415 unsupported-media-type, If-None-Match and a non-array body with 400, a failed test operation with 412 precondition-failed, and the sample is unchanged."
   },
   "wire.put": {
     "case": "applies write guards and ignores service-managed put members",
     "requires": ["core.put.ifAbsent=true", "core.put.precondition=true"],
-    "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT; refuses If-Match with If-None-Match, an Idempotency-Key on each targeted write, and non-object metadata in the body (naming the member) or the BDP-Metadata header, leaving the resource unchanged."
+    "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT; refuses If-Match with If-None-Match, an Idempotency-Key on each targeted write, non-object metadata in the body (naming the member) or the BDP-Metadata header, and, where revive is advertised false, a revive or a non-boolean revive value, leaving the resource unchanged; revive=false is an ordinary put."
   },
   "wire.read": {
     "case": "answers point reads, HEAD and missing resources under the revision model it advertises",
@@ -246,23 +327,23 @@
   },
   "wire.selector": {
     "case": "projects point reads through each selector encoding and refuses malformed selectors",
-    "requires": ["core.get.selector=true"],
+    "requires": ["core.show.selector=true"],
     "observation": "Projects the sample, pinned where the scope is versioned, through include, unrooted and comma-separated include, include with omit, select and omit with the unprojected ETag, a pointer that resolves nowhere selecting and removing nothing, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
   },
   "wire.selector-pages": {
     "case": "projects every page item and refuses selectors it does not honor",
-    "requires": ["core.list.selector=true"],
-    "observation": "Projects every List item and, where Revisions advertises selectors, every history item; refuses expansion and malformed pointers."
+    "requires": ["core.enumerate.selector=true"],
+    "observation": "Projects every Enumerate item on its first page and on continuations that send after alone or repeat the projection in either encoding, and refuses a continuation that sends another projection; where Revisions advertises selectors, projects every history item; refuses expansion and malformed pointers."
+  },
+  "wire.show-only": {
+    "case": "takes no page or change controls on show",
+    "requires": [],
+    "observation": "A show of the sample refuses limit, after and the retired transport parameter 400 malformed-request, and the retired changefeed descriptor path is not found."
   },
   "wire.sort-refusal": {
     "case": "declines a SortKey when sorting is unadvertised",
-    "requires": ["core.list.sort=false"],
-    "observation": "A List sort parameter using the current direction field is refused with invalid-parameter."
-  },
-  "wire.transport-query": {
-    "case": "selects the same transport from the format query parameter as from the header",
-    "requires": [],
-    "observation": "A point read of the sample with format page, jsonl or sse answers identically whether format rides the header or the query; page returns the resource as a plain read does, a streamed transport and a header that conflicts with the query are refused 400 invalid-parameter, and a feed control 400 malformed-request. The sample's pull fence is refused 405, as channel-not-pullable where Pull is offered and capability-not-supported where it is not; where Pull is offered an absent channel is not found, and the bare changefeed path reads the channel descriptor, whose memberName is sys/changes and whose event schema is a BeadSchema under the pinned definition, and refuses feed controls."
+    "requires": ["core.enumerate.sort=false"],
+    "observation": "An Enumerate sort parameter using the current direction field is refused with invalid-parameter."
   },
   "wire.unoffered": {
     "case": "refuses every core primitive it does not advertise without changing state",

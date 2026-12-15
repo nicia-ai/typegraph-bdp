@@ -25,7 +25,7 @@ The Durable Object harness runs the control plane on a local workerd through Wra
 bearer-token store through it for each scope. Each Worker test runs its repository config unchanged from an empty
 directory, so a developer's `.dev.vars` or `.env` never reaches it. `test/unit/worker.test.ts` drives the standalone
 Worker: bearer and unauthenticated access, the served OpenAPI bytes, each refused setting, and replay, retirement,
-pinned reads and feed resumption after its object is evicted. `test/unit/control-plane.test.ts` drives store
+pinned reads and change log resumption after its object is evicted. `test/unit/control-plane.test.ts` drives store
 creation in both modes and isolation, refused and invalid creation requests, unknown stores, and deletion.
 The storage, trace and race tests call the store port directly, which cannot cross into workerd, so the gate records
 the clauses only they witness as gaps on the Durable Object.
@@ -40,9 +40,11 @@ Use `pnpm fix` for formatting and safe lint fixes. Increase property-test runs w
 When changing the modeled implementation, review the model and trace coverage before refreshing `pnpm spec:lock`.
 [Resource lifecycle bounds](./state-machines.md)
 
-The lifecycle model checks pinned reads after updates and retirement. The pagination model checks stable list and
-history snapshots and resumable changefeed heads against real HTTP responses, with lists filtered both through the
-`is-type` index and row by row. The commit-race model checks two
+The lifecycle model checks pinned reads after updates and retirement. The pagination model checks `enumerate` and
+`revisions` continuations, held at the cut and selection of their first page across writes and bound to their read, and
+change log reads after an ordinal, against real HTTP responses, with enumerations filtered both through the `is-type`
+index and row by row. Stubbed-store tests check how the handler batches a long change log read through its first head
+and cuts the body off when a later batch fails. The commit-race model checks two
 connections competing on one revision guard or create key, including rollback, restart, and retry after
 a lost reply. The data directory lock model checks two PGlite processes that contend for one data directory, crash
 before any step, and reclaim a dead holder's lock, against the real lock driven step by step over a real directory.

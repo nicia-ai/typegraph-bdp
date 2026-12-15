@@ -42,6 +42,7 @@ export const SPEC_SOURCES = {
   Pagination: [
     ...storeSources,
     ...pageSources,
+    "src/http/continuation.ts",
     "src/http/discovery.ts",
     "src/http/handler.ts",
     "src/http/input.ts",
@@ -50,7 +51,7 @@ export const SPEC_SOURCES = {
     "src/http/representation.ts",
     "src/http/responses.ts",
     "src/http/route.ts",
-    "src/http/transport.ts",
+    "src/http/sequences.ts",
   ],
   StoreLifecycle: [
     "src/control-plane/store-shell.ts",

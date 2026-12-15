@@ -98,8 +98,11 @@ describe("pinned BDP artifacts", () => {
   );
 
   it.each<[string, Change]>([
-    ["a stale top-level clause", staleClause("lumen:Principal:1")],
-    ["a stale nested clause", staleClause("lumen:ListCaps:sort")],
+    [
+      "a stale requirement",
+      staleClause("req:principal-display-name-not-identity"),
+    ],
+    ["a stale declaration clause", staleClause("lumen:EnumerateCaps:sort")],
     ["a stale HTTP status row", staleClause("http:D.8:d8-422-membership")],
     [
       "a clause with no evidence",
@@ -119,7 +122,7 @@ describe("pinned BDP artifacts", () => {
       "evidence that runs on no implementation the clause binds",
       versionedEvidence(
         '["nicia.hidden"]',
-        "the evidence for lumen:Rev:1 runs on no implementation it binds",
+        "the evidence for req:rev-opaque runs on no implementation it binds",
       ),
     ],
     [
@@ -129,7 +132,7 @@ describe("pinned BDP artifacts", () => {
         original: VERSIONED_EVIDENCE,
         replacement: `${VERSIONED_EVIDENCE}, "exceptions": {"nicia": {"status": "gap", "reason": "Stale."}}`,
         errors: [
-          "lumen:Rev:1 has a stale gap exception for Nicia, whose outcome is not-applicable",
+          "req:rev-opaque has a stale gap exception for Nicia, whose outcome is not-applicable",
         ],
       },
     ],

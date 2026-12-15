@@ -1,11 +1,6 @@
 import type { JsonValue, Metadata, Resource } from "../contracts.ts";
-import {
-  decodePointer,
-  entry,
-  isJsonArray,
-  isJsonObject,
-  toJson,
-} from "./resource-value.ts";
+import { isJsonArray, isJsonObject } from "./json.ts";
+import { decodePointer, entry, toJson } from "./resource-value.ts";
 
 // The include/omit part of a BDP selector. Pointers are RFC 6901 JSON Pointers.
 export type ResourceProjection = Readonly<{

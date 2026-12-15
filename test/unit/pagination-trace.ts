@@ -15,21 +15,26 @@ import {
 } from "../../src/contracts.ts";
 import { openBdpHandler } from "../../src/http/handler.ts";
 import { assertNever, requireDefined } from "../../src/result.ts";
-import { bodyOf, pageOf } from "./conformance-wire.ts";
+import { bodyOf, linesOf, pageOf } from "./conformance-wire.ts";
 import type { StorageEngine } from "./storage-engines.ts";
 import { expectExtends } from "./tla-model.ts";
 
 export const listCap = 1;
-type TraceId = "a" | "b";
+type TraceId = "a" | "b" | "c";
 type Selection = "all" | "one" | "two";
 type Body = 0 | 1 | 2;
-type Stream = "list" | "revisions" | "changes";
 type Row = Readonly<{ id: string; at: number; body: Body }>;
-type ReadControls = Readonly<{ cap: number; resume?: boolean }>;
+// A page continues the last cursor any page carried when `resume` is set. An
+// enumeration that resumes with no selection sends `after` alone.
 export type PageRead =
-  | (ReadControls & Readonly<{ kind: "list"; selection: Selection }>)
-  | (ReadControls & Readonly<{ kind: "revisions"; id: TraceId }>)
-  | (ReadControls & Readonly<{ kind: "changes"; from?: number }>);
+  | Readonly<{
+      kind: "enumerate";
+      selection?: Selection;
+      cap: number;
+      resume?: boolean;
+    }>
+  | Readonly<{ kind: "revisions"; id: TraceId; cap: number; resume?: boolean }>
+  | Readonly<{ kind: "changes"; after: number; limit?: number }>;
 export type PageCommand =
   PageRead | Readonly<{ kind: "write"; id: TraceId; body: Body }>;
 
@@ -41,14 +46,7 @@ const problemSchema = z
   .object({ code: z.string(), status: z.number() })
   .readonly();
 const resourcePage = pageOf(resourceSchema);
-const changePage = pageOf(changeEventSchema);
-const blankReply = {
-  code: "",
-  status: 0,
-  items: [],
-  head: false,
-  cursor: false,
-};
+const blankReply = { code: "", status: 0, items: [], cursor: false };
 
 function representationBody(resource: Resource): Body {
   expect(resource.type).toBe(traceType);
@@ -93,58 +91,75 @@ function filter(selection: Selection): Filter {
   }
 }
 
-function pageRequest(
-  command: PageRead,
-  cursor: string | undefined,
-): Readonly<{
+type PageRequest = Readonly<{
   action: string;
   params: unknown[];
-  request: {
-    stream: Stream;
+  request: Readonly<{
+    stream: PageRead["kind"];
     selection: string;
     cap: number;
     resume: boolean;
-    from: number;
-  };
+    after: number;
+    limited: boolean;
+  }>;
   path: string;
-}> {
-  const { kind, cap, resume = false } = command;
+}>;
+
+function pageRequest(
+  command: PageRead,
+  cursor: string | undefined,
+): PageRequest {
+  if (command.kind === "changes") {
+    const { after, limit } = command;
+    const query = new URLSearchParams({ after: String(after) });
+    if (limit !== undefined) query.set("limit", String(limit));
+    const limited = limit !== undefined;
+    const cap = limit ?? 0;
+    return {
+      action: "Changes",
+      params: [after, limited, cap],
+      request: {
+        stream: "changes",
+        selection: "",
+        cap,
+        resume: false,
+        after,
+        limited,
+      },
+      path: `-/changes?${query.toString()}`,
+    };
+  }
+  const { kind, cap } = command;
+  const resume = command.resume ?? false;
   const query = new URLSearchParams({ limit: String(cap) });
   if (resume) query.set("after", cursor ?? "missing-cursor");
-  switch (kind) {
-    case "list":
-      query.set("where", JSON.stringify(filter(command.selection)));
-      return {
-        action: "List",
-        params: [command.selection, cap, resume],
-        request: {
-          stream: kind,
-          selection: command.selection,
-          cap,
-          resume,
-          from: 0,
-        },
-        path: `-/list?${query.toString()}`,
-      };
-    case "revisions":
-      return {
-        action: "Revisions",
-        params: [command.id, cap, resume],
-        request: { stream: kind, selection: command.id, cap, resume, from: 0 },
-        path: `${command.id}/-/revisions?${query.toString()}`,
-      };
-    case "changes": {
-      if (command.from !== undefined) query.set("from", String(command.from));
-      const from = command.from ?? 0;
-      return {
-        action: "Pull",
-        params: [cap, resume, from],
-        request: { stream: kind, selection: "", cap, resume, from },
-        path: `sys/changes/-/pull?${query.toString()}`,
-      };
-    }
-  }
+  const page = { cap, resume, after: 0, limited: true };
+  if (kind === "revisions")
+    return {
+      action: "Revisions",
+      params: [command.id, cap, resume],
+      request: { stream: kind, selection: command.id, ...page },
+      path: `${command.id}/-/revisions?${query.toString()}`,
+    };
+  const { selection } = command;
+  if (selection !== undefined)
+    query.set("where", JSON.stringify(filter(selection)));
+  return {
+    action: "Enumerate",
+    params: [selection ?? "", cap, resume],
+    request: { stream: kind, selection: selection ?? "", ...page },
+    path: `-/enumerate?${query.toString()}`,
+  };
 }
+
+const observed = (
+  read: Pick<PageRequest, "action" | "params" | "request">,
+  reply: object,
+): Observation => ({
+  action: read.action,
+  params: read.params,
+  state: { request: read.request, reply },
+});
 
 export async function tracePages(
   engine: StorageEngine,
@@ -198,21 +213,17 @@ export async function tracePages(
           command.body === 0 ?
             await bodyOf(reply, deleteResultSchema)
           : await bodyOf(reply, resourceRefSchema);
-        const page = await bodyOf(
-          await send("sys/changes/-/pull?limit=20"),
-          changePage,
-        );
-        expect(page.head).toBe(true);
-        expectExtends(changes, page.items, "Changefeed");
-        expect(page.items).toHaveLength(changes.length + 1);
+        const log = await linesOf(await send("-/changes"), changeEventSchema);
+        expectExtends(changes, log, "Change log");
+        expect(log).toHaveLength(changes.length + 1);
         const last = requireDefined(
-          page.items.at(-1),
-          "Write missing from changefeed",
+          log.at(-1),
+          "Write missing from change log",
         );
         expect(last.subject).toMatchObject({ id: command.id, rev: ref.rev });
         expect(last.transaction).toBe(reply.headers.get("BDP-Transaction"));
-        expect(last.ordinal).toBe(page.items.length);
-        changes = page.items;
+        expect(last.ordinal).toBe(log.length);
+        changes = log;
         trace.push({
           action: "Write",
           params: [command.id, command.body],
@@ -221,44 +232,39 @@ export async function tracePages(
         continue;
       }
 
-      const { action, params, request, path } = pageRequest(command, cursor);
-      const response = await send(path);
+      const read = pageRequest(command, cursor);
+      const response = await send(read.path);
       if (!response.ok) {
         const problem = await bodyOf(response, problemSchema);
         expect(problem.status).toBe(response.status);
-        trace.push({
-          action,
-          params,
-          state: { request, reply: { ...blankReply, ...problem } },
-        });
+        trace.push(observed(read, { ...blankReply, ...problem }));
         continue;
       }
-      let items;
-      let page;
       if (command.kind === "changes") {
-        page = await bodyOf(response, changePage);
-        items = page.items.map(changeRow);
-        for (const event of page.items)
+        const events = await linesOf(response, changeEventSchema);
+        for (const event of events)
           expect(event).toEqual(changes[event.ordinal - 1]);
-      } else {
-        page = await bodyOf(response, resourcePage);
-        items = page.items.map(readRow);
-      }
-      if (page.cursor !== undefined) cursor = page.cursor;
-      trace.push({
-        action,
-        params,
-        state: {
-          request,
-          reply: {
+        trace.push(
+          observed(read, {
             code: "ok",
             status: response.status,
-            items,
-            head: page.head,
-            cursor: page.cursor !== undefined,
-          },
-        },
-      });
+            items: events.map(changeRow),
+            cursor: false,
+          }),
+        );
+        continue;
+      }
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const page = await bodyOf(response, resourcePage);
+      if (page.cursor !== undefined) cursor = page.cursor;
+      trace.push(
+        observed(read, {
+          code: "ok",
+          status: response.status,
+          items: page.items.map(readRow),
+          cursor: page.cursor !== undefined,
+        }),
+      );
     }
     return trace;
   } finally {

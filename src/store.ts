@@ -24,15 +24,13 @@ export type BdpStore = Readonly<{
   get: (
     input: Readonly<{ id: ResourceId; revision?: Revision }>,
   ) => Promise<Result<Resource, Fault>>;
-  list: (
+  enumerate: (
     input: SnapshotRequest & Readonly<{ where?: Filter }>,
   ) => Promise<Result<SnapshotPage<Resource>, Fault>>;
   revisions: (
     input: SnapshotRequest & Readonly<{ id: ResourceId }>,
   ) => Promise<Result<SnapshotPage<Resource>, Fault>>;
-  pull: (
-    input: Readonly<{ start: FeedStart; limit: PageLimit }>,
-  ) => Promise<Result<ChangePage, Fault>>;
+  changes: (input: ChangeRequest) => Promise<Result<ChangeBatch, Fault>>;
   create: (
     input: Readonly<{
       resource: WritableResource;
@@ -74,8 +72,8 @@ export type UnversionedStore = Readonly<
     get: (
       input: Readonly<{ id: ResourceId; revision?: never }>,
     ) => Promise<Result<Resource, Fault>>;
-    list?: BdpStore["list"];
-  } & Partial<Record<Exclude<keyof BdpStore, "get" | "list">, never>>
+    enumerate?: BdpStore["enumerate"];
+  } & Partial<Record<Exclude<keyof BdpStore, "get" | "enumerate">, never>>
 >;
 
 export type WriteContext = Readonly<{
@@ -113,23 +111,26 @@ export type WriteOutcome =
 // Deleting a retired resource is unchanged, and its ref names the tombstone.
 export type DeleteOutcome = WriteOutcome | Readonly<{ kind: "dry-run" }>;
 
-// A snapshot read pages one cut of the scope. Only its last page lacks a cursor.
+// A snapshot read pages one cut of the scope, and only its last page lacks a
+// cursor. A read without `after` takes a new cut.
 export type SnapshotRequest = Readonly<{
   after?: PageCursor;
   limit: PageLimit;
 }>;
-export type SnapshotPage<T> =
-  | Readonly<{ items: ReadonlyArray<T>; head: true }>
-  | Readonly<{ items: ReadonlyArray<T>; head: false; cursor: PageCursor }>;
+export type SnapshotPage<T> = Readonly<{
+  items: ReadonlyArray<T>;
+  cursor?: PageCursor;
+}>;
 
-// A changefeed read starts at an ordinal or resumes a cursor, never both. Every
-// page carries the cursor that resumes after it, and `head` says whether it
-// reached the latest commit.
-export type FeedStart =
-  | Readonly<{ kind: "ordinal"; from: number }>
-  | Readonly<{ kind: "cursor"; after: PageCursor }>;
-export type ChangePage = Readonly<{
+// A change log read returns the events after an ordinal, oldest first, up to
+// `limit` of them and none past `through`. Its `head` is the bound it read to:
+// `through` when given, otherwise the latest ordinal committed when it read.
+export type ChangeRequest = Readonly<{
+  after: number;
+  limit: PageLimit;
+  through?: number;
+}>;
+export type ChangeBatch = Readonly<{
   items: ReadonlyArray<ChangeEvent>;
-  cursor: PageCursor;
-  head: boolean;
+  head: number;
 }>;

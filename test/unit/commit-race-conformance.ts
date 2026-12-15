@@ -26,14 +26,14 @@ const storeActions = {
   create: ["Start", "Finish", "Retry"],
   put: ["Start", "Finish", "Retry"],
   get: ["Observe"],
-  pull: ["Observe"],
-  list: ["Observe"],
+  changes: ["Observe"],
+  enumerate: ["Observe"],
   revisions: ["Observe"],
   close: ["Restart"],
 } as const satisfies ActionsOf<
   keyof Pick<
     TypeGraphStore,
-    "create" | "put" | "get" | "pull" | "list" | "revisions" | "close"
+    "create" | "put" | "get" | "changes" | "enumerate" | "revisions" | "close"
   >
 >;
 

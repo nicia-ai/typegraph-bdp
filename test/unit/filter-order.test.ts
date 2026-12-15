@@ -45,6 +45,9 @@ function compareCodePointLists(
   return Math.sign(left.length - right.length);
 }
 
+const jsonType = (value: JsonValue): string =>
+  value === null ? "null" : typeof value;
+
 const scalar = fc.oneof(
   fc.constant(null),
   fc.boolean(),
@@ -59,9 +62,10 @@ const structured = fc.oneof(
 const runs = { numRuns: propertyRuns({ ci: 200, local: 400 }) };
 
 describe("filter comparison order", () => {
-  it("orders JSON scalars totally: exactly one of lt, eq and gt holds", () => {
+  it("orders scalars of one JSON type totally: exactly one of lt, eq and gt holds", () => {
     fc.assert(
       fc.property(scalar, scalar, (found, value) => {
+        fc.pre(jsonType(found) === jsonType(value));
         const verdict = verdicts(found, value);
         expect(
           [verdict.lt, verdict.eq, verdict.gt].filter(Boolean),
@@ -78,7 +82,7 @@ describe("filter comparison order", () => {
     );
   });
 
-  it("is transitive across scalar kinds", () => {
+  it("is transitive", () => {
     fc.assert(
       fc.property(scalar, scalar, scalar, (first, second, third) => {
         fc.pre(holds(first, "lt", second) && holds(second, "lt", third));
@@ -88,13 +92,24 @@ describe("filter comparison order", () => {
     );
   });
 
-  it("ranks null, false, true, numbers and strings in that order", () => {
-    const ranked: ReadonlyArray<JsonValue> = [null, false, true, -1e300, ""];
-    for (const [index, lower] of ranked.entries())
-      for (const higher of ranked.slice(index + 1))
-        expect({ lower, higher, lt: holds(lower, "lt", higher) }).toStrictEqual(
-          { lower, higher, lt: true },
-        );
+  it("never orders a value against an operand of another JSON type", () => {
+    fc.assert(
+      fc.property(scalar, scalar, (found, value) => {
+        fc.pre(jsonType(found) !== jsonType(value));
+        expect({ found, value, ...verdicts(found, value) }).toStrictEqual({
+          found,
+          value,
+          eq: false,
+          ne: true,
+          lt: false,
+          le: false,
+          gt: false,
+          ge: false,
+        });
+      }),
+      runs,
+    );
+    expect(verdicts(false, true)).toMatchObject({ lt: true, gt: false });
   });
 
   it("orders numbers by value and strings by code point", () => {

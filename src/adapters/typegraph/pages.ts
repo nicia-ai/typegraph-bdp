@@ -24,7 +24,7 @@ import {
 import { err, ok, type Result } from "../../result.ts";
 import type {
   BdpStore,
-  ChangePage,
+  ChangeBatch,
   SnapshotPage,
   SnapshotRequest,
 } from "../../store.ts";
@@ -38,7 +38,7 @@ import { intrinsicAt } from "./intrinsics.ts";
 import { changeEventOf, currentAt, resourceFrom } from "./revision.ts";
 import { scopeState } from "./scope.ts";
 
-type Snapshot<S extends "list" | "revisions"> = Readonly<{
+type Snapshot<S extends "enumerate" | "revisions"> = Readonly<{
   snapshot: number;
   intrinsicSnapshot: number;
   limit: PageLimit;
@@ -47,7 +47,7 @@ type Snapshot<S extends "list" | "revisions"> = Readonly<{
 }>;
 
 // The first page captures the snapshot cut; a continuation reuses the one in its cursor.
-async function readSnapshot<S extends "list" | "revisions">(
+async function readSnapshot<S extends "enumerate" | "revisions">(
   tx: GraphTransaction,
   request: SnapshotRequest & Readonly<{ stream: Stream<S> }>,
 ): Promise<Result<Snapshot<S>, Fault>> {
@@ -126,13 +126,13 @@ function candidates(tx: GraphTransaction, input: Candidates) {
     .execute();
 }
 
-export async function listPage(
+export async function enumeratePage(
   tx: GraphTransaction,
-  input: Parameters<BdpStore["list"]>[0],
+  input: Parameters<BdpStore["enumerate"]>[0],
 ): Promise<Result<SnapshotPage<Resource>, Fault>> {
   const filter = input.where ?? [];
   const stream = {
-    stream: "list",
+    stream: "enumerate",
     selection: createHash("sha256")
       .update(canonicalFilter(filter))
       .digest("base64url"),
@@ -141,7 +141,7 @@ export async function listPage(
   if (!resolved.ok) return resolved;
   const { snapshot, intrinsicSnapshot, limit, key, resume } = resolved.value;
   const batchSize = Math.min(limit + 1, 64);
-  let after = resume === undefined ? "" : orderKey(resume.afterId);
+  let after = resume?.afterId === undefined ? "" : orderKey(resume.afterId);
   const rows: Resource[] = [];
   while (rows.length <= limit) {
     const batch = await candidates(tx, { filter, after, limit: batchSize });
@@ -257,41 +257,28 @@ export async function revisionsPage(
   );
 }
 
-export async function pullPage(
+// The change log through the bound this read observes. Gaps are legal, so a
+// batch shorter than its limit may still end before that bound.
+export async function changesPage(
   tx: GraphTransaction,
-  input: Parameters<BdpStore["pull"]>[0],
-): Promise<Result<ChangePage, Fault>> {
-  const { start, limit } = input;
-  if (
-    start.kind === "ordinal" &&
-    (!Number.isSafeInteger(start.from) || start.from < 0)
-  ) {
+  input: Parameters<BdpStore["changes"]>[0],
+): Promise<Result<ChangeBatch, Fault>> {
+  const { after, limit, through } = input;
+  if (!Number.isSafeInteger(after) || after < 0) {
     return err({
       code: "invalid-parameter",
-      detail: "from must be a non-negative ordinal",
+      detail: "after must be a nonnegative change ordinal",
     });
   }
-  const { key, ordinal } = await scopeState(tx);
-  const stream = { stream: "changes", selection: "sys/changes" } as const;
-  const decoded =
-    start.kind === "ordinal" ?
-      ok({ afterOrdinal: Math.max(0, start.from - 1) })
-    : decodeCursor({ key, token: start.after, stream });
-  if (!decoded.ok) return decoded;
-  const position = decoded.value.afterOrdinal;
+  const head = through ?? (await scopeState(tx)).ordinal;
   const rows = await tx
     .query()
     .from("BdpRevision", "r")
-    .whereNode("r", (r) => r.ordinal.gt(position))
+    .whereNode("r", (r) => r.ordinal.gt(after))
+    .whereNode("r", (r) => r.ordinal.lte(head))
     .orderBy("r", "ordinal", "asc")
     .limit(limit)
     .select(({ r }) => r)
     .execute();
-  const items = rows.map(changeEventOf);
-  const afterOrdinal = items.at(-1)?.ordinal ?? position;
-  return ok({
-    items,
-    head: afterOrdinal >= ordinal,
-    cursor: encodeCursor({ ...stream, afterOrdinal }, key),
-  });
+  return ok({ items: rows.map(changeEventOf), head });
 }

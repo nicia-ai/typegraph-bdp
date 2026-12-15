@@ -4,14 +4,17 @@ import { err, ok } from "../result.ts";
 import type { Input } from "./input.ts";
 import { invalid, missing } from "./responses.ts";
 
-const scopeActions = ["list", "create", "export", "import"] as const;
+const scopeActions = [
+  "enumerate",
+  "changes",
+  "create",
+  "export",
+  "import",
+] as const;
 const resourceActions = [
   "revisions",
-  "pull",
-  "push",
   "call",
-  "cancel",
-  "get",
+  "show",
   "put",
   "patch",
   "delete",
@@ -37,6 +40,10 @@ export function localUrl(base: URL, id: string): string {
     .join("/");
   return new URL(path, base).href;
 }
+
+// A scope action's URL: the left side of the fence is empty at the scope root.
+export const scopeActionUrl = (base: URL, action: ScopeAction): string =>
+  new URL(`-/${action}`, base).href;
 
 function decodeResourcePath(path: string): Input<ResourceId> {
   const segments = path.split("/");

@@ -8,27 +8,33 @@ export const CORS_REQUEST_HEADERS = [
   "BDP-Metadata",
   "BDP-Provenance",
   "Content-Type",
-  "format",
   "Idempotency-Key",
   "If-Match",
   "If-None-Match",
 ] as const;
 
-// Every response header a browser client needs beyond the CORS-safelisted ones.
+// Every response header a browser client needs beyond the CORS-safelisted
+// ones: D.10's list, the delay a 503 asks for, and the challenge an
+// authenticating scope answers with.
 export const CORS_RESPONSE_HEADERS = [
   "BDP-Cause",
+  "BDP-Cursor",
+  "BDP-Metadata",
   "BDP-Transaction",
+  "Content-Location",
   "ETag",
   "Link",
   "Location",
+  "Retry-After",
   "WWW-Authenticate",
 ] as const;
 
 const CORS_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PREFLIGHT_MAX_AGE_SECONDS = 86_400;
 
-// Reads change with content negotiation, so a shared cache must key on these.
-const NEGOTIATED_REQUEST_HEADERS = ["Accept", "format"] as const;
+// The request headers a reply depends on: Accept, which every read
+// negotiates, and the cause every reply reflects. A shared cache keys on both.
+const VARYING_REQUEST_HEADERS = ["Accept", "BDP-Cause"] as const;
 
 // Every reply, whether the handler or the transport around it made it, names
 // its cause and is readable from any origin. Access is decided by `authorize`
@@ -41,7 +47,7 @@ export function withReplyHeaders(headers: Headers, cause: string): Headers {
     "Access-Control-Expose-Headers",
     CORS_RESPONSE_HEADERS.join(", "),
   );
-  headers.set("Vary", NEGOTIATED_REQUEST_HEADERS.join(", "));
+  headers.set("Vary", VARYING_REQUEST_HEADERS.join(", "));
   return headers;
 }
 

@@ -12,7 +12,7 @@ import {
   invalidParameter,
   pageSchema as page,
 } from "./conformance-wire.ts";
-import { SCOPE_URL as baseUrl, type Send, serve } from "./http-fixture.ts";
+import { type Send, serve } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
 import { limitOf, storageEngines, withStore } from "./storage-engines.ts";
 
@@ -64,12 +64,12 @@ describe("BDP wire number tokens", () => {
 // What a shared conformance case cannot reach: the same store served under a
 // changed configuration, and a store that has closed.
 describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
-  it("honors the advertised list cap when a limit is omitted or exceeds it", async () => {
+  it("honors the advertised enumerate cap when a limit is omitted or exceeds it", async () => {
     await withStore(engine.open(), async (service) => {
       const send = await servedUnder(service, 1);
       for (const name of ["one", "two"])
         await send(name, { method: "PUT", body: '{"type":"note","body":1}' });
-      for (const path of ["-/list", "-/list?limit=5"]) {
+      for (const path of ["-/enumerate", "-/enumerate?limit=5"]) {
         const first = await value(await send(path), page);
         expect({
           path,
@@ -79,24 +79,14 @@ describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
       }
     });
   });
-  it("lists intrinsics whose validator follows their content, without history or changes", async () => {
+  it("enumerates intrinsics whose validator follows their content, without history or changes", async () => {
     await withStore(engine.open(), async (service) => {
       const first = await servedUnder(service, 2);
       const old = await value(await first("sys/capabilities"), resourceSchema);
-      const inventory = await value(await first("-/list"), page);
+      const inventory = await value(await first("-/enumerate"), page);
       expect(inventory.items.map((item) => item.id.id)).toEqual([
         "sys/capabilities",
-        "sys/changes",
       ]);
-      expect(inventory.items[1]?.body).toMatchObject({
-        direction: "source",
-        memberName: "sys/changes",
-        pullSchema: {
-          kind: "json-type",
-          jsonSchema: { kind: "url", url: baseUrl + "bdp/openapi" },
-          id: "#/components/schemas/ChangeEvent",
-        },
-      });
       const newer = await servedUnder(service, 3);
       const current = await value(
         await newer("sys/capabilities"),
@@ -109,9 +99,12 @@ describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
         "sys/capabilities/-/revisions",
       ])
         await expectProblem(await newer(path), invalidParameter, path);
-      // Reconfiguring the scope publishes nothing on the changefeed.
-      const feed = await value(await newer("sys/changes/-/pull?from=0"), page);
-      expect(feed.items).toStrictEqual([]);
+      // Reconfiguring the scope publishes nothing on the change log.
+      const feed = await newer("-/changes");
+      expect({ status: feed.status, body: await feed.text() }).toStrictEqual({
+        status: 200,
+        body: "",
+      });
     });
   });
   it("answers a closed store with a reported fault of the engine's kind", async () => {

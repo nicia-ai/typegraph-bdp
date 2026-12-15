@@ -20,14 +20,19 @@ const statusByCode = {
   "limit-exceeded": HTTP_STATUS.BAD_REQUEST,
   "rate-limited": HTTP_STATUS.TOO_MANY_REQUESTS,
   "capability-not-supported": HTTP_STATUS.METHOD_NOT_ALLOWED,
-  "channel-not-pullable": HTTP_STATUS.METHOD_NOT_ALLOWED,
-  "channel-not-pushable": HTTP_STATUS.METHOD_NOT_ALLOWED,
+  "unsupported-media-type": HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
+  "temporarily-unavailable": HTTP_STATUS.SERVICE_UNAVAILABLE,
+  "not-acceptable": HTTP_STATUS.NOT_ACCEPTABLE,
 } as const satisfies Readonly<Record<Fault["code"], number>>;
 
 function retryAdvice(
   status: number,
 ): "after-delay" | "after-state-change" | "never" {
-  if (status === HTTP_STATUS.TOO_MANY_REQUESTS) return "after-delay";
+  if (
+    status === HTTP_STATUS.TOO_MANY_REQUESTS ||
+    status === HTTP_STATUS.SERVICE_UNAVAILABLE
+  )
+    return "after-delay";
   if (
     status === HTTP_STATUS.CONFLICT ||
     status === HTTP_STATUS.PRECONDITION_FAILED
@@ -75,28 +80,12 @@ export function missing(): Response {
   return problem({ code: "resource-not-found" });
 }
 
-// The 5xx band is off-surface in BDP (D.8), but `temporarily-unavailable` is its
-// blessed convention shape for a deliberate "up but declining, retry later".
+// A deliberate "up but declining, retry later" (D.8).
 const RETRY_AFTER_SECONDS = 5;
 export function unavailable(): Response {
-  const code = "temporarily-unavailable";
-  const status = HTTP_STATUS.SERVICE_UNAVAILABLE;
-  return Response.json(
-    {
-      type: `tag:bdp.dev,2026:problem/${code}`,
-      code,
-      title: code.replaceAll("-", " "),
-      status,
-      retry: "after-delay",
-    },
-    {
-      status,
-      headers: {
-        "content-type": PROBLEM_MEDIA_TYPE,
-        "retry-after": String(RETRY_AFTER_SECONDS),
-      },
-    },
-  );
+  const response = problem({ code: "temporarily-unavailable" });
+  response.headers.set("retry-after", String(RETRY_AFTER_SECONDS));
+  return response;
 }
 
 // BDP defines no problem code for a server fault, so the reply is a plain RFC 9457

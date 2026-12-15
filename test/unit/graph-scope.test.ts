@@ -96,19 +96,19 @@ async function drain(
   const limit = Number(
     new URLSearchParams(query).get("limit") ?? LIMITS.pageDefault,
   );
-  let cursor: string | undefined;
-  do {
-    const after =
-      cursor === undefined ? "" : `&after=${encodeURIComponent(cursor)}`;
-    const { status, body } = await send(`-/list?${query}${after}`);
+  // Each page continues at the same URL, with the same window size, until a
+  // page carries no cursor.
+  let path = `-/enumerate?${query}`;
+  for (;;) {
+    const { status, body } = await send(path);
     expect({ status, body }).toMatchObject({ status: 200 });
     const page = pageSchema.parse(body);
     expect(page.items.length).toBeLessThanOrEqual(limit);
     items.push(...page.items);
-    cursor = page.cursor;
     expect(items.length).toBeLessThan(MAX_PAGES * 10);
-  } while (cursor !== undefined);
-  return items;
+    if (page.cursor === undefined) return items;
+    path = `-/enumerate?limit=${String(limit)}&after=${encodeURIComponent(page.cursor)}`;
+  }
 }
 
 // Validates a value against one definition of a published JSON Schema document.
@@ -467,31 +467,55 @@ describe.each(engines)("the graph scope on $name", (engine) => {
   it("binds a cursor to its filter and refuses one it did not issue", async () => {
     await withStore(seeded(engine.open), async (store) => {
       const { send } = await serve(store);
-      const first = pageSchema.parse((await send("-/list?limit=1")).body);
+      const first = pageSchema.parse((await send("-/enumerate?limit=1")).body);
+      const cursor = requireDefined(first.cursor, "Cursor missing");
       const typed = encodeURIComponent(
         JSON.stringify([{ kind: "is-type", type: { type: "team" } }]),
       );
+      const resume = (token: string, where = "") =>
+        send(`-/enumerate?after=${encodeURIComponent(token)}${where}`);
+      expect((await resume(cursor, `&where=${typed}`)).status).toBe(400);
+      expect((await resume("not-a-cursor!")).status).toBe(400);
+      const encode = (value: unknown) =>
+        Buffer.from(JSON.stringify(value)).toString("base64url");
+      const decode = <T extends z.ZodType>(token: string, schema: T) => {
+        const decoded = parseJsonWith(
+          Buffer.from(token, "base64url").toString(),
+          schema,
+        );
+        if (!decoded.ok) throw new TypeError(`Undecodable cursor ${token}`);
+        return decoded.value;
+      };
+      const issued = decode(cursor, z.looseObject({ position: z.string() }));
+      const position = decode(
+        issued.position,
+        z.looseObject({ selection: z.string() }),
+      );
+      const forged = (body: unknown) =>
+        encode({ ...issued, position: encode(body) });
+      // A position the scope did not sign, and the same filter carried in
+      // the token while the signed position names another, are refused.
       expect(
         (
-          await send(
-            `-/list?limit=1&where=${typed}&after=${first.cursor ?? ""}`,
+          await resume(
+            forged({
+              selection: position.selection,
+              section: "robot",
+              after: "",
+            }),
           )
         ).status,
       ).toBe(400);
-      expect((await send("-/list?after=not-a-cursor!")).status).toBe(400);
-      const issued = parseJsonWith(
-        Buffer.from(first.cursor ?? "", "base64url").toString(),
-        z.looseObject({ selection: z.string() }),
-      );
-      expect(issued.ok).toBe(true);
-      const foreign = Buffer.from(
-        JSON.stringify({
-          selection: issued.ok ? issued.value.selection : "",
-          section: "robot",
-          after: "",
-        }),
-      ).toString("base64url");
-      expect((await send(`-/list?after=${foreign}`)).status).toBe(400);
+      expect(
+        (
+          await resume(
+            encode({
+              ...issued,
+              where: [{ kind: "is-type", type: { type: "team" } }],
+            }),
+          )
+        ).status,
+      ).toBe(400);
     });
   });
 });

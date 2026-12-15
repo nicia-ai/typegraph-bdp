@@ -4,15 +4,19 @@ EXTENDS Naturals, Sequences
 CONSTANTS MaxWrites, ListCap
 VARIABLES log, cursor, request, reply
 
-Ids == <<"a", "b">>
+\* Three ids, so a continuation can skip a member its selection leaves out.
+Ids == <<"a", "b", "c">>
 Range(seq) == {seq[i] : i \in DOMAIN seq}
-Streams == {"list", "revisions", "changes"}
+Pages == {"enumerate", "revisions"}
 Filters == {"all", "one", "two"}
+\* An enumeration that resumes with `after` alone sends no selection.
+Carried == ""
 vars == <<log, cursor, request, reply>>
 View == <<log, cursor>>
 NoCursor == [stream |-> "", selection |-> "", cut |-> 0, offset |-> 0]
-NoRequest == [stream |-> "", selection |-> "", cap |-> 0, resume |-> FALSE, from |-> 0]
-NoReply == [code |-> "", status |-> 0, items |-> <<>>, head |-> FALSE, cursor |-> FALSE]
+NoRequest ==
+  [stream |-> "", selection |-> "", cap |-> 0, resume |-> FALSE, after |-> 0, limited |-> FALSE]
+NoReply == [code |-> "", status |-> 0, items |-> <<>>, cursor |-> FALSE]
 
 Init ==
   /\ log = <<>>
@@ -30,10 +34,17 @@ Accepts(row, filter) ==
   CASE filter = "one" -> row.body = 1
     [] filter = "two" -> row.body = 2
     [] OTHER -> TRUE
-ListAt(filter, cut) ==
+EnumerateAt(filter, cut) ==
   LET matching == SelectSeq(Ids, LAMBDA id :
                     IF LiveAt(id, cut) THEN Accepts(Latest(id, cut), filter) ELSE FALSE)
   IN [i \in DOMAIN matching |-> Latest(matching[i], cut)]
+\* Every item a read selects, from its first, as of a cut.
+Members(stream, selection, cut) ==
+  IF stream = "enumerate" THEN EnumerateAt(selection, cut) ELSE ForId(selection, cut)
+Slice(rows, offset, end) == [i \in 1..(end - offset) |-> rows[offset + i]]
+Min(a, b) == IF a < b THEN a ELSE b
+\* The enumerate cap is a ceiling a read pages past, never a refusal.
+Window(stream, cap) == IF stream = "enumerate" THEN Min(cap, ListCap) ELSE cap
 
 Write(id, body) ==
   /\ Len(log) < MaxWrites
@@ -46,43 +57,59 @@ ReadFault(code) ==
   /\ reply' = [NoReply EXCEPT !.code = code, !.status = IF code = "resource-not-found" THEN 404 ELSE 400]
   /\ UNCHANGED cursor
 
-Window(rows, stream, selection, cut, offset, cap) ==
-  LET end == IF offset + cap < Len(rows) THEN offset + cap ELSE Len(rows)
-      items == [i \in 1..(end - offset) |-> rows[offset + i]]
-      next == offset + Len(items)
-      head == next >= Len(rows)
-      hasCursor == stream = "changes" \/ ~head
-  IN
-  /\ reply' = [code |-> "ok", status |-> 200, items |-> items, head |-> head, cursor |-> hasCursor]
-  /\ cursor' = IF hasCursor THEN [stream |-> stream, selection |-> selection, cut |-> cut, offset |-> next]
-                ELSE cursor
+Ok(items, hasCursor) == [code |-> "ok", status |-> 200, items |-> items, cursor |-> hasCursor]
 
-Read(stream, selection, cap, resume, from) ==
-  /\ request' = [stream |-> stream, selection |-> selection, cap |-> cap, resume |-> resume, from |-> from]
+\* `enumerate` and `revisions` answer a page at their own URL. A page that
+\* leaves members behind carries a cursor that continues the same read, at the
+\* same cut and with the same selection, which `after` alone carries along.
+Page(stream, selection, cap, resume) ==
+  /\ request' = [stream |-> stream, selection |-> selection, cap |-> cap, resume |-> resume,
+                 after |-> 0, limited |-> TRUE]
   /\ UNCHANGED log
-  /\ IF resume /\ from > 0 THEN ReadFault("malformed-request")
-     ELSE IF resume /\ (cursor.stream # stream \/ cursor.selection # selection)
+  /\ IF cap = 0 THEN ReadFault("invalid-parameter")
+     ELSE IF resume /\ (cursor.stream # stream \/
+                        (selection # Carried /\ cursor.selection # selection))
           THEN ReadFault("invalid-parameter")
      ELSE
-       LET cut == IF resume /\ stream # "changes" THEN cursor.cut ELSE Len(log)
-           offset == IF resume THEN cursor.offset ELSE IF from > 0 THEN from - 1 ELSE 0
-           rows == CASE stream = "list" -> ListAt(selection, cut)
-                     [] stream = "revisions" -> ForId(selection, cut)
-                     [] OTHER -> log
-       IN IF stream = "revisions" /\ rows = <<>> THEN ReadFault("resource-not-found")
-          ELSE Window(rows, stream, selection, cut, offset,
-                      IF stream = "list" /\ cap > ListCap THEN ListCap ELSE cap)
+       LET cut == IF resume THEN cursor.cut ELSE Len(log)
+           chosen == IF resume THEN cursor.selection ELSE selection
+           offset == IF resume THEN cursor.offset ELSE 0
+           rows == Members(stream, chosen, cut)
+           end == Min(offset + Window(stream, cap), Len(rows))
+           more == end < Len(rows)
+       IN IF stream = "revisions" /\ ~resume /\ rows = <<>> THEN ReadFault("resource-not-found")
+          ELSE
+            /\ reply' = Ok(Slice(rows, offset, end), more)
+            /\ cursor' = IF more
+                         THEN [stream |-> stream, selection |-> chosen, cut |-> cut, offset |-> end]
+                         ELSE cursor
 
-List(selection, cap, resume) == /\ selection \in Filters /\ Read("list", selection, cap, resume, 0)
-Revisions(id, cap, resume) == /\ id \in Range(Ids) /\ Read("revisions", id, cap, resume, 0)
-Pull(cap, resume, from) == /\ cap > 0 /\ Read("changes", "", cap, resume, from)
+\* The change log answers every event after `after` through the head it
+\* observes, or the first `cap` of them when a limit is named. It names no
+\* cursor: each event carries its own ordinal.
+Changes(after, limited, cap) ==
+  /\ request' = [stream |-> "changes", selection |-> "", cap |-> cap, resume |-> FALSE,
+                 after |-> after, limited |-> limited]
+  /\ UNCHANGED <<log, cursor>>
+  /\ IF limited /\ cap = 0 THEN ReadFault("invalid-parameter")
+     ELSE
+       LET first == Min(after, Len(log))
+           end == IF limited THEN Min(first + cap, Len(log)) ELSE Len(log)
+       IN reply' = Ok(Slice(log, first, end), FALSE)
+
+Enumerate(selection, cap, resume) ==
+  /\ selection \in Filters \/ (selection = Carried /\ resume)
+  /\ Page("enumerate", selection, cap, resume)
+Revisions(id, cap, resume) == /\ id \in Range(Ids) /\ Page("revisions", id, cap, resume)
 
 Next ==
   \/ \E id \in Range(Ids), body \in 0..2 : Write(id, body)
-  \/ \E cap \in 1..(ListCap + 2), resume \in BOOLEAN :
-       \/ \E filter \in Filters : List(filter, cap, resume)
+  \/ \E cap \in 0..(ListCap + 1), resume \in BOOLEAN :
+       \/ \E selection \in Filters \cup {Carried} : Enumerate(selection, cap, resume)
        \/ \E id \in Range(Ids) : Revisions(id, cap, resume)
-       \/ \E from \in 0..(MaxWrites + 1) : Pull(cap, resume, from)
+  \/ \E after \in 0..(MaxWrites + 1), cap \in 0..(ListCap + 1) :
+       \/ Changes(after, TRUE, cap)
+       \/ Changes(after, FALSE, 0)
 
 Spec == Init /\ [][Next]_vars
 
@@ -93,45 +120,51 @@ OrderedLog ==
        /\ log[i].id \in Range(Ids)
        /\ log[i].body \in 0..2
 
+\* A cursor continues only the read and selection it was issued for, a page
+\* names a positive size, and a refused read moves no position.
 CursorBindingStep ==
-  (UNCHANGED log /\ request'.stream \in Streams) =>
+  (UNCHANGED log /\ request'.stream \in Pages) =>
     LET r == request' IN
-    /\ (r.resume /\ r.from > 0) => reply'.code = "malformed-request"
-    /\ (r.resume /\ r.from = 0 /\
-          (cursor.stream # r.stream \/ cursor.selection # r.selection)) =>
+    /\ r.cap = 0 => reply'.code = "invalid-parameter"
+    /\ (r.cap > 0 /\ r.resume /\
+          (cursor.stream # r.stream \/
+           (r.selection # Carried /\ cursor.selection # r.selection))) =>
            reply'.code = "invalid-parameter"
     /\ reply'.code # "ok" => UNCHANGED cursor
 
-SnapshotWindowStep ==
-  (UNCHANGED log /\ request'.stream \in {"list", "revisions"} /\ reply'.code = "ok") =>
+\* A first page reads the current cut. A continuation reads the cut, the
+\* selection and the position its cursor names, however many writes landed
+\* since, and the last page carries no cursor.
+ContinuationStep ==
+  (UNCHANGED log /\ request'.stream \in Pages /\ reply'.code = "ok") =>
     LET r == request'
         cut == IF r.resume THEN cursor.cut ELSE Len(log)
+        chosen == IF r.resume THEN cursor.selection ELSE r.selection
         offset == IF r.resume THEN cursor.offset ELSE 0
-        rows == IF r.stream = "list" THEN ListAt(r.selection, cut) ELSE ForId(r.selection, cut)
+        rows == Members(r.stream, chosen, cut)
+        size == Min(Window(r.stream, r.cap), Len(rows) - offset)
     IN
-    /\ IF Len(reply'.items) > Len(rows) - offset THEN FALSE
-       ELSE reply'.items = [i \in 1..Len(reply'.items) |-> rows[offset + i]]
-    \* The list cap is a ceiling a read pages past, never a refusal.
-    /\ LET want == IF r.stream = "list" /\ r.cap > ListCap THEN ListCap ELSE r.cap
-       IN Len(reply'.items) = IF Len(rows) - offset < want THEN Len(rows) - offset ELSE want
-    /\ reply'.head = (offset + Len(reply'.items) = Len(rows))
-    /\ reply'.cursor = ~reply'.head
-    /\ reply'.cursor => cursor'.cut = cut /\ cursor'.offset = offset + Len(reply'.items)
+    /\ Len(reply'.items) = size
+    /\ reply'.items = Slice(rows, offset, offset + size)
+    /\ reply'.cursor = (offset + size < Len(rows))
+    /\ reply'.cursor =>
+         cursor' = [stream |-> r.stream, selection |-> chosen, cut |-> cut, offset |-> offset + size]
 
-LiveFeedStep ==
+\* The change log reads after its ordinal through the head, stops at a named
+\* limit, and moves no page cursor.
+ChangeLogStep ==
   (UNCHANGED log /\ request'.stream = "changes" /\ reply'.code = "ok") =>
     LET r == request'
-        first == IF r.resume THEN cursor.offset + 1 ELSE IF r.from > 0 THEN r.from ELSE 1
-        end == IF first + r.cap - 1 < Len(log) THEN first + r.cap - 1 ELSE Len(log)
-        consumed == IF first > end THEN first - 1 ELSE end
+        first == IF r.after < Len(log) THEN r.after ELSE Len(log)
+        count == IF r.limited /\ first + r.cap < Len(log) THEN r.cap ELSE Len(log) - first
     IN
-    /\ reply'.items = [i \in 1..(end - first + 1) |-> log[first + i - 1]]
-    /\ reply'.head = (consumed >= Len(log))
-    /\ reply'.cursor
-    /\ cursor'.offset = consumed
+    /\ ~(r.limited /\ r.cap = 0)
+    /\ reply'.items = [i \in 1..count |-> log[first + i]]
+    /\ ~reply'.cursor
+    /\ UNCHANGED cursor
 
 CursorBinding == [][CursorBindingStep]_vars
-SnapshotWindow == [][SnapshotWindowStep]_vars
-LiveFeed == [][LiveFeedStep]_vars
+Continuation == [][ContinuationStep]_vars
+ChangeLog == [][ChangeLogStep]_vars
 
 ====

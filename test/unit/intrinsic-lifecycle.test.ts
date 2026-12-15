@@ -183,9 +183,15 @@ describe("the intrinsic descriptor lifecycle", () => {
     };
     const refused = [
       {},
-      { changes: { ...capabilities, id: { id: "sys/changes", rev: "r1" } } },
       {
         capabilities: { ...capabilities, id: { id: "sys/changes", rev: "r1" } },
+      },
+      {
+        capabilities: {
+          ...capabilities,
+          id: { id: "sys/capabilities", rev: "r1" },
+        },
+        changes: { ...capabilities, id: { id: "sys/changes", rev: "r1" } },
       },
       { capabilities: { ...capabilities, id: { id: "sys/capabilities" } } },
       { capabilities: { ...capabilities, storageClass: "durable" } },

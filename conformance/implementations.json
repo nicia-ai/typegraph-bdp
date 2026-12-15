@@ -3,21 +3,18 @@
     "name": "SQLite",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -27,7 +24,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -55,21 +53,18 @@
     "name": "PGlite",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -79,7 +74,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -109,21 +105,18 @@
     "name": "PostgreSQL",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -133,7 +126,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -162,21 +156,18 @@
     "name": "Durable Object",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,
           "compactFilter": false,
           "maxLimit": 200
         },
-        "pull": {
-          "sse": false,
-          "jsonl": false,
-          "filter": false,
-          "selector": false
+        "changes": {
+          "sse": false
         },
         "create": {
           "serverAllocatesId": true,
@@ -186,7 +177,8 @@
         "put": {
           "ifRevision": true,
           "precondition": true,
-          "ifAbsent": true
+          "ifAbsent": true,
+          "revive": false
         },
         "patch": {
           "ifRevision": true,
@@ -216,7 +208,7 @@
     "name": "Nicia",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         }
       },
@@ -233,10 +225,10 @@
     "name": "graph scope",
     "capabilities": {
       "core": {
-        "get": {
+        "show": {
           "selector": true
         },
-        "list": {
+        "enumerate": {
           "conditions": ["compare", "has", "missing", "is-type"],
           "selector": true,
           "sort": false,

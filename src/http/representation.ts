@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  type ChangeEvent,
   changeEventSchema,
   deleteResultSchema,
   HTTP_STATUS,
@@ -13,33 +14,21 @@ import {
   projectResource,
   type ResourceProjection,
 } from "../domain/selector.ts";
-import type {
-  ChangePage,
-  DeleteOutcome,
-  SnapshotPage,
-  WriteOutcome,
-} from "../store.ts";
+import type { DeleteOutcome, WriteOutcome } from "../store.ts";
 
-function pageSchema<S extends z.ZodType>(
-  item: S,
-): z.ZodType<
-  Readonly<{
-    items: ReadonlyArray<z.output<S>>;
-    cursor?: string | undefined;
-    head?: boolean | undefined;
-  }>
-> {
-  return z
-    .strictObject({
-      items: z.array(item).readonly(),
-      cursor: z.string().min(1).optional(),
-      head: z.boolean().optional(),
-    })
-    .readonly();
-}
+// One page of an enumeration or a history, and the cursor that continues the
+// same read when more remain.
+export type ResourceWindow = Readonly<{
+  items: ReadonlyArray<Resource>;
+  cursor?: string;
+}>;
 
-const resourcePageSchema = pageSchema(resourceSchema);
-const changePageSchema = pageSchema(changeEventSchema);
+const resourcePageSchema = z
+  .strictObject({
+    items: z.array(resourceSchema).readonly(),
+    cursor: z.string().min(1).optional(),
+  })
+  .readonly();
 
 function project(
   resource: Resource,
@@ -50,19 +39,35 @@ function project(
     );
 }
 
+// Each request reads its own cut, so no cache may keep a page.
 export function serveResourcePage(
-  page: SnapshotPage<Resource>,
+  page: ResourceWindow,
   projection?: ResourceProjection,
 ): Response {
   const valid = resourcePageSchema.parse(page);
-  return Response.json({
-    ...valid,
-    items: valid.items.map((item) => project(item, projection)),
-  });
+  return Response.json(
+    { ...valid, items: valid.items.map((item) => project(item, projection)) },
+    { headers: { "cache-control": "no-store" } },
+  );
 }
 
-export function serveChangePage(page: ChangePage): Response {
-  return Response.json(changePageSchema.parse(page));
+// One JSON Lines record of the change log.
+export const changeLine = (event: ChangeEvent): string =>
+  `${JSON.stringify(changeEventSchema.parse(event))}\n`;
+
+// Whether `If-None-Match` names the representation `tag` validates, or any
+// representation at all.
+function unmodified(request: Request, tag: string | undefined): boolean {
+  const condition = request.headers.get("If-None-Match");
+  if (condition === "*") return true;
+  // An opaque tag can contain commas. Compare whole tags using weak comparison for GET.
+  const candidates = condition?.match(/(?:W\/)?"[^"]*"/gu);
+  return (
+    tag !== undefined &&
+    candidates?.some(
+      (candidate) => candidate === tag || candidate === `W/${tag}`,
+    ) === true
+  );
 }
 
 export function serveResource(
@@ -75,16 +80,7 @@ export function serveResource(
   const tag =
     resource.id.rev === undefined ? undefined : `"${resource.id.rev}"`;
   if (tag !== undefined) headers.set("etag", tag);
-  const condition = request.headers.get("If-None-Match");
-  // An opaque tag can contain commas. Compare whole tags using weak comparison for GET.
-  const candidates = condition?.match(/(?:W\/)?"[^"]*"/gu);
-  if (
-    condition === "*" ||
-    (tag !== undefined &&
-      candidates?.some(
-        (candidate) => candidate === tag || candidate === `W/${tag}`,
-      ) === true)
-  )
+  if (unmodified(request, tag))
     return new Response(null, { status: HTTP_STATUS.NOT_MODIFIED, headers });
   return Response.json(project(resource, projection), { headers });
 }

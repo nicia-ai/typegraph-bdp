@@ -3,7 +3,7 @@
 | Machine | Implementation | States | Actions | Verification |
 | --- | --- | --- | --- | --- |
 | Resource lifecycle | [Resource plan](../src/domain/resource-lifecycle.ts), [TypeGraph store](../src/adapters/typegraph.ts) | Absent, live, retired, with immutable revision history | Create, claim, put, patch, delete, read, reopen | [TLA+ model](../specs/ResourceLifecycle.tla), [plan matrix](../test/unit/resource-lifecycle.test.ts), [engine traces](../test/unit/resource-lifecycle-conformance.ts) |
-| Page traversal | [TypeGraph pages](../src/adapters/typegraph/pages.ts), [HTTP handler](../src/http/handler.ts) | Initial page, snapshot continuation, changefeed continuation at or behind head | List, history, pull, interleaved commit | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
+| Page traversal | [TypeGraph pages](../src/adapters/typegraph/pages.ts), [HTTP sequences](../src/http/sequences.ts), [continuations](../src/http/continuation.ts) | First page, continuation bound to its read and selection, change log read after an ordinal | Enumerate, history, change log read, interleaved commit | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
 | Intrinsic descriptors | [Intrinsic lifecycle](../src/domain/intrinsic-lifecycle.ts), [TypeGraph intrinsics](../src/adapters/typegraph/intrinsics.ts) | Absent, active at a stored descriptor revision, ended | Activate, withdraw; refuses a revision that names a different body | [Transition matrix and properties](../test/unit/intrinsic-lifecycle.test.ts), [SQLite storage tests](../test/unit/storage.test.ts) |
 | Racing commits | [TypeGraph store](../src/adapters/typegraph.ts), [Resource plan](../src/domain/resource-lifecycle.ts) | Pending calls, durable winner, delivered reply or retryable outcome | Race guarded updates or keyed creates, drop a reply, roll back, reopen, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
 | PGlite data directory lock | [Data directory lock](../src/adapters/typegraph/data-dir-lock.ts), [PGlite store](../src/adapters/typegraph/pglite.ts) | Free, held, stale with a dead holder, reclaim in progress through succession files | Acquire, publish, probe, succeed, verify, evict, tidy, release, crash, restart | [TLA+ model](../specs/DataDirLock.tla), [file-system traces](../test/unit/data-dir-lock-conformance.ts) |
@@ -21,35 +21,39 @@ request opens again ([workerd test](../test/unit/worker.test.ts)).
 ## Resource lifecycle
 
 The model follows BDP Core 0.2.3, pinned at commit
-[`2092d822`](https://github.com/gastownhall/bdp/blob/2092d8220c938f2765b93d6be6f80495b2e9c5f2/specs/src/core/core.lumen.md).
+[`66ccf60d`](https://github.com/gastownhall/bdp/blob/66ccf60df424f671c603c1e5c3b88fd8c8f4d026/specs/src/core/core.lumen.md).
 It uses one permanent, versioned scope, two resource IDs, two distinct live bodies, and one create replay key.
 A retired ID keeps its tombstone as the final revision. A pinned read can still resolve the tombstone and earlier
 revisions. A token for a different identity or an unminted revision yields `resource-not-found`.
 
 Each effective write appends exactly one revision and one change event in the same transaction. A create replay key
 is bound by that transaction. Stale guards, equal writes, dry runs, repeated deletes, replays, and faults at the
-pre-commit boundary leave history and the changefeed unchanged. The exhaustive check explores up to three revisions
+pre-commit boundary leave history and the change log unchanged. The exhaustive check explores up to three revisions
 per ID so that a forbidden live revision after a tombstone is reachable in a mutant. Conformance traces use a higher
 revision bound.
 
 The trace driver reads persisted history and events through the SQLite store port. It maps opaque revision tokens to
-history positions and transaction markers to changefeed ordinals. Scripted and generated calls check guarded writes,
+history positions and transaction markers to change log ordinals. Scripted and generated calls check guarded writes,
 pre-commit failures, reopen, and returned pinned representations. Replay bindings are observed through create replies.
 The resource model projects user data with fixed types and authority. Intrinsic descriptors have separate storage and
-do not consume user changefeed ordinals.
+do not consume user change log ordinals.
 
 ## Page traversal
 
-The page model bounds user data to four writes across two IDs. List and revision cursors retain the snapshot cut
-captured on the first page and bind the stream and selection. Lists page through filtered live representations in
-identity order. Revision pages traverse history in commit order, including tombstones. A changefeed cursor tracks an
-ordinal in the live log and remains usable at the head, including after an empty page. The model also checks that
-a list limit above the configured cap clamps to it rather than faulting, and the mutual exclusion of `after` and `from`.
+The page model bounds user data to three writes across three IDs, so a continuation can pass over a member its
+selection leaves out. `enumerate` and `revisions` answer a page, and a cursor exactly when more remain. A continuation
+repeats the read at its own URL with `after`: it keeps the cut and the selection of its first page however many writes
+land between pages, whether it sends `after` alone or repeats the selection, and a continuation that names another
+read or repeats a different selection is refused. Enumerations page through filtered live representations in
+identity order. Revision pages traverse history in commit order, including tombstones. A change log read returns the
+events after an ordinal, through the head or for the first `limit` of them, never carries a cursor, and refuses a
+limit of 0. A limit of 0 on a page is refused too, and an enumerate limit above the configured cap clamps to it.
 
-The HTTP trace driver sends actual continuation tokens, maps returned revision tokens to independently read changefeed
-events, and observes page contents, head flags, cursor presence, and problem replies. Scripted and generated traces
-interleave writes with list, history, and changefeed reads. The trace list filter scopes observations to user resources.
-The negative trace removes the cursor from an empty head response.
+The HTTP trace driver continues the last page with its actual cursor, maps returned revision tokens to independently
+read change log events, and observes page contents, cursor presence, `Cache-Control: no-store` and problem replies.
+Scripted and generated traces interleave writes with first pages, continuations with and without the selection
+repeated, and change log reads. The trace enumerate filter scopes observations to user resources. The negative trace
+claims that a change log read named a cursor.
 
 ## Racing commits
 
@@ -94,8 +98,8 @@ succession file.
 
 ## Intrinsic descriptors
 
-`sys/capabilities` and `sys/changes` are derived from the scope configuration. The store accepts them only as one
-`IntrinsicDescriptors` value: capabilities always, and the channel only for a scope with a changefeed. Each is parsed
+`sys/capabilities` is derived from the scope configuration. The store accepts it only as one `IntrinsicDescriptors`
+value. It is parsed
 as a local, versioned, live intrinsic resource with its own pinned identity, so a partial, duplicate, or mismatched set
 cannot reach storage. Each activation reads the latest stored revision of each reserved identity at the current
 intrinsic cut and applies one event: activate the configured descriptor, or withdraw when the configuration omits it.
@@ -107,9 +111,9 @@ first activation, `end` names the stored revision it closes, and `append` holds 
 A different revision ends the active one and appends the new one. Withdrawal ends the active revision, and a later
 activation appends a fresh one. A reactivated descriptor revision that was stored before is appended under the fresh
 token, so no stored token ever names two bodies. Effects run in the activation transaction and advance the intrinsic
-cut, without consuming user changefeed ordinals, only when there is at least one.
+cut, without consuming user change log ordinals, only when there is at least one.
 
-The store keeps these revisions so an intrinsic's rev stays stable across restarts and list snapshots, but the
+The store keeps these revisions so an intrinsic's rev stays stable across restarts and enumerate snapshots, but the
 handler serves an intrinsic only as it is now. Core makes that rev a validator for conditional reads: it names no
 revision, so a pinned read or the history of an intrinsic is refused with `400 invalid-parameter`.
 

@@ -155,7 +155,7 @@ export type ProvenanceInput = z.infer<typeof provenanceInputSchema>;
 const provenanceSchema = z
   .strictObject({
     principals: z.array(principalSchema).readonly(),
-    inception: z.enum(["create", "import", "unknown"]),
+    inception: z.enum(["create", "import", "revive", "unknown"]),
     committedAt: timestampSchema,
     previousRevision: tokenSchema.optional(),
     message: z.string().optional(),
@@ -356,8 +356,9 @@ export const faultSchema = z
       "limit-exceeded",
       "rate-limited",
       "capability-not-supported",
-      "channel-not-pullable",
-      "channel-not-pushable",
+      "unsupported-media-type",
+      "temporarily-unavailable",
+      "not-acceptable",
     ]),
     detail: z.string().optional(),
   })

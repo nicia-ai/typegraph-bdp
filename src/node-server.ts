@@ -128,6 +128,9 @@ async function answer(
     await forward({ ...options, target, headers });
   } catch (error) {
     if (outgoing.destroyed) return;
+    // The handler reports a body that fails after its headers went out; the
+    // reply is cut off, so the reader sees no completion framing and never
+    // mistakes the prefix for the whole.
     if (outgoing.headersSent) {
       outgoing.destroy();
       return;

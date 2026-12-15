@@ -38,7 +38,11 @@ import {
   intrinsicAt,
   pinnedIntrinsic,
 } from "./typegraph/intrinsics.ts";
-import { listPage, pullPage, revisionsPage } from "./typegraph/pages.ts";
+import {
+  changesPage,
+  enumeratePage,
+  revisionsPage,
+} from "./typegraph/pages.ts";
 import {
   currentAt,
   revisionOf,
@@ -145,9 +149,9 @@ export async function createTypeGraphStore(
     delete: ({ id, guards, context, mode = "commit" }) =>
       commitCommand({ id, command: { kind: "delete", guards, mode }, context }),
     get: (input) => read((tx) => readResource(tx, input)),
-    list: (input) => read((tx) => listPage(tx, input)),
+    enumerate: (input) => read((tx) => enumeratePage(tx, input)),
     revisions: (input) => read((tx) => revisionsPage(tx, input)),
-    pull: (input) => read((tx) => pullPage(tx, input)),
+    changes: (input) => read((tx) => changesPage(tx, input)),
     configureIntrinsics: (descriptors) =>
       transaction(
         (tx) => activateIntrinsics(tx, descriptors, beforeCommit),

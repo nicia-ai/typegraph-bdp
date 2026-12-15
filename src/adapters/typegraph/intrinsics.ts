@@ -153,7 +153,7 @@ export async function activateIntrinsics(
     ...configured.keys(),
   ]);
   const state = await scopeState(tx);
-  // Materialized descriptors share snapshot semantics but are outside the durable changefeed.
+  // Materialized descriptors share snapshot semantics but are outside the durable change log.
   const cut = state.intrinsicOrdinal;
   const ordinal = cut + 1;
   let changed = false;

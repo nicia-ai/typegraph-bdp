@@ -22,9 +22,9 @@ const storeActions = {
   patch: ["Patch"],
   delete: ["Delete"],
   get: ["Get"],
-  list: ["List"],
+  enumerate: ["List"],
   revisions: ["Revisions"],
-  pull: ["Pull"],
+  changes: ["Pull"],
   configureIntrinsics: ["ConfigureIntrinsics"],
   close: ["Restart"],
 } as const satisfies ActionsOf<keyof TypeGraphStore>;

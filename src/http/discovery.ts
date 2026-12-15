@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import { capabilitiesId, changesId } from "../domain/intrinsic-lifecycle.ts";
+import { SPEC_REVISION } from "../domain/authority.ts";
+import { capabilitiesId } from "../domain/intrinsic-lifecycle.ts";
 import { AppError } from "../errors.ts";
-import { localUrl } from "./route.ts";
+import { localUrl, scopeActionUrl } from "./route.ts";
 
 // The BDP release this scope's discovery document declares.
 const version = "0.2.3";
-const revision = "2092d8220c938f2765b93d6be6f80495b2e9c5f2";
 
 export const scopeUrlSchema = z
   .url()
@@ -36,7 +36,8 @@ export function scopeBase(baseUrl: string | URL): URL {
 }
 
 // The discovery document served at the scope root, and the Link header that
-// names the same service description, metadata, and changefeed.
+// mirrors its metadata and change log relations. Only the header names the
+// OpenAPI description, which the body has no relation for.
 export type ScopeDescription = Readonly<{ document: string; link: string }>;
 
 export function describeScope(
@@ -44,12 +45,11 @@ export function describeScope(
 ): ScopeDescription {
   const { base, offersChanges } = input;
   const links = {
-    serviceDesc: localUrl(base, "bdp/openapi"),
     serviceMeta: localUrl(base, capabilitiesId),
-    ...(offersChanges ? { changes: localUrl(base, changesId) } : {}),
+    ...(offersChanges ? { changes: scopeActionUrl(base, "changes") } : {}),
   };
   const link = [
-    `<${links.serviceDesc}>; rel="service-desc"`,
+    `<${localUrl(base, "bdp/openapi")}>; rel="service-desc"; type="application/openapi+json"`,
     `<${links.serviceMeta}>; rel="service-meta"`,
     ...(links.changes === undefined ?
       []
@@ -57,7 +57,7 @@ export function describeScope(
   ].join(", ");
   const document = JSON.stringify({
     version,
-    revision,
+    revision: SPEC_REVISION,
     base: base.href,
     scope: base.href,
     links,

@@ -104,13 +104,15 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
               .toSorted(compareCodeUnits);
             const seen: Resource[] = [];
             const pageLimit = limitOf(limit);
-            let page = success(await store.list({ where, limit: pageLimit }));
+            let page = success(
+              await store.enumerate({ where, limit: pageLimit }),
+            );
             seen.push(...page.items);
             // Writes after the first page do not reach the rest.
             for (const step of during) await apply(store, step);
-            while (!page.head) {
+            while (page.cursor !== undefined) {
               page = success(
-                await store.list({
+                await store.enumerate({
                   where,
                   limit: pageLimit,
                   after: page.cursor,
@@ -126,7 +128,7 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
     );
   });
 
-  it("matches an intrinsic by type only while it is active", async () => {
+  it("lists an intrinsic by type once, however often it is configured", async () => {
     const baseUrl = "https://example.test/scope/";
     const listed = async (
       service: Pick<BdpStore, "get"> & Partial<BdpStore>,
@@ -141,21 +143,19 @@ describe.each(storageEngines)("is-type lists on $name", (engine) => {
         JSON.stringify([{ kind: "is-type", type: { type } }]),
       );
       const response = await handle(
-        new Request(`${baseUrl}-/list?where=${where}`),
+        new Request(`${baseUrl}-/enumerate?where=${where}`),
       );
       const page = await bodyOf(response, pageSchema);
       return page.items.map((item) => item.id.id);
     };
     await withStore(engine.open(), async (store) => {
-      expect(await listed(store, "channel")).toStrictEqual(["sys/changes"]);
       expect(await listed(store, "capabilities")).toStrictEqual([
         "sys/capabilities",
       ]);
-      // Served without a changefeed, the channel descriptor is withdrawn.
-      const { pull: _withdrawn, ...withoutFeed } = store;
-      expect(await listed(withoutFeed, "channel")).toStrictEqual([]);
-      // Restored, it is listed once, not once per activation.
-      expect(await listed(store, "channel")).toStrictEqual(["sys/changes"]);
+      // Configured again, it is listed once, not once per activation.
+      expect(await listed(store, "capabilities")).toStrictEqual([
+        "sys/capabilities",
+      ]);
     });
   });
 });
@@ -199,7 +199,7 @@ describe("is-type list cost", () => {
       const read = async (type: ResourceId) => {
         queries = 0;
         const page = success(
-          await store.list({
+          await store.enumerate({
             ...fullPage,
             where: [{ kind: "is-type", type: { type } }],
           }),
