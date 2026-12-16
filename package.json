@@ -68,7 +68,7 @@
     "@nicia-ai/typegraph": "0.76.0",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^5.0.3",
     "mime-db": "1.54.0",
     "zod": "^4.6.7"
   },
@@ -82,22 +82,22 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "8.23.1",
     "@vitest/eslint-plugin": "^1.6.28",
-    "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.9",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",
-    "everystate": "^0.4.11",
+    "everystate": "^0.4.12",
     "fast-check": "^4.11.0",
-    "knip": "^6.50.0",
+    "knip": "^6.56.0",
     "markdownlint-cli2": "^0.24.2",
     "pg": "8.23.1",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2",
-    "wrangler": "4.169.1"
+    "wrangler": "4.173.1"
   },
   "bin": {
     "typegraph-bdp": "./dist/cli.js"
