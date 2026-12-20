@@ -321,6 +321,8 @@ export default tseslint.config(
       ...vitest.configs.recommended.rules,
       // Table-driven suites name each test from the table.
       "vitest/valid-title": ["error", { allowArguments: true }],
+      // Helpers named `expect*` assert on a reply, and count as assertions.
+      "vitest/expect-expect": ["error", { assertFunctionNames: ["expect*"] }],
       "no-restricted-syntax": [
         "error",
         ...GLOBAL_SYNTAX_RESTRICTIONS,

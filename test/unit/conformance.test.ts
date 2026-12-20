@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { compareCodeUnits } from "../../src/domain/compare.ts";
+import { type Case, cases as suiteCases } from "./conformance-cases.ts";
 import { type Harness, harnesses } from "./conformance-harnesses.ts";
 import {
   applicability,
@@ -9,12 +10,9 @@ import {
   readRegistry,
   suiteName,
 } from "./conformance-model.ts";
-import { readCases } from "./conformance-read-cases.ts";
-import type { Case } from "./conformance-wire.ts";
-import { writeCases } from "./conformance-write-cases.ts";
 
 const profiles = readProfiles();
-const cases: Readonly<Record<string, Case>> = { ...readCases, ...writeCases };
+const cases: Readonly<Record<string, Case>> = suiteCases;
 const suite = Object.entries(readRegistry()).flatMap(([id, entry]) =>
   isSuiteEntry(entry) ? [{ id, entry }] : [],
 );

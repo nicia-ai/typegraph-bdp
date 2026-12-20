@@ -37,7 +37,6 @@
   },
   "files": [
     "dist",
-    "conformance/served/core.openapi.json",
     "conformance/upstream/LICENSE",
     "NOTICE"
   ],
@@ -56,6 +55,7 @@
     "check": "pnpm build && pnpm check:worker-types && pnpm typecheck && pnpm lint && pnpm lint:docs && pnpm format:check && pnpm deadcode && pnpm check:bdp && pnpm test",
     "start": "node dist/cli.js",
     "check:bdp": "node scripts/check-bdp-pin.mjs",
+    "packages": "node scripts/generate-packages.mjs",
     "check:worker-types": "wrangler types --check && wrangler types -c wrangler.control-plane.jsonc --check worker-configuration.control-plane.d.ts",
     "worker-types": "wrangler types && wrangler types -c wrangler.control-plane.jsonc worker-configuration.control-plane.d.ts",
     "deploy:worker": "wrangler deploy",
@@ -97,7 +97,8 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2",
-    "wrangler": "4.173.1"
+    "wrangler": "4.173.1",
+    "yaml": "2.9.1"
   },
   "bin": {
     "typegraph-bdp": "./dist/cli.js"

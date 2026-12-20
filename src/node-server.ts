@@ -5,8 +5,7 @@ import { pipeline } from "node:stream/promises";
 
 import { AppError, type FaultReporter, reportToConsole } from "./errors.ts";
 import { withReplyHeaders } from "./http/cors.ts";
-import { readCause } from "./http/input.ts";
-import { malformed, serverFailure } from "./http/responses.ts";
+import { refusal, serverFailure } from "./http/responses.ts";
 
 // The body streams to the handler, which owns the body limit and stops reading
 // past it. Stopping leaves the socket open so the refusal can still be sent.
@@ -97,8 +96,8 @@ async function send(
 
 // A reply the transport makes itself carries the headers every reply does, is
 // never cached, and ends the connection.
-function transportReply(response: Response, cause: string): Response {
-  withReplyHeaders(response.headers, cause);
+function transportReply(response: Response): Response {
+  withReplyHeaders(response.headers);
   response.headers.set("cache-control", "no-store");
   response.headers.set("connection", "close");
   return response;
@@ -118,10 +117,12 @@ async function answer(
   const { incoming, outgoing, reportFault } = options;
   const headers = toHeaders(incoming);
   const target = incoming.url ?? "";
-  const cause = (): string => readCause(headers, crypto.randomUUID()).id;
   if (!isOriginFormTarget(target)) {
-    const refusal = malformed("Invalid HTTP request target");
-    await send(outgoing, transportReply(refusal, cause()), incoming.method);
+    const refused = refusal({
+      code: "malformed-request",
+      detail: "Invalid HTTP request target",
+    });
+    await send(outgoing, transportReply(refused), incoming.method);
     return;
   }
   try {
@@ -135,13 +136,8 @@ async function answer(
       outgoing.destroy();
       return;
     }
-    const id = cause();
-    reportFault({ error, cause: id });
-    await send(
-      outgoing,
-      transportReply(serverFailure(error), id),
-      incoming.method,
-    );
+    reportFault({ error, cause: crypto.randomUUID() });
+    await send(outgoing, transportReply(serverFailure(error)), incoming.method);
   }
 }
 

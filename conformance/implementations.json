@@ -2,133 +2,97 @@
   "sqlite": {
     "name": "SQLite",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "target": {
-      "basis": ["revisions", "changes", "export", "import", "call"],
-      "operations": [
-        "core/show",
-        "core/list",
-        "core/export",
-        "core/import",
-        "core/create",
-        "core/update",
-        "core/delete",
-        "stdlib/query",
-        "stdlib/search",
-        "stdlib/graph",
-        "stdlib/count"
-      ],
-      "packages": true
-    },
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {}
   },
   "pglite": {
     "name": "PGlite",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "target": {
-      "basis": ["revisions", "changes", "export", "import", "call"],
-      "operations": [
-        "core/show",
-        "core/list",
-        "core/export",
-        "core/import",
-        "core/create",
-        "core/update",
-        "core/delete",
-        "stdlib/query",
-        "stdlib/search",
-        "stdlib/graph",
-        "stdlib/count"
-      ],
-      "packages": true
-    },
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {
       "concurrent-stores": "PGlite admits one store per data directory, so two writers cannot race on one scope."
     }
@@ -136,190 +100,138 @@
   "postgres": {
     "name": "PostgreSQL",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "target": {
-      "basis": ["revisions", "changes", "export", "import", "call"],
-      "operations": [
-        "core/show",
-        "core/list",
-        "core/export",
-        "core/import",
-        "core/create",
-        "core/update",
-        "core/delete",
-        "stdlib/query",
-        "stdlib/search",
-        "stdlib/graph",
-        "stdlib/count"
-      ],
-      "packages": true
-    },
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {},
     "gate": "BDP_TEST_POSTGRES_URL"
   },
   "durable-object": {
     "name": "Durable Object",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "target": {
-      "basis": ["revisions", "changes", "export", "import", "call"],
-      "operations": [
-        "core/show",
-        "core/list",
-        "core/export",
-        "core/import",
-        "core/create",
-        "core/update",
-        "core/delete",
-        "stdlib/query",
-        "stdlib/search",
-        "stdlib/graph",
-        "stdlib/count"
-      ],
-      "packages": true
-    },
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {
-      "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope."
+      "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope.",
+      "absent-accept": "Miniflare’s dispatcher adds Accept: */* to every request, so none reaches the Worker without one."
     }
   },
   "nicia": {
     "name": "Nicia",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "unversioned",
         "idModel": "reusable"
+      },
+      "basis": {
+        "show": {},
+        "types": {},
+        "operations": {}
       }
     },
-    "target": {
-      "basis": [],
-      "operations": [],
-      "packages": false
-    },
+    "operations": ["core/show"],
     "limits": {}
   },
   "graph": {
     "name": "graph scope",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "unversioned",
         "idModel": "reusable"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "types": {},
+        "operations": {}
       }
     },
-    "target": {
-      "basis": ["call"],
-      "operations": [
-        "core/list",
-        "stdlib/query",
-        "stdlib/graph",
-        "stdlib/count"
-      ],
-      "packages": true
-    },
+    "operations": ["core/show"],
     "limits": {}
   }
 }

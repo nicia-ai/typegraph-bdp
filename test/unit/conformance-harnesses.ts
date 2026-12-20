@@ -1,19 +1,16 @@
-import { readFileSync } from "node:fs";
-
 import type { TestHarness } from "wrangler";
 
 import { createGraphScope } from "../../src/adapters/graph-scope.ts";
-import { openNiciaRecordService } from "../../src/adapters/nicia.ts";
+import { openNiciaStore } from "../../src/adapters/nicia.ts";
 import { reportToConsole } from "../../src/errors.ts";
-import type { ScopeModel } from "../../src/http/handler.ts";
-import type { UnversionedStore } from "../../src/store.ts";
+import type { BdpStore } from "../../src/store.ts";
 import {
   type Implementation,
   type Profile,
   readProfiles,
 } from "./conformance-model.ts";
 import { openSqliteGraph, seeded } from "./graph-fixture.ts";
-import { serve } from "./http-fixture.ts";
+import { callPath, JSON_TYPE, serve } from "./http-fixture.ts";
 import {
   brainUrl,
   id as policyId,
@@ -31,9 +28,6 @@ import {
 } from "./worker-runtime.ts";
 
 const BASE_URL = "https://conformance.example.test/scope/";
-const OPENAPI =
-  '{"openapi":"3.1.1","info":{"title":"BDP Core","version":"0.2.3"},"paths":{}}';
-const GRAPH_SEMVER = "1.0.0";
 const SAMPLE = {
   id: "samples/first",
   type: "note",
@@ -46,7 +40,6 @@ type Sample = Readonly<{ id: string; type: string }>;
 // readable resource: the sample.
 export type ConformanceScope = Readonly<{
   base: string;
-  openapi: string;
   profile: Profile;
   sample: Sample;
   send: (path: string, init?: RequestInit) => Promise<Response>;
@@ -63,34 +56,21 @@ export type Harness = Readonly<{
 }>;
 
 const profiles = readProfiles();
-// Read-only projections keep no revisions and do not account for retired ids.
-const projection = (service: UnversionedStore): ScopeModel => ({
-  service,
-  revisionModel: "unversioned",
-  idModel: "reusable",
-});
 
-async function scopeOf(
+function scopeOf(
   input: Readonly<{
     implementation: Implementation;
-    model: ScopeModel;
+    store: BdpStore;
     sample: Sample;
   }>,
-): Promise<ConformanceScope> {
-  const { implementation, model, sample } = input;
-  const { send } = await serve({
-    ...model,
+): ConformanceScope {
+  const { implementation, store, sample } = input;
+  const { send } = serve({
+    store,
     baseUrl: BASE_URL,
-    openapi: OPENAPI,
     reportFault: reportToConsole,
   });
-  return {
-    base: BASE_URL,
-    openapi: OPENAPI,
-    profile: profiles[implementation],
-    sample,
-    send,
-  };
+  return { base: BASE_URL, profile: profiles[implementation], sample, send };
 }
 
 async function closingOnFailure<T>(
@@ -109,9 +89,12 @@ const noShutdown = (): Promise<void> => Promise.resolve();
 
 async function seedSample(scope: ConformanceScope): Promise<void> {
   const { id, ...resource } = SAMPLE;
-  const seededSample = await scope.send(id, {
-    method: "PUT",
-    body: JSON.stringify(resource),
+  const seededSample = await scope.send(callPath("create"), {
+    method: "POST",
+    headers: { "content-type": JSON_TYPE, accept: JSON_TYPE },
+    body: JSON.stringify({
+      arguments: { ...resource, requestedId: { kind: "exact", value: id } },
+    }),
   });
   if (!seededSample.ok)
     throw new TypeError(`Seeding failed with ${seededSample.status}`);
@@ -121,15 +104,15 @@ const typegraphHarnesses: ReadonlyArray<Harness> = storageEngines.map(
   (engine) => ({
     implementation: engine.implementation,
     open: async () => {
-      const service = await engine.open();
-      return closingOnFailure(service.close, async () => {
-        const scope = await scopeOf({
+      const store = await engine.open();
+      return closingOnFailure(store.close, async () => {
+        const scope = scopeOf({
           implementation: engine.implementation,
-          model: { service },
+          store,
           sample: SAMPLE,
         });
         await seedSample(scope);
-        return { scope, close: service.close };
+        return { scope, close: store.close };
       });
     },
     shutdown: noShutdown,
@@ -137,11 +120,6 @@ const typegraphHarnesses: ReadonlyArray<Harness> = storageEngines.map(
 );
 
 const WORKER_TOKEN = "conformance-test-token-0123456789abcdef";
-// The Worker serves the vendored document's bytes.
-const WORKER_OPENAPI = readFileSync(
-  new URL("../../conformance/served/core.openapi.json", import.meta.url),
-  "utf8",
-);
 
 // Every scope is a store created through the control plane of one local Worker
 // runtime, and every request takes the deployed route through the Worker.
@@ -163,7 +141,6 @@ function durableObjectHarness(): Harness {
       const send = storeClient(runtime.fetch, store);
       const scope: ConformanceScope = {
         base: endpoint,
-        openapi: WORKER_OPENAPI,
         profile: profiles["durable-object"],
         sample: SAMPLE,
         send: (path, init) => send(new URL(path, endpoint).href, init),
@@ -192,11 +169,9 @@ const brainFetch: typeof globalThis.fetch = (input) => {
 const nicia: Harness = {
   implementation: "nicia",
   open: async () => ({
-    scope: await scopeOf({
+    scope: scopeOf({
       implementation: "nicia",
-      model: projection(
-        await openNiciaRecordService({ ...options, fetch: brainFetch }),
-      ),
+      store: await openNiciaStore({ ...options, fetch: brainFetch }),
       sample: { id: policyId, type: "nicia/record" },
     }),
     close: () => Promise.resolve(),
@@ -209,17 +184,18 @@ const graphScope: Harness = {
   open: async () => {
     const store = await seeded(openSqliteGraph);
     return {
-      scope: await scopeOf({
+      scope: scopeOf({
         implementation: "graph",
-        model: projection(
-          createGraphScope({
-            store,
-            baseUrl: BASE_URL,
-            semVer: GRAPH_SEMVER,
-            engine: "embedded",
-          }),
-        ),
-        sample: { id: "person/alice", type: "person" },
+        store: createGraphScope({
+          store,
+          package: {
+            name: "people",
+            authority: "urn:example:conformance:people:1",
+            version: "1.0.0",
+          },
+          engine: "embedded",
+        }),
+        sample: { id: "Person/alice", type: "Person" },
       }),
       close: () => store.close(),
     };

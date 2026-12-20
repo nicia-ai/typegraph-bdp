@@ -26,38 +26,33 @@ const sha1 = z.string().regex(/^[0-9a-f]{40}$/u);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // Conditions under which an implementation cannot run a check that applies to it.
-const limitSchema = z.enum(["concurrent-stores"]);
+const limitSchema = z.enum(["concurrent-stores", "absent-accept"]);
 type Limit = z.infer<typeof limitSchema>;
 
-// A check requires what the served capabilities advertise: `core.create` is met
-// by a value other than `false`, `scope.revisionModel=versioned` by that value.
-// A ledger clause requires a scope trait, or something the implementation is to
-// offer under the pinned contract: the optional intrinsic `basis:changes`, the
-// operation `operation:core/create`, or `packages`. Alternatives separated by
-// `|` meet a requirement together.
-const trait = String.raw`scope(?:\.[A-Za-z]+)+(?:=[A-Za-z0-9-]+)?`;
-const served = String.raw`core(?:\.[A-Za-z]+)+(?:=[A-Za-z0-9-]+)?`;
-const targeted = String.raw`basis:[a-z]+|operation:[a-z]+\/[a-z]+|packages`;
-const requirement = (term: string) =>
-  z.string().regex(new RegExp(`^(?:${term})(?:\\|(?:${term}))*$`, "u"));
-const checkRequirementSchema = requirement(`${trait}|${served}`);
-const clauseRequirementSchema = requirement(`${trait}|${targeted}`);
+// What a check or clause requires of a scope, in terms of what it serves: a
+// scope trait `scope.revisionModel=versioned`, an intrinsic `basis:changes` or
+// one of its features `basis:changes.sse`, or an operation listed in its index,
+// `operation:core/create`. Alternatives separated by `|` meet a requirement
+// together.
+const TERM = String.raw`scope\.[A-Za-z]+(?:=[A-Za-z0-9-]+)?|basis:[a-z]+(?:\.[A-Za-z]+)?|operation:[a-z]+\/[a-z]+`;
+const requirementSchema = z
+  .string()
+  .regex(new RegExp(`^(?:${TERM})(?:\\|(?:${TERM}))*$`, "u"));
 
-// What an implementation is to offer under the pinned contract beyond what that
-// contract requires of every scope.
-const targetSchema = z
-  .strictObject({
-    basis: z.array(nonblank).readonly(),
-    operations: z.array(nonblank).readonly(),
-    packages: z.boolean(),
-  })
-  .readonly();
-
+// What an implementation serves, which the shared suite checks against what
+// each harness's scope reflects.
 const profileSchema = z
   .strictObject({
     name: nonblank,
-    capabilities: z.record(z.string(), jsonValueSchema).readonly(),
-    target: targetSchema,
+    capabilities: z
+      .strictObject({
+        scope: z.record(z.string(), jsonValueSchema).readonly(),
+        basis: z
+          .record(z.string(), z.record(z.string(), jsonValueSchema).readonly())
+          .readonly(),
+      })
+      .readonly(),
+    operations: z.array(z.string().regex(/^[a-z]+\/[a-z]+$/u)).readonly(),
     limits: z.partialRecord(limitSchema, nonblank).readonly(),
     // An environment variable without which this implementation's checks are not collected.
     gate: z
@@ -72,18 +67,20 @@ export const profilesSchema = z
   .readonly();
 export type Profiles = z.infer<typeof profilesSchema>;
 
-const observation = nonblank;
-// A check that witnesses only the contract still served, and retires with it.
-const contract = z.literal("served").optional();
 const limits = z.array(limitSchema).nonempty().readonly().optional();
-// A case of the shared HTTP suite runs on every implementation that meets its requirements.
+// A case of the shared HTTP suite runs on every implementation that meets its
+// requirements. Its title says what it observes.
 const suiteEntrySchema = z
   .strictObject({
     case: nonblank,
-    requires: z.array(checkRequirementSchema).readonly(),
+    requires: z.array(requirementSchema).readonly(),
     limits,
-    contract,
-    observation,
+    // The line of a pinned rule that no requirement heading holds, for a case
+    // that witnesses no clause.
+    rule: z
+      .string()
+      .regex(/^[a-z0-9]+\.lumen\.md:[1-9][0-9]*$/u)
+      .optional(),
   })
   .readonly();
 // Any other test witnesses the implementations it names; `{name}` in its name
@@ -94,8 +91,6 @@ const namedEntrySchema = z
     test: nonblank,
     implementations: z.array(implementationSchema).nonempty().readonly(),
     limits,
-    contract,
-    observation,
   })
   .readonly();
 const evidenceEntrySchema = z.union([suiteEntrySchema, namedEntrySchema]);
@@ -115,25 +110,24 @@ export function isSuiteEntry(entry: EvidenceEntry): entry is SuiteEntry {
   return "case" in entry;
 }
 
-function advertised(capabilities: Profile["capabilities"], path: string) {
-  let value: unknown = capabilities;
-  for (const key of path.split(".")) {
-    if (typeof value !== "object" || value === null || Array.isArray(value))
-      return undefined;
-    value = Object.entries(value).find(([name]) => name === key)?.[1];
+function meetsTerm(profile: Profile, wanted: string): boolean {
+  const { capabilities, operations } = profile;
+  if (wanted.startsWith("operation:"))
+    return operations.includes(wanted.slice("operation:".length));
+  if (wanted.startsWith("basis:")) {
+    const [name = "", feature] = wanted.slice("basis:".length).split(".");
+    const intrinsic = Object.entries(capabilities.basis).find(
+      ([key]) => key === name,
+    )?.[1];
+    if (intrinsic === undefined) return false;
+    if (feature === undefined) return true;
+    const value = Object.entries(intrinsic).find(([key]) => key === feature);
+    return value !== undefined && value[1] !== false;
   }
-  return value;
-}
-
-function meetsTerm(profile: Profile, term: string): boolean {
-  const { target, capabilities } = profile;
-  if (term === "packages") return target.packages;
-  if (term.startsWith("basis:"))
-    return target.basis.some((name) => `basis:${name}` === term);
-  if (term.startsWith("operation:"))
-    return target.operations.some((name) => `operation:${name}` === term);
-  const [path = "", expected] = term.split("=");
-  const value = advertised(capabilities, path);
+  const [path = "", expected] = wanted.slice("scope.".length).split("=");
+  const value = Object.entries(capabilities.scope).find(
+    ([key]) => key === path,
+  )?.[1];
   if (expected === undefined) return value !== undefined && value !== false;
   return (
     (typeof value === "string" || typeof value === "boolean") &&
@@ -142,20 +136,17 @@ function meetsTerm(profile: Profile, term: string): boolean {
 }
 
 // The first requirement the profile does not meet.
-export function unmetRequirement(
+function unmetRequirement(
   profile: Profile,
   requires: ReadonlyArray<string>,
 ): string | undefined {
   return requires.find(
-    (terms) => !terms.split("|").some((term) => meetsTerm(profile, term)),
+    (terms) => !terms.split("|").some((one) => meetsTerm(profile, one)),
   );
 }
 
-function describeUnmet(profile: Profile, terms: string): string {
-  return terms.startsWith("scope.") ?
-      `${profile.name} does not advertise ${terms}.`
-    : `${profile.name} is not to offer ${terms}.`;
-}
+const describeUnmet = (profile: Profile, terms: string): string =>
+  `${profile.name} does not offer ${terms}.`;
 
 export type Applicability =
   | Readonly<{ kind: "runs" }>
@@ -197,12 +188,12 @@ const located = {
   lines: z.tuple([z.int().positive(), z.int().positive()]).readonly(),
   sha256,
   // Every implementation that does not meet these is outside the obligation.
-  requires: z.array(clauseRequirementSchema).nonempty().readonly().optional(),
+  requires: z.array(requirementSchema).nonempty().readonly().optional(),
   // Where one implementation's checks leave something else unverified.
   exceptions: z.partialRecord(implementationSchema, shortfall).optional(),
 };
-// What a clause still lacks, and the migration plan phase that supplies it.
-const unfinished = { phase: z.int().min(1).max(8), reason: nonblank };
+// What a clause still lacks.
+const unfinished = { reason: nonblank };
 const evidence = z.array(evidenceIdSchema).nonempty().readonly();
 // The assessment of the registered checks wherever they run. `outside` marks a
 // clause that binds no origin server.
@@ -348,15 +339,6 @@ function readConformance<S extends z.ZodType>(
   );
   if (!parsed.ok) throw new TypeError(`conformance/${file}: ${parsed.error}`);
   return parsed.value;
-}
-
-// One definition of the served Core JSON Schema, as a validator.
-export function coreSchema(definition: string): z.ZodType {
-  const core = readConformance(
-    "served/core.schema.json",
-    z.looseObject({ $defs: z.record(z.string(), z.looseObject({})) }),
-  );
-  return z.fromJSONSchema({ ...core, $ref: `#/$defs/${definition}` });
 }
 
 export const readPin = (): Pin => readConformance("bdp-pin.json", pinSchema);

@@ -9,17 +9,19 @@ import { compareCodeUnits } from "../../src/domain/compare.ts";
 
 const storeSources = [
   "src/adapters/typegraph.ts",
-  "src/adapters/typegraph/intrinsics.ts",
-  "src/adapters/typegraph/revision.ts",
-  "src/adapters/typegraph/scope.ts",
+  "src/adapters/typegraph/calls.ts",
+  "src/adapters/typegraph/log.ts",
+  "src/adapters/typegraph/replay.ts",
   "src/adapters/typegraph/sqlite.ts",
+  "src/adapters/typegraph/state.ts",
+  "src/adapters/typegraph/transfer.ts",
   "src/contracts.ts",
-  "src/domain/authority.ts",
-  "src/domain/intrinsic-lifecycle.ts",
+  "src/domain/edits.ts",
   "src/domain/resource-id.ts",
   "src/domain/resource-lifecycle.ts",
-  "src/domain/resource-patch.ts",
-  "src/domain/resource-value.ts",
+  "src/engine/call.ts",
+  "src/engine/core-writes.ts",
+  "src/engine/workspace.ts",
   "src/graph.ts",
   "src/parsing.ts",
   "src/store.ts",
@@ -27,8 +29,9 @@ const storeSources = [
 
 const pageSources = [
   "src/adapters/typegraph/cursor.ts",
-  "src/adapters/typegraph/pages.ts",
   "src/domain/compare.ts",
+  "src/domain/sort.ts",
+  "src/engine/reads.ts",
 ] as const;
 
 export const SPEC_SOURCES = {
@@ -42,16 +45,13 @@ export const SPEC_SOURCES = {
   Pagination: [
     ...storeSources,
     ...pageSources,
-    "src/http/continuation.ts",
-    "src/http/discovery.ts",
+    "src/http/changes.ts",
     "src/http/handler.ts",
-    "src/http/input.ts",
-    "src/http/intrinsics.ts",
-    "src/http/read.ts",
-    "src/http/representation.ts",
+    "src/http/query.ts",
+    "src/http/reads.ts",
     "src/http/responses.ts",
     "src/http/route.ts",
-    "src/http/sequences.ts",
+    "src/http/transfer.ts",
   ],
   StoreLifecycle: [
     "src/control-plane/store-shell.ts",

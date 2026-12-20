@@ -2,71 +2,67 @@
 
 | Machine | Implementation | States | Actions | Verification |
 | --- | --- | --- | --- | --- |
-| Resource lifecycle | [Resource plan](../src/domain/resource-lifecycle.ts), [TypeGraph store](../src/adapters/typegraph.ts) | Absent, live, retired, with immutable revision history | Create, claim, put, patch, delete, read, reopen | [TLA+ model](../specs/ResourceLifecycle.tla), [plan matrix](../test/unit/resource-lifecycle.test.ts), [engine traces](../test/unit/resource-lifecycle-conformance.ts) |
-| Page traversal | [TypeGraph pages](../src/adapters/typegraph/pages.ts), [HTTP sequences](../src/http/sequences.ts), [continuations](../src/http/continuation.ts) | First page, continuation bound to its read and selection, change log read after an ordinal | Enumerate, history, change log read, interleaved commit | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
-| Intrinsic descriptors | [Intrinsic lifecycle](../src/domain/intrinsic-lifecycle.ts), [TypeGraph intrinsics](../src/adapters/typegraph/intrinsics.ts) | Absent, active at a stored descriptor revision, ended | Activate, withdraw; refuses a revision that names a different body | [Transition matrix and properties](../test/unit/intrinsic-lifecycle.test.ts), [SQLite storage tests](../test/unit/storage.test.ts) |
-| Racing commits | [TypeGraph store](../src/adapters/typegraph.ts), [Resource plan](../src/domain/resource-lifecycle.ts) | Pending calls, durable winner, delivered reply or retryable outcome | Race guarded updates or keyed creates, drop a reply, roll back, reopen, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
+| Resource lifecycle | [Resource plan](../src/domain/resource-lifecycle.ts), [Core writes](../src/engine/core-writes.ts), [TypeGraph Calls](../src/adapters/typegraph/calls.ts) | Absent, live, retired, with immutable revision history | Create, update, delete, import, read, restart; each over a keyed or unkeyed Call | [TLA+ model](../specs/ResourceLifecycle.tla), [plan matrix](../test/unit/resource-lifecycle.test.ts), [engine traces](../test/unit/resource-lifecycle-conformance.ts) |
+| Paged reads | [TypeGraph cursors](../src/adapters/typegraph/cursor.ts), [Engine reads](../src/engine/reads.ts), [HTTP reads](../src/http/reads.ts), [change log](../src/http/changes.ts), [export](../src/http/transfer.ts) | First window, continuation bound to its read and cut, List resumed after an ID, change log resumed after an ordinal | Revisions, export, List, change log read, interleaved Call | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
+| Racing Calls | [TypeGraph Calls](../src/adapters/typegraph/calls.ts), [Replay records](../src/adapters/typegraph/replay.ts) | Pending Calls, durable winner, delivered reply or retryable outcome | Race keyed creates, conflicting keys or guarded updates; drop a reply, roll back, restart, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
 | PGlite data directory lock | [Data directory lock](../src/adapters/typegraph/data-dir-lock.ts), [PGlite store](../src/adapters/typegraph/pglite.ts) | Free, held, stale with a dead holder, reclaim in progress through succession files | Acquire, publish, probe, succeed, verify, evict, tidy, release, crash, restart | [TLA+ model](../specs/DataDirLock.tla), [file-system traces](../test/unit/data-dir-lock-conformance.ts) |
 | Control-plane store | [Store lifecycle](../src/domain/store-lifecycle.ts), [Store shell](../src/control-plane/store-shell.ts), [Store object](../src/control-plane/store.ts) | Starting, absent, opening for a start, create, or request, open, failed | Start, create, open, fail to open, request, destroy, evict | [TLA+ model](../specs/StoreLifecycle.tla), [shell traces](../test/unit/store-lifecycle-conformance.ts), [transition matrix](../test/unit/store-lifecycle.test.ts), [workerd store tests](../test/unit/control-plane.test.ts) |
 
 Each TLA+ model has an exhaustive bound, mutation checks, an API action mapping, and a non-trivia TypeScript
-[AST lock](../specs/spec-lock.json). The trace tests exercise the public port or HTTP wire at `hidden: 0`. The
-intrinsic descriptor lifecycle runs once per scope configuration inside one transaction, so it uses a pure transition
-with an exhaustive matrix test instead of a TLA+ model. A control-plane store's object delivers its lifecycle events one
-at a time, but it can be evicted between any two storage calls, so its pure transition and the shell that carries out
-its effects are modeled together in TLA+. The standalone Worker's single scope is not a machine
-here: it caches one open, and a failed open is reported, answered `503` with `Retry-After`, and dropped so the next
-request opens again ([workerd test](../test/unit/worker.test.ts)).
+[AST lock](../specs/spec-lock.json). The trace tests exercise the public port or HTTP wire at `hidden: 0`. A
+control-plane store's object delivers its lifecycle events one at a time, but it can be evicted between any two
+storage calls, so its pure transition and the shell that carries out its effects are modeled together in TLA+. The
+standalone Worker's single scope is not a machine here: it caches one open, and a failed open is reported, answered
+`503` with `Retry-After`, and dropped so the next request opens again ([workerd test](../test/unit/worker.test.ts)).
 
 ## Resource lifecycle
 
-The model follows BDP Core 0.2.3, pinned at commit
-[`334454a4`](https://github.com/gastownhall/bdp/blob/334454a4fbece71f7b3c6ec14532acecd91de4b7/specs/src/core/core.lumen.md).
-It uses one permanent, versioned scope, two resource IDs, two distinct live bodies, and one create replay key.
-A retired ID keeps its tombstone as the final revision. A pinned read can still resolve the tombstone and earlier
-revisions. A token for a different identity or an unminted revision yields `resource-not-found`.
+The model follows Core in BDP 0.2.3 RC7, pinned at commit
+[`b90946c4`](https://github.com/gastownhall/bdp/blob/b90946c40ce6e007353b3f1c3415de1852d59c9d/specs/src/packages/core/core.lumen.md).
+It uses one versioned scope with permanent IDs, two resource IDs, two distinct live bodies (a tombstone is `0`), and
+one replay key. Every write is a Call: the log records `call-enter`, the write's one effect if it has one, and
+`call-leave` in one transaction, and a keyed Call saves its reply in that transaction too. A retired ID keeps its
+tombstone as its last revision, and a pinned read still resolves it and every earlier revision.
 
-Each effective write appends exactly one revision and one change event in the same transaction. A create replay key
-is bound by that transaction. Stale guards, equal writes, dry runs, repeated deletes, replays, and faults at the
-pre-commit boundary leave history and the change log unchanged. The exhaustive check explores up to three revisions
-per ID so that a forbidden live revision after a tombstone is reachable in a mutant. Conformance traces use a higher
-revision bound.
+Its invariants: one event per revision, a revision always changes state, and a saved reply is one the Call earned.
+Its action properties: the log is append-only; a Call settles once; a rollback leaves nothing; a replay returns the
+original reply, and a key binds that reply; a create never reuses an ID; reading an absent or retired ID says which;
+guards (`ifRevision`, preconditions, `ifAbsent`) hold; an unchanged write, a dry run and a refusal log nothing beyond
+their frames; and an import never overwrites without `replace`. The exhaustive check explores three revisions per ID.
 
-The trace driver reads persisted history and events through the SQLite store port. It maps opaque revision tokens to
-history positions and transaction markers to change log ordinals. Scripted and generated calls check guarded writes,
-pre-commit failures, reopen, and returned pinned representations. Replay bindings are observed through create replies.
-The resource model projects user data with fixed types and authority. Intrinsic descriptors have separate storage and
-do not consume user change log ordinals.
+The trace driver runs Calls through the SQLite store port, reads persisted history and the change log, maps opaque
+revision tokens to history positions and transactions to ordinals, and checks scripted and generated runs: guarded
+writes, upserts, dry runs, imports, pre-commit failures, restarts and pinned reads. The model projects user data
+with fixed types; installed descriptors are not written to the change log.
 
-## Page traversal
+## Paged reads
 
-The page model bounds user data to three writes across three IDs, so a continuation can pass over a member its
-selection leaves out. `enumerate` and `revisions` answer a page, and a cursor exactly when more remain. A continuation
-repeats the read at its own URL with `after`: it keeps the cut and the selection of its first page however many writes
-land between pages, whether it sends `after` alone or repeats the selection, and a continuation that names another
-read or repeats a different selection is refused. Enumerations page through filtered live representations in
-identity order. Revision pages traverse history in commit order, including tombstones. A change log read returns the
-events after an ordinal, through the head or for the first `limit` of them, never carries a cursor, and refuses a
-limit of 0. A limit of 0 on a page is refused too, and an enumerate limit above the configured cap clamps to it.
+The model interleaves up to three writes across three IDs with every paged read. Revisions and export read a cut fixed
+by their first window and continue by a signed cursor that names the read; a continuation that names another read or
+target is refused. List and the change log hold no cut: a caller resumes List after an ID and the change log after an
+ordinal. Its properties: the log frames each Call's revision between its enter and leave events; a cursor is bound
+to its read and target, an export continuation also to its limit, a limit of zero is refused, and a refused read moves
+no cursor; a continuation keeps its cut however many writes land; an export is framed by its opening and closing
+records and counts what it delivered; and a List walk yields current resources in ID order.
 
-The HTTP trace driver continues the last page with its actual cursor, maps returned revision tokens to independently
-read change log events, and observes page contents, cursor presence, `Cache-Control: no-store` and problem replies.
-Scripted and generated traces interleave writes with first pages, continuations with and without the selection
-repeated, and change log reads. The trace enumerate filter scopes observations to user resources. The negative trace
-claims that a change log read named a cursor.
+The HTTP trace driver continues each window with its actual `next` link, maps returned revision tokens to the change
+log, and observes window contents, link presence, `Cache-Control: no-store` and problem replies. Scripted and
+generated traces interleave Calls with first windows, continuations and change log reads. The negative trace claims a
+change log read carried a link.
 
-## Racing commits
+## Racing Calls
 
-Two connections to one SQLite file or PostgreSQL database race using either one shared create replay key or the same
-compare-and-swap revision. The model
-allows both serial orders and one effective commit. A keyed retry returns the original reference without a transaction.
-A guarded retry using the stale revision returns `revision-mismatch`. A staged rollback leaves the slot available to
-the other caller or to a retry. Dropping the reply after the call finishes preserves any committed result.
+Two callers on one SQLite file or PostgreSQL database each send one Call and may lose its reply and retry. In
+`keyed-create` both send the same request under one key; in `key-conflict` each sends its own request under one key;
+in `guarded-update` each updates one resource from the same revision, unkeyed. The model allows every serial order
+and at most one commit. A keyed retry replays the original reply; a retry of a conflicting key is refused; a guarded
+retry from the stale revision faults `revision-mismatch`. A rollback leaves the slot to the other caller or a retry,
+and a lost reply keeps any commit. Its properties: a commit is durable, the log records only accepted Calls, and every
+delivered reply matches what committed.
 
-The trace driver starts both calls before awaiting their replies and uses the persisted revision history and changefeed
-to record the durable winner after the race and after reopening. It requires at least one of the two possible
-serializations to match all observed replies, writes, rollbacks, and retries. The negative trace attributes a second
-commit to retrying a lost response.
+The trace driver starts both Calls before awaiting either, then uses the persisted history and change log to record
+the durable winner, after the race and after reopening. It requires a serialization that matches every observed
+reply, write, rollback and retry. The negative trace attributes a second commit to a retry.
 
 ## PGlite data directory lock
 
@@ -95,27 +91,6 @@ table and pauses before every step. Scripted runs cover refusal and handover, re
 reclaimer that must leave the new holder alone, an unreadable lock, and a crash before each step followed by recovery.
 Generated runs interleave two contenders with crashes. The negative trace lets a second reclaimer win an existing
 succession file.
-
-## Intrinsic descriptors
-
-`sys/capabilities` is derived from the scope configuration. The store accepts it only as one `IntrinsicDescriptors`
-value. It is parsed
-as a local, versioned, live intrinsic resource with its own pinned identity, so a partial, duplicate, or mismatched set
-cannot reach storage. Each activation reads the latest stored revision of each reserved identity at the current
-intrinsic cut and applies one event: activate the configured descriptor, or withdraw when the configuration omits it.
-An activation also carries the revision stored earlier under the same descriptor token, if any, and a fresh token.
-
-The transition returns the next phase and the storage effects in order, or refuses a descriptor revision whose stored
-body differs from the configured one. Each effect carries what the shell writes: `register` claims the identity on
-first activation, `end` names the stored revision it closes, and `append` holds the full representation to store.
-A different revision ends the active one and appends the new one. Withdrawal ends the active revision, and a later
-activation appends a fresh one. A reactivated descriptor revision that was stored before is appended under the fresh
-token, so no stored token ever names two bodies. Effects run in the activation transaction and advance the intrinsic
-cut, without consuming user change log ordinals, only when there is at least one.
-
-The store keeps these revisions so an intrinsic's rev stays stable across restarts and enumerate snapshots, but the
-handler serves an intrinsic only as it is now. Core makes that rev a validator for conditional reads: it names no
-revision, so a pinned read or the history of an intrinsic is refused with `400 invalid-parameter`.
 
 ## Control-plane store
 

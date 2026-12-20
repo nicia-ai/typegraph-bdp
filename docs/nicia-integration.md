@@ -20,8 +20,8 @@ not mint BDP revisions or expose the receipt endpoint.
 
 `POST /v1/brains/{handle}/query` is a receipted, paginated Brain read. It omits `fields.body` and can return multiple
 records that share a slug. Point reads, by contrast, require an unambiguous bare slug and include `fields.body`.
-The gateway omits list until it can enumerate uniquely addressable IDs and return the same full representations as
-point reads. An acceptance fixture should enumerate a policy with prose and a pair of records with a shared slug
+The gateway omits List until it can walk uniquely addressable IDs and return the same full representations as
+point reads. An acceptance fixture should list a policy with prose and a pair of records with a shared slug
 across page boundaries, then resolve each listed ID individually under the same read credential and verify the full
 record and receipt.
 

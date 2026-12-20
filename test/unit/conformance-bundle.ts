@@ -31,18 +31,6 @@ export const pinSchema = z
     stage: z.literal("candidate"),
     profile: nonblank,
     files: z.array(pinnedFileSchema).nonempty().readonly(),
-    // The earlier contract the provider's routes still implement, until plan
-    // phase 1 replaces them.
-    served: z
-      .strictObject({
-        commit: sha1,
-        version: z.string().regex(/^\d+\.\d+\.\d+$/u),
-        files: z
-          .array(z.strictObject(artifact).readonly())
-          .nonempty()
-          .readonly(),
-      })
-      .readonly(),
   })
   .readonly();
 export type Pin = z.infer<typeof pinSchema>;
@@ -200,24 +188,33 @@ export function bundleFaults(
   ];
 }
 
-// What a scope can offer: the optional intrinsics, and the published operations.
+// What a scope can offer: the intrinsics, with the features each declares,
+// and the published operations.
 export type Catalog = Readonly<{
-  intrinsics: ReadonlyArray<string>;
+  basis: ReadonlyArray<string>;
   operations: ReadonlyArray<string>;
 }>;
 
 export function readCatalog(files: Files): Catalog {
   const schema = parsed(files, `${BUNDLE}set1.schema.json`, definitionsSchema);
-  const basis = z
-    .object({
-      properties: z.record(z.string(), jsonValueSchema),
-      required: z.array(z.string()),
-    })
-    .parse(schema.$defs["core.BasisCapabilities"]);
+  const properties = z.object({
+    properties: z.record(z.string(), jsonValueSchema).optional(),
+  });
+  const basis = properties.parse(schema.$defs["core.BasisCapabilities"]);
   return {
-    intrinsics: Object.keys(basis.properties).filter(
-      (name) => !basis.required.includes(name),
-    ),
+    basis: Object.entries(basis.properties ?? {}).flatMap(([name, value]) => {
+      const reference = z
+        .object({ $ref: z.string().regex(definitionName) })
+        .safeParse(value).data?.$ref;
+      const target =
+        reference === undefined ? value : (
+          schema.$defs[definitionName.exec(reference)?.[1] ?? ""]
+        );
+      const features = Object.keys(
+        properties.safeParse(target).data?.properties ?? {},
+      );
+      return [name, ...features.map((feature) => `${name}.${feature}`)];
+    }),
     operations: Object.keys(
       parsed(
         files,

@@ -1,136 +1,118 @@
 import type {
-  ChangeEvent,
   Fault,
-  Filter,
-  IdempotencyKey,
-  JsonPatch,
-  Metadata,
+  LiveResource,
   PageCursor,
   PageLimit,
-  ProvenanceInput,
-  RequestedId,
   Resource,
   ResourceId,
   Revision,
-  WritableResource,
 } from "./contracts.ts";
-import type { IntrinsicDescriptors } from "./domain/intrinsic-lifecycle.ts";
+import type { CallRequest, Reply } from "./contracts/calls.ts";
+import type { TransferFormat } from "./contracts/model.ts";
+import type {
+  ChangeEvent,
+  ImportPolicy,
+  ImportReport,
+} from "./contracts/transfer.ts";
+import type { Catalog } from "./domain/packages/catalog.ts";
+import type { Descriptor } from "./domain/packages/descriptors.ts";
+import type { CallContract } from "./engine/call.ts";
 import type { Result } from "./result.ts";
 
-// The provider port: every operation of a versioned store. The types after it
-// are its vocabulary, writes first.
+// What the HTTP face needs of a scope. Every scope serves its installed
+// descriptors, its capabilities and one resource at a time. Each further member
+// is an optional intrinsic, present exactly when the capabilities offer it.
 export type BdpStore = Readonly<{
-  configureIntrinsics?: (descriptors: IntrinsicDescriptors) => Promise<void>;
+  catalog: Catalog;
+  // `sys/capabilities`, whose body says which of these members exist.
+  capabilities: Descriptor | LiveResource;
+  // The installed types, operations and packages.
+  descriptors: ReadonlyArray<LiveResource>;
+  // A stable identity for this dataset wherever it is served.
+  scope?: string;
+  // Whether a read can pin a revision.
+  revisionModel: "versioned" | "unversioned";
   get: (
     input: Readonly<{ id: ResourceId; revision?: Revision }>,
   ) => Promise<Result<Resource, Fault>>;
-  enumerate: (
-    input: SnapshotRequest & Readonly<{ where?: Filter }>,
-  ) => Promise<Result<SnapshotPage<Resource>, Fault>>;
-  revisions: (
-    input: SnapshotRequest & Readonly<{ id: ResourceId }>,
-  ) => Promise<Result<SnapshotPage<Resource>, Fault>>;
-  changes: (input: ChangeRequest) => Promise<Result<ChangeBatch, Fault>>;
-  create: (
-    input: Readonly<{
-      resource: WritableResource;
-      requestedId?: RequestedId;
-      context: CreateContext;
-    }>,
-  ) => Promise<Result<WriteOutcome, Fault>>;
-  put: (
-    input: Readonly<{
-      id: ResourceId;
-      resource: WritableResource;
-      guards: PutGuards;
-      context: WriteContext;
-    }>,
-  ) => Promise<Result<WriteOutcome, Fault>>;
-  patch: (
-    input: Readonly<{
-      id: ResourceId;
-      patch: JsonPatch;
-      guards: WriteGuards;
-      context: WriteContext;
-    }>,
-  ) => Promise<Result<WriteOutcome, Fault>>;
-  delete: (
-    input: Readonly<{
-      id: ResourceId;
-      guards: WriteGuards;
-      context: WriteContext;
-      mode?: DeleteMode;
-    }>,
-  ) => Promise<Result<DeleteOutcome, Fault>>;
+  // Current resources after an ID in UTF-8 byte order, descriptors included.
+  list?: (
+    input: Readonly<{ after?: string; limit: PageLimit }>,
+  ) => Promise<ReadonlyArray<LiveResource>>;
+  revisions?: (
+    input: Readonly<{ id: ResourceId; after?: PageCursor; limit: PageLimit }>,
+  ) => Promise<Result<RevisionPage, Fault>>;
+  changes?: ChangeLog;
+  call?: CallEngine;
+  export?: (input: ExportRequest) => Promise<Result<ExportSegment, Fault>>;
+  import?: (input: ImportRequest) => Promise<Result<ImportReport, Fault>>;
 }>;
 
-// A scope that mints no revisions serves only current state. Its `get` takes no
-// pin, so it cannot pose as a versioned store, and it has none of the history,
-// changefeed, or write primitives a versioned store offers.
-export type UnversionedStore = Readonly<
-  {
-    get: (
-      input: Readonly<{ id: ResourceId; revision?: never }>,
-    ) => Promise<Result<Resource, Fault>>;
-    enumerate?: BdpStore["enumerate"];
-  } & Partial<Record<Exclude<keyof BdpStore, "get" | "enumerate">, never>>
->;
-
-export type WriteContext = Readonly<{
-  cause?: string;
-  provenance?: ProvenanceInput;
-  metadata?: Metadata;
-}>;
-
-// Only a create can be replayed, so only its context carries a replay key.
-export type CreateContext = WriteContext &
-  Readonly<{ idempotencyKey?: IdempotencyKey }>;
-
-export type ExpectRevision = Readonly<{ kind: "revision"; revision: Revision }>;
-export type ExpectAbsent = Readonly<{ kind: "absent" }>;
-
-export type WriteGuards = Readonly<{
-  expect?: ExpectRevision;
-  precondition?: Filter;
-}>;
-
-// Only a put can claim an absent identity.
-export type PutGuards = Readonly<{
-  expect?: ExpectRevision | ExpectAbsent;
-  precondition?: Filter;
-}>;
-
-export type DeleteMode = "commit" | "dry-run";
-
-// What a versioned write leaves current.
-export type WrittenRef = Readonly<{ id: string; rev: string }>;
-export type WriteOutcome =
-  | Readonly<{ kind: "committed"; ref: WrittenRef; transaction: string }>
-  // A replayed create, or a write equal to the current state, commits nothing.
-  | Readonly<{ kind: "unchanged"; ref: WrittenRef }>;
-// Deleting a retired resource is unchanged, and its ref names the tombstone.
-export type DeleteOutcome = WriteOutcome | Readonly<{ kind: "dry-run" }>;
-
-// A snapshot read pages one cut of the scope, and only its last page lacks a
-// cursor. A read without `after` takes a new cut.
-export type SnapshotRequest = Readonly<{
-  after?: PageCursor;
-  limit: PageLimit;
-}>;
-export type SnapshotPage<T> = Readonly<{
-  items: ReadonlyArray<T>;
+// One window of the history fixed when its first one was read. Only the last
+// window lacks a cursor.
+export type RevisionPage = Readonly<{
+  items: ReadonlyArray<Resource>;
   cursor?: PageCursor;
 }>;
 
-// A change log read returns the events after an ordinal, oldest first, up to
-// `limit` of them and none past `through`. Its `head` is the bound it read to:
-// `through` when given, otherwise the latest ordinal committed when it read.
-export type ChangeRequest = Readonly<{
-  after: number;
-  limit: PageLimit;
-  through?: number;
+export type ChangeLog = Readonly<{
+  // The events after an ordinal, oldest first, up to `limit` of them and none
+  // past `through`. `head` is the bound read to: `through` when given, else the
+  // latest ordinal committed.
+  read: (
+    input: Readonly<{ after: number; limit: PageLimit; through?: number }>,
+  ) => Promise<ChangeBatch>;
+  // Settles once the log may have grown, or when aborted.
+  next: (signal: AbortSignal) => Promise<void>;
 }>;
 export type ChangeBatch = Readonly<{
   items: ReadonlyArray<ChangeEvent>;
   head: number;
+}>;
+
+export type CallEngine = Readonly<{
+  // The contract a request is read and answered under: the one its key was
+  // accepted under, or the installed operation's. A fault names neither.
+  contract: (
+    input: Readonly<{ operation: ResourceId; key: string | undefined }>,
+  ) => Promise<Result<CallContract, Fault>>;
+  // Refuses with a fault before dispatch, or replies. `negotiate` picks the
+  // delivery format once the contract is known and before anything runs.
+  call: (
+    input: Readonly<{
+      operation: ResourceId;
+      request: CallRequest;
+      negotiate: (
+        formats: ReadonlyArray<TransferFormat>,
+      ) => Result<TransferFormat, Fault>;
+    }>,
+  ) => Promise<Result<CallResult, Fault>>;
+}>;
+export type CallResult = Readonly<{
+  reply: Reply;
+  contract: CallContract;
+  format: TransferFormat;
+}>;
+
+// A whole backup, or one segment of at most `limit` records continuing the cut
+// its cursor names.
+export type ExportRequest = Readonly<{
+  history: boolean;
+  limit?: number;
+  after?: PageCursor;
+}>;
+export type ExportSegment = Readonly<{
+  // Present only at the start of the file.
+  opening?: Readonly<{ cursor: string; changeOrdinal: number }>;
+  records: AsyncIterable<ReadonlyArray<Resource>>;
+  // Known once `records` is exhausted: where the next segment starts, or the
+  // count that closes the file.
+  closing: () => Readonly<{ next: PageCursor }> | Readonly<{ count: number }>;
+}>;
+
+export type ImportRequest = Readonly<{
+  history: boolean;
+  records: ReadonlyArray<Resource>;
+  dryRun: boolean;
+  conflict: ImportPolicy;
 }>;

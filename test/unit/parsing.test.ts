@@ -10,7 +10,12 @@ import {
   guardUpstream,
   UpstreamError,
 } from "../../src/errors.ts";
-import { nestsTooDeep, parseJson, parseJsonWith } from "../../src/parsing.ts";
+import {
+  duplicateMember,
+  nestsTooDeep,
+  parseJson,
+  parseJsonWith,
+} from "../../src/parsing.ts";
 import { propertyRuns } from "./property-budget.ts";
 
 describe("boundary parsing and errors", () => {
@@ -117,6 +122,44 @@ describe("boundary parsing and errors", () => {
         expect(forward === 0).toBe(a === b);
       }),
       { numRuns: propertyRuns({ ci: 100, local: 200 }) },
+    );
+  });
+
+  it("finds a repeated member name wherever it stands and however it is spelled", () => {
+    // Long gaps are drawn as often as short ones: a bounded lookahead once
+    // lost names whose colon stood past its reach.
+    const whitespace = fc.constantFrom(" ", "\n", "\t");
+    const space = fc.oneof(
+      fc.string({ unit: whitespace, maxLength: 8 }),
+      fc.string({ unit: whitespace, minLength: 64, maxLength: 300 }),
+    );
+    const escaped = (name: string): string =>
+      `"${Array.from({ length: name.length }, (_, index) => `\\u${name.charCodeAt(index).toString(16).padStart(4, "0")}`).join("")}"`;
+    fc.assert(
+      fc.property(
+        fc.dictionary(fc.string(), fc.jsonValue(), { minKeys: 1 }),
+        fc.array(fc.string(), { maxLength: 3 }),
+        space,
+        fc.boolean(),
+        (record, path, gap, escape) => {
+          const [name = ""] = Object.keys(record);
+          const wrap = (text: string): string =>
+            path.reduceRight(
+              (inner, key) =>
+                `{"other":1,${JSON.stringify(`k${key}`)}:[0,${inner}]}`,
+              text,
+            );
+          const text = JSON.stringify(record);
+          expect(duplicateMember(wrap(text))).toBeUndefined();
+          const spelled = escape ? escaped(name) : JSON.stringify(name);
+          const repeated = `${text.slice(0, -1)},${spelled}${gap}:0}`;
+          expect(duplicateMember(wrap(repeated))).toStrictEqual([
+            ...path.flatMap((key) => [`k${key}`, "1"]),
+            name,
+          ]);
+        },
+      ),
+      { numRuns: propertyRuns({ ci: 200, local: 500 }) },
     );
   });
 });

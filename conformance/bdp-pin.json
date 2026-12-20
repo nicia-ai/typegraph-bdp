@@ -123,23 +123,5 @@
       "sha256": "1bc5a9f778e62e7383078d5588aed7296f6e266934de1cb9bff35fc9ee240816",
       "role": "license"
     }
-  ],
-  "served": {
-    "commit": "334454a4fbece71f7b3c6ec14532acecd91de4b7",
-    "version": "0.2.3",
-    "files": [
-      {
-        "path": "specs/generated/openapi/core.openapi.json",
-        "local": "core.openapi.json",
-        "gitBlob": "6624a5f0348c8004a769744f182a4237033ed002",
-        "sha256": "4336fdd7ffb06c15fe852ca45dff5647f5b8c6ddbfcbe254d7d32277ae913db2"
-      },
-      {
-        "path": "specs/generated/schema/core.schema.json",
-        "local": "core.schema.json",
-        "gitBlob": "baf9e84ebbe3c3c9734caee40a0f3537b6c35179",
-        "sha256": "2b6277a7bb1ee243525df6b03f480f78918b62f1ccf4576dc8d729dde457c715"
-      }
-    ]
-  }
+  ]
 }

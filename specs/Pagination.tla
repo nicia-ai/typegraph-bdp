@@ -1,22 +1,23 @@
 ---- MODULE Pagination ----
 EXTENDS Naturals, Sequences
 
-CONSTANTS MaxWrites, ListCap
+\* Every paged read of a scope, interleaved with writes. Revisions and Export
+\* read a cut fixed by their first window and continue by cursor. List and
+\* Changes hold no cut: a caller resumes them after an ID or an ordinal.
+CONSTANTS MaxWrites, MaxLimit
 VARIABLES log, cursor, request, reply
 
-\* Three ids, so a continuation can skip a member its selection leaves out.
 Ids == <<"a", "b", "c">>
 Range(seq) == {seq[i] : i \in DOMAIN seq}
-Pages == {"enumerate", "revisions"}
-Filters == {"all", "one", "two"}
-\* An enumeration that resumes with `after` alone sends no selection.
-Carried == ""
+Min(a, b) == IF a < b THEN a ELSE b
+Files == {"current", "history"}
+Paged == {"revisions", "export"}
+
 vars == <<log, cursor, request, reply>>
 View == <<log, cursor>>
-NoCursor == [stream |-> "", selection |-> "", cut |-> 0, offset |-> 0]
-NoRequest ==
-  [stream |-> "", selection |-> "", cap |-> 0, resume |-> FALSE, after |-> 0, limited |-> FALSE]
-NoReply == [code |-> "", status |-> 0, items |-> <<>>, cursor |-> FALSE]
+NoCursor == [read |-> "", of |-> "", limit |-> 0, cut |-> 0, offset |-> 0]
+NoRequest == [read |-> "", of |-> "", limit |-> 0, resume |-> FALSE, after |-> 0]
+NoReply == [code |-> "", items |-> <<>>, next |-> FALSE, cut |-> 0, count |-> 0]
 
 Init ==
   /\ log = <<>>
@@ -24,147 +25,151 @@ Init ==
   /\ request = NoRequest
   /\ reply = NoReply
 
-Row(id, body, at) == [id |-> id, body |-> body, at |-> at]
-RowsAt(cut) == [i \in 1..cut |-> log[i]]
-ForId(id, cut) == SelectSeq(RowsAt(cut), LAMBDA row : row.id = id)
-Latest(id, cut) == LET rows == ForId(id, cut) IN rows[Len(rows)]
-LiveAt(id, cut) ==
-  IF Len(ForId(id, cut)) = 0 THEN FALSE ELSE Latest(id, cut).body # 0
-Accepts(row, filter) ==
-  CASE filter = "one" -> row.body = 1
-    [] filter = "two" -> row.body = 2
-    [] OTHER -> TRUE
-EnumerateAt(filter, cut) ==
-  LET matching == SelectSeq(Ids, LAMBDA id :
-                    IF LiveAt(id, cut) THEN Accepts(Latest(id, cut), filter) ELSE FALSE)
-  IN [i \in DOMAIN matching |-> Latest(matching[i], cut)]
-\* Every item a read selects, from its first, as of a cut.
-Members(stream, selection, cut) ==
-  IF stream = "enumerate" THEN EnumerateAt(selection, cut) ELSE ForId(selection, cut)
-Slice(rows, offset, end) == [i \in 1..(end - offset) |-> rows[offset + i]]
-Min(a, b) == IF a < b THEN a ELSE b
-\* The enumerate cap is a ceiling a read pages past, never a refusal.
-Window(stream, cap) == IF stream = "enumerate" THEN Min(cap, ListCap) ELSE cap
+\* A write logs its effect between the two frames of its Call.
+Row(kind, id, body, at) == [kind |-> kind, id |-> id, body |-> body, at |-> at]
+Revs(cut) == SelectSeq(SubSeq(log, 1, cut), LAMBDA row : row.kind = "revision")
+ForId(id, cut) == SelectSeq(Revs(cut), LAMBDA row : row.id = id)
+IsHead(row, cut) == \A other \in Range(ForId(row.id, cut)) : other.at <= row.at
+Heads(cut) == SelectSeq(Revs(cut), LAMBDA row : row.body # 0 /\ IsHead(row, cut))
+Body(id) ==
+  LET rows == ForId(id, Len(log)) IN IF rows = <<>> THEN 0 ELSE rows[Len(rows)].body
+
+\* Everything a read covers as of its cut, oldest first.
+Members(read, of, cut) ==
+  IF read = "revisions" THEN ForId(of, cut)
+  ELSE IF of = "history" THEN Revs(cut) ELSE Heads(cut)
 
 Write(id, body) ==
-  /\ Len(log) < MaxWrites
-  /\ IF Len(ForId(id, Len(log))) = 0 THEN body # 0
-     ELSE LiveAt(id, Len(log)) /\ Latest(id, Len(log)).body # body
-  /\ log' = Append(log, Row(id, body, Len(log) + 1))
+  /\ Len(log) < 3 * MaxWrites
+  /\ Body(id) # body
+  /\ LET at == Len(log) IN
+     log' = log \o <<Row("call-enter", "", 0, at + 1), Row("revision", id, body, at + 2),
+                     Row("call-leave", "", 0, at + 3)>>
   /\ UNCHANGED <<cursor, request, reply>>
 
-ReadFault(code) ==
-  /\ reply' = [NoReply EXCEPT !.code = code, !.status = IF code = "resource-not-found" THEN 404 ELSE 400]
-  /\ UNCHANGED cursor
+Answer(items, next, cut, count) ==
+  [code |-> "ok", items |-> items, next |-> next, cut |-> cut, count |-> count]
+Refuse(code) == /\ UNCHANGED cursor /\ reply' = [NoReply EXCEPT !.code = code]
 
-Ok(items, hasCursor) == [code |-> "ok", status |-> 200, items |-> items, cursor |-> hasCursor]
+\* A cursor belongs to one read, and an export keeps the limit it started with.
+Continues(read, of, limit) ==
+  /\ cursor.read = read /\ cursor.of = of
+  /\ read = "export" => cursor.limit = limit
 
-\* `enumerate` and `revisions` answer a page at their own URL. A page that
-\* leaves members behind carries a cursor that continues the same read, at the
-\* same cut and with the same selection, which `after` alone carries along.
-Page(stream, selection, cap, resume) ==
-  /\ request' = [stream |-> stream, selection |-> selection, cap |-> cap, resume |-> resume,
-                 after |-> 0, limited |-> TRUE]
+Page(read, of, limit, resume) ==
+  /\ request' = [NoRequest EXCEPT !.read = read, !.of = of, !.limit = limit, !.resume = resume]
   /\ UNCHANGED log
-  /\ IF cap = 0 THEN ReadFault("invalid-parameter")
-     ELSE IF resume /\ (cursor.stream # stream \/
-                        (selection # Carried /\ cursor.selection # selection))
-          THEN ReadFault("invalid-parameter")
+  /\ IF limit = 0 \/ (resume /\ ~Continues(read, of, limit)) THEN Refuse("invalid-parameter")
      ELSE
        LET cut == IF resume THEN cursor.cut ELSE Len(log)
-           chosen == IF resume THEN cursor.selection ELSE selection
            offset == IF resume THEN cursor.offset ELSE 0
-           rows == Members(stream, chosen, cut)
-           end == Min(offset + Window(stream, cap), Len(rows))
+           rows == Members(read, of, cut)
+           end == Min(offset + limit, Len(rows))
            more == end < Len(rows)
-       IN IF stream = "revisions" /\ ~resume /\ rows = <<>> THEN ReadFault("resource-not-found")
+       IN IF read = "revisions" /\ rows = <<>> THEN Refuse("resource-not-found")
           ELSE
-            /\ reply' = Ok(Slice(rows, offset, end), more)
-            /\ cursor' = IF more
-                         THEN [stream |-> stream, selection |-> chosen, cut |-> cut, offset |-> end]
+            /\ reply' = Answer(SubSeq(rows, offset + 1, end), more,
+                               IF read = "export" /\ ~resume THEN cut ELSE 0,
+                               IF read = "export" /\ ~more THEN end ELSE 0)
+            /\ cursor' = IF more THEN [read |-> read, of |-> of, limit |-> limit, cut |-> cut, offset |-> end]
                          ELSE cursor
 
-\* The change log answers every event after `after` through the head it
-\* observes, or the first `cap` of them when a limit is named. It names no
-\* cursor: each event carries its own ordinal.
-Changes(after, limited, cap) ==
-  /\ request' = [stream |-> "changes", selection |-> "", cap |-> cap, resume |-> FALSE,
-                 after |-> after, limited |-> limited]
-  /\ UNCHANGED <<log, cursor>>
-  /\ IF limited /\ cap = 0 THEN ReadFault("invalid-parameter")
-     ELSE
-       LET first == Min(after, Len(log))
-           end == IF limited THEN Min(first + cap, Len(log)) ELSE Len(log)
-       IN reply' = Ok(Slice(log, first, end), FALSE)
+Revisions(id, limit, resume) == /\ id \in Range(Ids) /\ Page("revisions", id, limit, resume)
+Export(of, limit, resume) == /\ of \in Files /\ Page("export", of, limit, resume)
 
-Enumerate(selection, cap, resume) ==
-  /\ selection \in Filters \/ (selection = Carried /\ resume)
-  /\ Page("enumerate", selection, cap, resume)
-Revisions(id, cap, resume) == /\ id \in Range(Ids) /\ Page("revisions", id, cap, resume)
+\* The current resources after the ID at a place in byte order.
+After(place) ==
+  LET ids == SelectSeq(SubSeq(Ids, place + 1, Len(Ids)), LAMBDA id : Body(id) # 0)
+  IN [i \in DOMAIN ids |-> ForId(ids[i], Len(log))[Len(ForId(ids[i], Len(log)))]]
+List(after, limit) ==
+  /\ request' = [NoRequest EXCEPT !.read = "list", !.limit = limit, !.after = after]
+  /\ UNCHANGED <<log, cursor>>
+  /\ IF limit = 0 THEN Refuse("invalid-parameter")
+     ELSE LET rows == After(after) IN
+       reply' = Answer(SubSeq(rows, 1, Min(limit, Len(rows))), FALSE, 0, 0)
+
+Changes(after, limit) ==
+  /\ request' = [NoRequest EXCEPT !.read = "changes", !.limit = limit, !.after = after]
+  /\ UNCHANGED <<log, cursor>>
+  /\ IF limit = 0 THEN Refuse("invalid-parameter")
+     ELSE LET first == Min(after, Len(log)) IN
+       reply' = Answer(SubSeq(log, first + 1, Min(first + limit, Len(log))), FALSE, 0, 0)
 
 Next ==
   \/ \E id \in Range(Ids), body \in 0..2 : Write(id, body)
-  \/ \E cap \in 0..(ListCap + 1), resume \in BOOLEAN :
-       \/ \E selection \in Filters \cup {Carried} : Enumerate(selection, cap, resume)
-       \/ \E id \in Range(Ids) : Revisions(id, cap, resume)
-  \/ \E after \in 0..(MaxWrites + 1), cap \in 0..(ListCap + 1) :
-       \/ Changes(after, TRUE, cap)
-       \/ Changes(after, FALSE, 0)
+  \/ \E limit \in 0..MaxLimit :
+       \/ \E resume \in BOOLEAN :
+            \/ \E id \in Range(Ids) : Revisions(id, limit, resume)
+            \/ \E of \in Files : Export(of, limit, resume)
+       \/ \E after \in 0..Len(Ids) : List(after, limit)
+       \/ \E after \in 0..(3 * MaxWrites + 1) : Changes(after, limit)
 
 Spec == Init /\ [][Next]_vars
 
 OrderedLog ==
-  /\ Len(log) <= MaxWrites
+  /\ Len(log) <= 3 * MaxWrites
   /\ \A i \in DOMAIN log :
        /\ log[i].at = i
-       /\ log[i].id \in Range(Ids)
-       /\ log[i].body \in 0..2
+       /\ log[i].kind = (IF i % 3 = 1 THEN "call-enter" ELSE IF i % 3 = 2 THEN "revision" ELSE "call-leave")
 
-\* A cursor continues only the read and selection it was issued for, a page
-\* names a positive size, and a refused read moves no position.
+\* A cursor continues only the read it was issued for, and a refused read moves
+\* no position.
 CursorBindingStep ==
-  (UNCHANGED log /\ request'.stream \in Pages) =>
+  (UNCHANGED log /\ request'.read \in Paged) =>
     LET r == request' IN
-    /\ r.cap = 0 => reply'.code = "invalid-parameter"
-    /\ (r.cap > 0 /\ r.resume /\
-          (cursor.stream # r.stream \/
-           (r.selection # Carried /\ cursor.selection # r.selection))) =>
-           reply'.code = "invalid-parameter"
+    /\ r.limit = 0 => reply'.code = "invalid-parameter"
+    /\ (r.resume /\ (cursor.read # r.read \/ cursor.of # r.of)) => reply'.code = "invalid-parameter"
+    /\ (r.resume /\ r.read = "export" /\ cursor.limit # r.limit) => reply'.code = "invalid-parameter"
     /\ reply'.code # "ok" => UNCHANGED cursor
 
-\* A first page reads the current cut. A continuation reads the cut, the
-\* selection and the position its cursor names, however many writes landed
-\* since, and the last page carries no cursor.
+\* A first window reads the current cut. A continuation reads on from where its
+\* cursor left off, at the cut the first window fixed, whatever committed since.
 ContinuationStep ==
-  (UNCHANGED log /\ request'.stream \in Pages /\ reply'.code = "ok") =>
+  (UNCHANGED log /\ request'.read \in Paged /\ reply'.code = "ok") =>
     LET r == request'
         cut == IF r.resume THEN cursor.cut ELSE Len(log)
-        chosen == IF r.resume THEN cursor.selection ELSE r.selection
         offset == IF r.resume THEN cursor.offset ELSE 0
-        rows == Members(r.stream, chosen, cut)
-        size == Min(Window(r.stream, r.cap), Len(rows) - offset)
+        rows == Members(r.read, r.of, cut)
+        size == Len(reply'.items)
     IN
-    /\ Len(reply'.items) = size
-    /\ reply'.items = Slice(rows, offset, offset + size)
-    /\ reply'.cursor = (offset + size < Len(rows))
-    /\ reply'.cursor =>
-         cursor' = [stream |-> r.stream, selection |-> chosen, cut |-> cut, offset |-> offset + size]
+    /\ size = Min(r.limit, Len(rows) - offset)
+    /\ \A i \in 1..size : reply'.items[i] = rows[offset + i]
+    /\ reply'.next = (offset + size < Len(rows))
+    /\ reply'.next => cursor' = [read |-> r.read, of |-> r.of, limit |-> r.limit, cut |-> cut, offset |-> offset + size]
 
-\* The change log reads after its ordinal through the head, stops at a named
-\* limit, and moves no page cursor.
-ChangeLogStep ==
-  (UNCHANGED log /\ request'.stream = "changes" /\ reply'.code = "ok") =>
+\* Only the first segment of a file opens it, at the cut. Only the last closes
+\* it, with the count of every record before it.
+FramingStep ==
+  (UNCHANGED log /\ request'.read = "export" /\ reply'.code = "ok") =>
+    /\ reply'.cut = (IF request'.resume THEN 0 ELSE Len(log))
+    /\ reply'.count =
+         IF reply'.next THEN 0
+         ELSE Len(Members("export", request'.of, IF request'.resume THEN cursor.cut ELSE Len(log)))
+
+\* Walks without a cut return what stands after their position now.
+LiveWalkStep ==
+  (UNCHANGED log /\ request'.read \in {"list", "changes"}) =>
     LET r == request'
-        first == IF r.after < Len(log) THEN r.after ELSE Len(log)
-        count == IF r.limited /\ first + r.cap < Len(log) THEN r.cap ELSE Len(log) - first
+        Wanted(i) == IF r.read = "changes" THEN i > r.after
+                     ELSE /\ log[i].kind = "revision" /\ log[i].body # 0
+                          /\ IsHead(log[i], Len(log))
+                          /\ \E place \in (r.after + 1)..Len(Ids) : Ids[place] = log[i].id
+        wanted == {i \in DOMAIN log : Wanted(i)}
+        given == {reply'.items[i].at : i \in DOMAIN reply'.items}
     IN
-    /\ ~(r.limited /\ r.cap = 0)
-    /\ reply'.items = [i \in 1..count |-> log[first + i]]
-    /\ ~reply'.cursor
     /\ UNCHANGED cursor
+    /\ r.limit = 0 => reply'.code = "invalid-parameter"
+    /\ r.limit > 0 =>
+         /\ given \subseteq wanted
+         /\ Len(reply'.items) <= r.limit
+         /\ Len(reply'.items) < r.limit => given = wanted
+         /\ r.read = "changes" => \A i \in DOMAIN reply'.items : reply'.items[i] = log[r.after + i]
+         /\ r.read = "list" => \A i \in wanted \ given : \A j \in given :
+              \E p, q \in DOMAIN Ids : p < q /\ Ids[p] = log[j].id /\ Ids[q] = log[i].id
 
 CursorBinding == [][CursorBindingStep]_vars
 Continuation == [][ContinuationStep]_vars
-ChangeLog == [][ChangeLogStep]_vars
+Framing == [][FramingStep]_vars
+LiveWalk == [][LiveWalkStep]_vars
 
 ====

@@ -5,290 +5,297 @@ import {
   createTypeGraphStore,
   singleWriterTransactions,
 } from "../../src/adapters/typegraph.ts";
+import { REPLAY_RETENTION_MS } from "../../src/adapters/typegraph/replay.ts";
 import {
-  filterSchema,
-  type JsonValue,
   LIMITS,
   type PageCursor,
   pageCursorSchema,
-  resourceIdSchema,
-  resourceSchema,
   revisionSchema,
 } from "../../src/contracts.ts";
-import { compareCodeUnits } from "../../src/domain/compare.ts";
-import { intrinsicDescriptors } from "../../src/domain/intrinsic-lifecycle.ts";
 import { AppError } from "../../src/errors.ts";
 import { graph } from "../../src/graph.ts";
 import { requireDefined } from "../../src/result.ts";
+import type { BdpStore } from "../../src/store.ts";
 import {
-  cursorOf,
-  feedAfter,
+  core,
+  coreOperation,
+  exported,
+  idOf,
+  problemCode,
+  resourceOf,
+  send,
+  valueOf,
+  wholeLog,
+} from "./core-calls.ts";
+import { acmeAuthority, widgetPackage } from "./host-package.ts";
+import {
   fullPage,
   limitOf,
   storageEngines,
   success,
-  wholeFeed,
   withScratchLocation,
   withStore,
 } from "./storage-engines.ts";
 
 // Scope behaviors the TLA+ traces leave out. Lifecycle, replay, reopen, and
-// pinned reads are traced in resource-lifecycle-conformance.ts, snapshot and
-// feed paging in pagination-conformance.ts, and racing writes in
+// pinned reads are traced in resource-lifecycle-conformance.ts, history, export
+// and log paging in pagination-conformance.ts, and racing writes in
 // commit-race-conformance.ts.
-
-function resource(
-  body: NonNullable<JsonValue>,
-): Readonly<{ type: string; body: NonNullable<JsonValue> }> {
-  return { type: "example/note", body };
-}
 
 const CONCURRENT_OPENS = 4;
 const refused = { ok: false, error: { code: "invalid-parameter" } } as const;
 
+const note = (id: string, body: unknown) => ({
+  type: "example/note",
+  body,
+  requestedId: { kind: "exact", value: id },
+});
+
+// Every ID a live walk delivers, read in windows of `limit`.
+async function listed(
+  store: Required<Pick<BdpStore, "list">>,
+  limit: number,
+): Promise<ReadonlyArray<string>> {
+  const ids: string[] = [];
+  for (;;) {
+    const items = await store.list({
+      after: ids.at(-1) ?? "",
+      limit: limitOf(limit),
+    });
+    ids.push(...items.map((item) => item.id.id));
+    if (items.length === 0) return ids;
+  }
+}
+
 describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
-  it("pages identities in code unit order across the surrogate range", async () => {
-    const ids = ["b", "", "𐀀", "a"].map((id) => resourceIdSchema.parse(id));
-    const seen = await withStore(engine.open(), async (store) => {
-      for (const id of ids)
-        success(
-          await store.put({
-            id,
-            resource: resource(id),
-            guards: {},
-            context: {},
-          }),
-        );
-      const listed: string[] = [];
-      let after: PageCursor | undefined;
-      do {
-        const page = success(
-          await store.enumerate({
-            limit: limitOf(1),
-            ...(after === undefined ? {} : { after }),
-          }),
-        );
-        listed.push(...page.items.map((item) => item.id.id));
-        after = cursorOf(page);
-      } while (after !== undefined);
-      return listed;
-    });
-    expect(seen).toEqual(ids.toSorted(compareCodeUnits));
-    expect(seen).toEqual(["a", "b", "𐀀", ""]);
-  });
-
-  it("fills an omitted window to the advertised maximum on each paged read", async () => {
-    const id = resourceIdSchema.parse("history");
+  it("lists every current resource once in UTF-8 byte order, whatever the window", async () => {
+    const ids = ["b", "\uE000", "\u{10000}", "a", "t~", "sy"];
     await withStore(engine.open(), async (store) => {
-      await Promise.all(
-        Array.from({ length: LIMITS.pageMaximum + 1 }, async (_, index) => {
-          const other = resourceIdSchema.parse(
-            `item-${String(index).padStart(3, "0")}`,
-          );
-          for (const target of [other, id])
-            success(
-              await store.put({
-                id: target,
-                context: {},
-                guards: {},
-                resource: resource(index),
-              }),
-            );
-        }),
+      for (const id of ids) valueOf(await core(store, "create", note(id, id)));
+      valueOf(await core(store, "create", note("gone", {})));
+      valueOf(await core(store, "delete", { target: { id: "gone" } }));
+      const inventory = [
+        ...ids,
+        store.capabilities.id.id,
+        ...store.descriptors.map(({ id }) => id.id),
+      ].toSorted((left, right) =>
+        Buffer.compare(Buffer.from(left), Buffer.from(right)),
       );
-      const firstHistory = success(await store.revisions({ ...fullPage, id }));
-      for (const page of [
-        success(await store.enumerate(fullPage)),
-        firstHistory,
-      ]) {
-        expect(page.items).toHaveLength(LIMITS.pageMaximum);
-        expect(page.cursor).toBeDefined();
-      }
-      const log = success(await store.changes(wholeFeed));
-      expect(log.items).toHaveLength(LIMITS.pageMaximum);
-      expect(log.head).toBe(2 * (LIMITS.pageMaximum + 1));
-      const tail = success(
-        await store.revisions({
-          ...fullPage,
-          id,
-          after: requireDefined(
-            cursorOf(firstHistory),
-            "History cursor missing",
-          ),
-        }),
-      );
-      expect(tail).toStrictEqual({ items: [expect.any(Object)] });
+      expect(inventory.slice(-2)).toStrictEqual(["\uE000", "\u{10000}"]);
+      for (const limit of [1, 7, LIMITS.pageMaximum])
+        expect(await listed(store, limit)).toStrictEqual(inventory);
     });
   });
 
-  it("retains pinned intrinsic bodies through rollback, configuration changes, and reopen", async () => {
-    const id = resourceIdSchema.parse("sys/capabilities");
-    const initial = resourceSchema.parse({
-      id: { id, rev: "initial" },
-      type: "capabilities",
-      storageClass: "intrinsic",
-      body: { enabled: true },
-    });
-    const changed = resourceSchema.parse({
-      ...initial,
-      id: { id, rev: "changed" },
-      body: { enabled: false },
-    });
-    let failCommit = false;
-    const beforeCommit = () => {
-      if (failCommit)
-        throw new AppError(
-          "internal",
-          "Injected intrinsic configuration fault",
-        );
-    };
+  it("keeps every descriptor revision it ever served through a rollback, an upgrade and a removal", async () => {
+    const id = idOf("sys/packages/acme/Widget");
+    const older = widgetPackage({ version: "1.0.0", about: "First." });
+    const newer = widgetPackage({ version: "2.0.0", about: "Second." });
     await withScratchLocation(async (location) => {
-      const saved = await withStore(
-        engine.open({ location, beforeCommit }),
-        async (first) => {
-          const feed = success(await first.changes(wholeFeed));
-          success(
-            await first.put({
-              id: resourceIdSchema.parse("ordinary"),
-              resource: resource({ note: true }),
-              guards: {},
-              context: {},
+      const first = await withStore(
+        engine.open({ location, packages: [older] }),
+        async (store) => {
+          valueOf(
+            await core(store, "create", {
+              type: "Widget",
+              body: { name: "kept" },
+              requestedId: { kind: "exact", value: "kept" },
             }),
           );
-          const configured = intrinsicDescriptors({ capabilities: initial });
-          await first.configureIntrinsics(configured);
-          await first.configureIntrinsics(configured);
-          expect(
-            success(await first.revisions({ ...fullPage, id })).items,
-          ).toEqual([initial]);
-          const list = success(await first.enumerate({ limit: limitOf(1) }));
-          expect(list.items.map((item) => item.id.id)).toEqual(["ordinary"]);
-          failCommit = true;
-          await expect(
-            first.configureIntrinsics(
-              intrinsicDescriptors({ capabilities: changed }),
-            ),
-          ).rejects.toThrow();
-          expect(success(await first.get({ id }))).toEqual(initial);
-          return {
-            feed: feed.head,
-            list: requireDefined(cursorOf(list), "List cursor missing"),
-          };
+          return success(await store.get({ id }));
         },
       );
-      await withStore(engine.open({ location }), async (reopened) => {
-        await reopened.configureIntrinsics(
-          intrinsicDescriptors({ capabilities: changed }),
-        );
-        expect(success(await reopened.get({ id }))).toEqual(changed);
+      await withStore(
+        engine.open({ location, packages: [newer] }),
+        async (store) => {
+          const second = success(await store.get({ id }));
+          expect(second.id.rev).not.toBe(first.id.rev);
+          const history = success(await store.revisions({ ...fullPage, id }));
+          expect(history.items).toStrictEqual([first, second]);
+          expect(
+            success(
+              await store.get({
+                id,
+                revision: revisionSchema.parse(first.id.rev),
+              }),
+            ),
+          ).toStrictEqual(first);
+          // A resource keeps the type it was created under.
+          expect(success(await store.get({ id: idOf("kept") }))).toMatchObject({
+            type: "Widget",
+            authority: acmeAuthority("1.0.0"),
+          });
+        },
+      );
+      await withStore(engine.open({ location }), async (store) => {
+        expect(await store.get({ id })).toMatchObject({
+          ok: false,
+          error: { code: "resource-erased" },
+        });
         expect(
           success(
-            await reopened.get({
+            await store.get({
               id,
-              revision: revisionSchema.parse("initial"),
+              revision: revisionSchema.parse(first.id.rev),
             }),
           ),
-        ).toEqual(initial);
-        expect(
-          success(await reopened.enumerate({ ...fullPage, after: saved.list }))
-            .items,
-        ).toEqual([initial]);
-        const where = filterSchema.parse([
-          {
-            kind: "compare",
-            field: ["storageClass"],
-            op: "eq",
-            value: "intrinsic",
-          },
+        ).toStrictEqual(first);
+        // Installing and removing packages commits nothing.
+        expect((await wholeLog(store)).map(({ kind }) => kind)).toStrictEqual([
+          "call-enter",
+          "created",
+          "call-leave",
         ]);
-        expect(
-          success(await reopened.enumerate({ ...fullPage, where })).items,
-        ).toEqual([changed]);
-        const firstHistory = success(
-          await reopened.revisions({ id, limit: limitOf(1) }),
-        );
-        await reopened.configureIntrinsics(
-          intrinsicDescriptors({ capabilities: initial }),
-        );
-        const resumed = success(
-          await reopened.revisions({
-            ...fullPage,
-            id,
-            after: requireDefined(
-              cursorOf(firstHistory),
-              "History cursor missing",
-            ),
-          }),
-        );
-        expect(resumed).toEqual({ items: [changed] });
-        const reactivated = success(await reopened.get({ id }));
-        expect(reactivated.body).toEqual(initial.body);
-        expect(reactivated.id.rev).not.toBe(initial.id.rev);
-        expect(
-          success(await reopened.revisions({ ...fullPage, id })).items,
-        ).toEqual([initial, changed, reactivated]);
-        expect(
-          success(await reopened.changes(feedAfter(saved.feed))).items.map(
-            (item) => item.ordinal,
-          ),
-        ).toEqual([1]);
       });
     });
   });
 
-  it("binds signed cursors to their scope, stream and selection", async () => {
-    const where = filterSchema.parse([
-      { kind: "compare", field: ["body", "status"], op: "eq", value: "ready" },
-    ]);
+  it("refuses to reopen under an authority that now defines something else", async () => {
+    const published = widgetPackage({ version: "1.0.0", about: "First." });
+    const altered = widgetPackage({
+      version: "1.0.0",
+      about: "Rewritten in place.",
+    });
+    await withScratchLocation(async (location) => {
+      await withStore(engine.open({ location, packages: [published] }), () =>
+        Promise.resolve(),
+      );
+      await expect(
+        engine.open({ location, packages: [altered] }),
+      ).rejects.toThrow(`different definition of ${acmeAuthority("1.0.0")}`);
+      await withStore(
+        engine.open({ location, packages: [published] }),
+        async (store) => {
+          expect(
+            success(await store.get({ id: idOf("sys/packages/acme/Widget") }))
+              .id.rev,
+          ).toBeDefined();
+        },
+      );
+    });
+  });
+
+  it("binds signed cursors to their scope, read and controls", async () => {
     await withStore(engine.open(), (store) =>
       withStore(engine.open(), async (other) => {
-        for (const id of ["a", "b"])
-          success(
-            await store.put({
-              id: resourceIdSchema.parse(id),
-              resource: resource({ status: "ready" }),
-              guards: {},
-              context: {},
-            }),
-          );
-        const after = requireDefined(
-          cursorOf(
-            success(await store.enumerate({ where, limit: limitOf(1) })),
-          ),
-          "Snapshot cursor missing",
+        for (const id of ["a", "b"]) {
+          valueOf(await core(store, "create", note(id, { n: 0 })));
+          for (const n of [1, 2])
+            valueOf(
+              await core(store, "update", {
+                target: { id },
+                body: { kind: "replace", value: { n } },
+              }),
+            );
+        }
+        const limit = limitOf(1);
+        const id = idOf("a");
+        const history = requireDefined(
+          success(await store.revisions({ id, limit })).cursor,
+          "History cursor missing",
+        );
+        const opened = success(await store.export({ history: true, limit: 1 }));
+        for await (const batch of opened.records) expect(batch).toBeDefined();
+        const closing = opened.closing();
+        const backup: PageCursor = requireDefined(
+          "next" in closing ? closing.next : undefined,
+          "Export cursor missing",
         );
         expect(
           success(
-            await store.enumerate({ ...fullPage, where, after }),
-          ).items.map((item) => item.id.id),
-        ).toEqual(["b"]);
+            await store.revisions({ ...fullPage, id, after: history }),
+          ).items.map((item) => item.body),
+        ).toStrictEqual([{ n: 1 }, { n: 2 }]);
+        const altered = pageCursorSchema.parse(`${history}x`);
         expect({
-          selection: await store.enumerate({ ...fullPage, after }),
-          stream: await store.revisions({
-            ...fullPage,
-            id: resourceIdSchema.parse("a"),
-            after,
+          resource: await store.revisions({
+            id: idOf("b"),
+            limit,
+            after: history,
           }),
-          scope: await other.enumerate({ ...fullPage, where, after }),
-          altered: await store.enumerate({
-            ...fullPage,
-            where,
-            after: pageCursorSchema.parse(`${after}x`),
+          read: await store.revisions({ id, limit, after: backup }),
+          scope: await other.revisions({ id, limit, after: history }),
+          altered: await store.revisions({ id, limit, after: altered }),
+          history: await store.export({
+            history: false,
+            limit: 1,
+            after: backup,
+          }),
+          export: await store.export({
+            history: true,
+            limit: 1,
+            after: history,
           }),
         }).toMatchObject({
-          selection: refused,
-          stream: refused,
+          resource: refused,
+          read: refused,
           scope: refused,
           altered: refused,
+          history: refused,
+          export: refused,
         });
       }),
     );
   });
 
+  it("forgets a key only after the window it promises", async () => {
+    let now = Date.parse("2026-12-20T00:00:00.000Z");
+    const clock = () => new Date(now);
+    await withStore(engine.open({ clock }), async (store) => {
+      const keyed = (idempotencyKey: string, id: string) =>
+        send(store, coreOperation("create"), {
+          arguments: note(id, {}),
+          idempotencyKey,
+        });
+      const first = success(await keyed("once", "a"));
+      now += REPLAY_RETENTION_MS;
+      valueOf(await keyed("sweeps", "b"));
+      expect(success(await keyed("once", "a"))).toStrictEqual(first);
+      expect(problemCode(await keyed("once", "c"))).toBe("invalid-parameter");
+      now += 1;
+      valueOf(await keyed("sweeps-again", "d"));
+      expect(resourceOf(await keyed("once", "c")).id.id).toBe("c");
+    });
+  });
+
+  it("rolls back every effect, frame and key of a commit that fails", async () => {
+    let failing = false;
+    const beforeCommit = () => {
+      if (failing) throw new AppError("internal", "Injected commit fault");
+    };
+    await withStore(engine.open({ beforeCommit }), async (store) => {
+      const keyed = () =>
+        send(store, coreOperation("create"), {
+          arguments: note("a", { big: "x".repeat(50_000) }),
+          idempotencyKey: "retried",
+        });
+      failing = true;
+      await expect(keyed()).rejects.toThrow("Injected commit fault");
+      const records = [
+        { id: { id: "b" }, type: "example/note", body: {} },
+      ] as const;
+      const restore = {
+        history: false,
+        records,
+        dryRun: false,
+        conflict: "fail",
+      } as const;
+      await expect(store.import(restore)).rejects.toThrow(
+        "Injected commit fault",
+      );
+      failing = false;
+      expect(await wholeLog(store)).toStrictEqual([]);
+      expect(await exported(store, true)).toStrictEqual([]);
+      expect(resourceOf(await keyed()).id.id).toBe("a");
+      expect(success(await store.import(restore))).toMatchObject({
+        created: 1,
+      });
+    });
+  });
+
   it.runIf(engine.concurrentStores)(
     "opens several stores at once on fresh storage and lets one of them claim an identity",
     async () => {
-      const id = resourceIdSchema.parse("claimed");
       await withScratchLocation(async (location) => {
         const stores = await Promise.all(
           Array.from({ length: CONCURRENT_OPENS }, () =>
@@ -297,31 +304,32 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
         );
         try {
           const claims = await Promise.all(
-            stores.map((store, index) =>
-              store.put({
-                id,
-                resource: resource({ claimant: index }),
-                guards: { expect: { kind: "absent" } },
-                context: {},
-              }),
+            stores.map((store, claimant) =>
+              core(store, "create", note("claimed", { claimant })),
             ),
           );
-          const winner = claims.findIndex((claim) => claim.ok);
-          expect(claims.filter((claim) => !claim.ok)).toEqual(
-            Array.from({ length: CONCURRENT_OPENS - 1 }, () => ({
-              ok: false,
-              error: { code: "identity-taken" },
-            })),
+          const codes = claims.map(problemCode);
+          const winner = codes.indexOf(undefined);
+          expect(codes.toSorted()).toStrictEqual(
+            [
+              ...Array.from(
+                { length: CONCURRENT_OPENS - 1 },
+                () => "identity-taken",
+              ),
+              undefined,
+            ].toSorted(),
           );
           for (const store of stores)
-            expect(success(await store.get({ id })).body).toEqual({
-              claimant: winner,
-            });
-          expect(
-            success(
-              await requireDefined(stores[0], "No store").changes(wholeFeed),
-            ).items,
-          ).toHaveLength(1);
+            expect(
+              success(await store.get({ id: idOf("claimed") })).body,
+            ).toStrictEqual({ claimant: winner });
+          const kinds = (
+            await wholeLog(requireDefined(stores[0], "No store"))
+          ).map(({ kind }) => kind);
+          expect(kinds.filter((kind) => kind === "created")).toHaveLength(1);
+          expect(kinds.filter((kind) => kind === "call-leave")).toHaveLength(
+            CONCURRENT_OPENS,
+          );
         } finally {
           await Promise.all(stores.map((store) => store.close()));
         }
@@ -329,50 +337,20 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
     },
   );
 
-  it("applies RFC 6902 patches transactionally while preserving opaque property names", async () => {
-    const id = resourceIdSchema.parse("patch/example");
-    await withStore(engine.open(), async (store) => {
-      success(
-        await store.put({
-          id,
-          resource: resource({ list: ["a", "b", "c"], "a/b": 9, "~key": 10 }),
-          guards: {},
-          context: {},
-        }),
-      );
-      const changed = success(
-        await store.patch({
-          id,
-          guards: {},
-          context: {},
-          patch: [
-            { op: "move", from: "/body/list/0", path: "/body/list/2" },
-            { op: "add", path: "/body/list/-", value: false },
-            { op: "copy", from: "/body/a~1b", path: "/body/__proto__" },
-            { op: "remove", path: "/body/~0key" },
-            { op: "replace", path: "/body/list/1", value: "new" },
-            { op: "test", path: "/body/__proto__", value: 9 },
-          ],
-        }),
-      );
-      expect(success(await store.get({ id })).body).toEqual({
-        list: ["b", "new", "a", false],
-        "a/b": 9,
-        ["__proto__"]: 9,
-      });
-      const rolledBack = await store.patch({
-        id,
-        guards: {},
-        context: {},
-        patch: [
-          { op: "add", path: "/body/list/-", value: "rolled back" },
-          { op: "copy", from: "/id", path: "/body/hidden" },
-        ],
-      });
-      expect(rolledBack).toMatchObject(refused);
-      expect(success(await store.get({ id })).id).toEqual(changed.ref);
-      expect(success(await store.changes(wholeFeed)).items).toHaveLength(2);
-    });
+  it("wakes a follower when a commit lands, when it leaves and when the store closes", async () => {
+    const store = await engine.open();
+    const wakes = (signal = new AbortController().signal) =>
+      store.changes.next(signal);
+    const committed = wakes();
+    valueOf(await core(store, "create", note("a", {})));
+    await expect(committed).resolves.toBeUndefined();
+    const leaving = new AbortController();
+    const left = wakes(leaving.signal);
+    leaving.abort();
+    await expect(left).resolves.toBeUndefined();
+    const closed = wakes();
+    await store.close();
+    await expect(closed).resolves.toBeUndefined();
   });
 });
 

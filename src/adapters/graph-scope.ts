@@ -1,287 +1,112 @@
-import { createHash } from "node:crypto";
+import type { GraphDef, Store } from "@nicia-ai/typegraph";
 
-import type { GraphDef, NodeType, Store } from "@nicia-ai/typegraph";
-
-import type { Fault, Filter, PageCursor, Resource } from "../contracts.ts";
-import { anchorFilter } from "../domain/authority.ts";
-import { compareCodeUnits } from "../domain/compare.ts";
-import { pageOf } from "../domain/page.ts";
-import { isReservedId } from "../domain/resource-id.ts";
-import { canonicalFilter, matchesFilter } from "../domain/resource-value.ts";
+import { LIMITS, type LiveResource } from "../contracts.ts";
+import { compareCodePoints } from "../domain/compare.ts";
+import { byId } from "../domain/sort.ts";
+import { reflect } from "../engine/installation.ts";
+import { guardLocal, guardUpstream } from "../errors.ts";
+import { err, ok } from "../result.ts";
+import type { BdpStore } from "../store.ts";
 import {
-  AppError,
-  guardLocal,
-  guardUpstream,
-  ValidationError,
-} from "../errors.ts";
-import { scopeBase } from "../http/discovery.ts";
-import { err, ok, type Result } from "../result.ts";
-import type { UnversionedStore } from "../store.ts";
-import { decodeCursor, encodeCursor } from "./graph-scope/cursor.ts";
+  exposureOf,
+  type PackageIdentity,
+  packageOf,
+} from "./graph-scope/package.ts";
 import {
   edgeRecord,
-  intrinsicResource,
   nodeRecord,
-  projectResource,
   type ScannedRecord,
 } from "./graph-scope/records.ts";
-import {
-  JSON_SCHEMA_DIALECT,
-  nodeTypeSchema,
-  relationshipTypeSchema,
-  typePathOf,
-  type TypeSchema,
-} from "./graph-scope/type-schemas.ts";
 
-// The document that defines every exposed type, which each record names as its
-// authority, and the prefix under which each type's own schema is served.
-const PACKAGE_ID = "types";
-const SCHEMA_TYPE = "json-schema";
+// Serves any TypeGraph graph as a read-only, unversioned BDP scope. A node or
+// edge is the resource `{kind}/{key}`.
+
 const BATCH_SIZE = 64;
-const semVerPattern = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u;
+
+const CAPABILITIES = {
+  scope: {
+    storageClasses: ["durable"],
+    revisionModel: "unversioned",
+    // A graph may delete a record and create another under its key.
+    idModel: "reusable",
+  },
+  basis: {
+    show: {},
+    list: { maxLimit: LIMITS.pageMaximum },
+    types: {},
+    operations: {},
+  },
+} as const;
 
 // Only reads, which a typed store of any graph offers under these names.
 type GraphReader = Pick<Store<GraphDef>, "graph" | "query">;
 
 export type GraphScopeOptions = Readonly<{
   store: GraphReader;
-  // The URL the handler serves this scope at. Every record names the types
-  // document under it, so a record's authority stays absolute wherever it goes.
-  baseUrl: string | URL;
-  // The version the `types` document declares.
-  semVer: string;
-  // Whether the store's database runs in this process, which decides how its faults report.
+  // How the graph's kinds are published as a package.
+  package: PackageIdentity;
+  // Whether the store's database runs in this process, which decides how its
+  // faults report.
   engine: "embedded" | "server";
   // Node and edge kinds to expose; all of them when absent.
   kinds?: ReadonlyArray<string>;
 }>;
 
-export type GraphScope = Required<Pick<UnversionedStore, "get" | "enumerate">>;
-
-type Endpoint = Readonly<{ kind: string; path: string }>;
-type Section =
-  | Readonly<{
-      source: "types";
-      key: string;
-      resources: ReadonlyArray<Resource>;
-    }>
-  | Readonly<{
-      source: "node";
-      key: string;
-      path: string;
-      kind: string;
-      probe: Resource;
-    }>
-  | Readonly<{
-      source: "edge";
-      key: string;
-      path: string;
-      kind: string;
-      from: Endpoint;
-      to: Endpoint;
-      probe: Resource;
-    }>;
-type Listed = Readonly<{
-  position: string;
-  resource: Resource;
-  section: string;
-}>;
-
-type Exposure = Readonly<{
-  nodes: ReadonlyArray<Readonly<{ kind: string; type: NodeType }>>;
-  edges: ReadonlyArray<
-    Readonly<{
-      kind: string;
-      schema: NodeType["schema"];
-      description: string | undefined;
-      pairs: ReadonlyArray<Readonly<{ from: string; to: string }>>;
-    }>
-  >;
-}>;
-
-type EdgeTargets = GraphDef["edges"][string]["to"];
-
-// An edge declares one target list for all sources, or one per source kind.
-function isTargetList(
-  targets: EdgeTargets,
-): targets is ReadonlyArray<NodeType> {
-  return Array.isArray(targets);
-}
-
-function exposureOf(
-  graph: GraphDef,
-  kinds: ReadonlyArray<string> | undefined,
-): Exposure {
-  const known = new Set([
-    ...Object.keys(graph.nodes),
-    ...Object.keys(graph.edges),
-  ]);
-  const unknown = kinds?.find((kind) => !known.has(kind));
-  if (unknown !== undefined)
-    throw new ValidationError(`The graph has no node or edge kind ${unknown}`);
-  const exposed = new Set(kinds ?? known);
-  const nodes = Object.entries(graph.nodes)
-    .filter(([kind]) => exposed.has(kind))
-    .map(([kind, registration]) => ({ kind, type: registration.type }));
-  const edges = Object.entries(graph.edges)
-    .filter(([kind]) => exposed.has(kind))
-    .map(([kind, registration]) => {
-      const { to } = registration;
-      const targetsOf = (source: string): ReadonlyArray<NodeType> =>
-        isTargetList(to) ? to : (to[source] ?? []);
-      const pairs = registration.from
-        .flatMap((source) =>
-          targetsOf(source.kind).map((target) => ({
-            from: source.kind,
-            to: target.kind,
-          })),
-        )
-        .filter((pair) => exposed.has(pair.from) && exposed.has(pair.to));
-      return {
-        kind,
-        schema: registration.type.schema,
-        description: registration.type.description,
-        pairs,
-      };
-    });
-  const stranded = edges.find(({ pairs }) => pairs.length === 0);
-  if (stranded !== undefined)
-    throw new ValidationError(
-      `Edge kind ${stranded.kind} connects no exposed node kinds`,
-    );
-  return { nodes, edges };
-}
-
-function pathsOf(exposure: Exposure): ReadonlyMap<string, string> {
-  const paths = new Map<string, string>();
-  for (const { kind } of [...exposure.nodes, ...exposure.edges]) {
-    const path = typePathOf(kind);
-    const holder = [...paths].find(([, taken]) => taken === path)?.[0];
-    if (holder !== undefined)
-      throw new ValidationError(
-        `Kinds ${holder} and ${kind} share the type path ${path}`,
-      );
-    if (path === PACKAGE_ID || isReservedId(path))
-      throw new ValidationError(
-        `Kind ${kind} would claim the reserved path ${path}`,
-      );
-    paths.set(kind, path);
-  }
-  return paths;
-}
-
-export function createGraphScope(options: GraphScopeOptions): GraphScope {
-  const { store, semVer } = options;
-  if (!semVerPattern.test(semVer))
-    throw new ValidationError(`${semVer} is not a semantic version`);
-  const exposure = exposureOf(store.graph, options.kinds);
-  const paths = pathsOf(exposure);
-  const pathOf = (kind: string): string => {
-    const path = paths.get(kind);
-    if (path === undefined)
-      throw new AppError("internal", `Kind ${kind} is not exposed`);
-    return path;
-  };
-  const authority = {
-    scope: scopeBase(options.baseUrl).href,
-    id: PACKAGE_ID,
-  } as const;
-
-  const typeSchemas: ReadonlyArray<
-    Readonly<{
-      path: string;
-      schema: TypeSchema;
-      description: string | undefined;
-    }>
-  > = [
-    ...exposure.nodes.map(({ kind, type }) => ({
-      path: pathOf(kind),
-      schema: nodeTypeSchema({ kind, schema: type.schema }),
-      description: type.description,
-    })),
-    ...exposure.edges.map(({ kind, schema, description, pairs }) => ({
-      path: pathOf(kind),
-      schema: relationshipTypeSchema({
-        kind,
-        schema,
-        sources: pairs.map((pair) => pathOf(pair.from)),
-        targets: pairs.map((pair) => pathOf(pair.to)),
-      }),
-      description,
-    })),
-  ];
-  const typeResources = typeSchemas.map(({ path, schema, description }) =>
-    intrinsicResource({
-      id: `${PACKAGE_ID}/${path}`,
-      type: SCHEMA_TYPE,
-      body: { $schema: JSON_SCHEMA_DIALECT, ...schema },
-      metadata: description === undefined ? undefined : { description },
-    }),
+// Records of one kind that one query reads: a node kind, or an edge kind
+// between one pair of node kinds.
+type Section = Readonly<{ kind: string }> &
+  (
+    | Readonly<{ source: "node" }>
+    | Readonly<{ source: "edge"; from: string; to: string }>
   );
-  const packageResource = intrinsicResource({
-    id: PACKAGE_ID,
-    type: SCHEMA_TYPE,
-    body: {
-      $schema: JSON_SCHEMA_DIALECT,
-      $defs: Object.fromEntries(
-        typeSchemas.map(({ path, schema }) => [path, schema]),
-      ),
-    },
-    metadata: { version: semVer },
+
+type Bounds = Readonly<{ after: string; limit: number } | { at: string }>;
+
+export function createGraphScope(
+  options: GraphScopeOptions,
+): BdpStore & Required<Pick<BdpStore, "list">> {
+  const { store, package: identity, engine, kinds } = options;
+  const { authority } = identity;
+  const exposure = exposureOf(store.graph, kinds);
+  const { catalog, capabilities, descriptors } = reflect({
+    capabilities: CAPABILITIES,
+    packages: [packageOf(identity, exposure)],
   });
-  const fixed = new Map(
-    [packageResource, ...typeResources].map((resource) => [
-      resource.id.id,
-      resource,
-    ]),
-  );
-  const probe = (path: string): Resource =>
-    projectResource({ id: { id: path }, type: path, authority, body: {} });
-  const sections: ReadonlyArray<Section> = [
-    {
-      source: "types" as const,
-      key: PACKAGE_ID,
-      resources: [...fixed.values()].toSorted((left, right) =>
-        compareCodeUnits(left.id.id, right.id.id),
+  const reflected = [...descriptors, capabilities];
+
+  // The sections under each ID prefix, in the byte order of those prefixes.
+  const groups: ReadonlyArray<
+    Readonly<{ prefix: string; sections: ReadonlyArray<Section> }>
+  > = [
+    ...exposure.nodes.map(({ kind }) => ({
+      prefix: `${kind}/`,
+      sections: [{ source: "node", kind } as const],
+    })),
+    ...exposure.edges.map(({ kind, pairs }) => ({
+      prefix: `${kind}/`,
+      sections: pairs.map(
+        (pair) => ({ source: "edge", kind, ...pair }) as const,
       ),
-    },
-    ...exposure.nodes.map(({ kind }) => {
-      const path = pathOf(kind);
-      return {
-        source: "node" as const,
-        key: path,
-        path,
-        kind,
-        probe: probe(path),
-      };
-    }),
-    ...exposure.edges.flatMap(({ kind, pairs }) =>
-      pairs.map((pair) => ({
-        source: "edge" as const,
-        key: `${pathOf(kind)}/${pair.from}/${pair.to}`,
-        path: pathOf(kind),
-        kind,
-        from: { kind: pair.from, path: pathOf(pair.from) },
-        to: { kind: pair.to, path: pathOf(pair.to) },
-        probe: probe(pathOf(kind)),
-      })),
-    ),
-  ].toSorted((left, right) => compareCodeUnits(left.key, right.key));
+    })),
+  ].toSorted((left, right) => compareCodePoints(left.prefix, right.prefix));
 
   const read = <T>(run: () => Promise<T>): Promise<T> =>
-    options.engine === "server" ?
-      guardUpstream("TypeGraph graph read", run)
-    : guardLocal("TypeGraph graph read", run);
+    (engine === "server" ? guardUpstream : guardLocal)(
+      "TypeGraph graph read",
+      run,
+    );
 
-  // Records of one section with ids above `after`, or the one with id `at`, in id order.
+  // A section's records with keys above `after`, or the one with key `at`, in
+  // key order.
   async function readSection(
-    section: Exclude<Section, { source: "types" }>,
-    bounds: Readonly<{ after: string; limit: number } | { at: string }>,
+    section: Section,
+    bounds: Bounds,
   ): Promise<ReadonlyArray<ScannedRecord>> {
     const { op, value, limit } =
       "at" in bounds ?
         ({ op: "eq", value: bounds.at, limit: 1 } as const)
       : ({ op: "gt", value: bounds.after, limit: bounds.limit } as const);
+    const type = { kind: section.kind, authority };
     if (section.source === "node") {
       const rows = await read(() =>
         store
@@ -293,148 +118,91 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
           .select(({ n }) => n)
           .execute(),
       );
-      return rows.map((row) =>
-        nodeRecord({ path: section.path, authority }, row),
-      );
+      return rows.map((row) => nodeRecord(type, row));
     }
     const rows = await read(() =>
       store
         .query()
-        .from(section.from.kind, "s")
+        .from(section.from, "s")
         .traverse(section.kind, "e")
-        .to(section.to.kind, "t")
+        .to(section.to, "t")
         .whereEdge("e", (e) => e.id[op](value))
         .orderBy("e", "id", "asc")
         .limit(limit)
-        .select(({ e }) => e)
+        .select(({ e }) => ({
+          ...e,
+          fromKind: section.from,
+          toKind: section.to,
+        }))
         .execute(),
     );
-    return rows.map((row) => edgeRecord({ ...section, authority }, row));
+    return rows.map((row) => edgeRecord(type, row));
   }
 
-  function rowsAfter(
-    section: Section,
-    after: string,
-    limit: number,
-  ): Promise<ReadonlyArray<ScannedRecord>> {
-    if (section.source !== "types")
-      return readSection(section, { after, limit });
-    return Promise.resolve(
-      section.resources
-        .filter((resource) => compareCodeUnits(resource.id.id, after) > 0)
-        .map((resource) => ({ position: resource.id.id, resource })),
-    );
-  }
-
-  type Start = Readonly<{ first: number; after: string }>;
-
-  function resumeAt(
-    input: Readonly<{ after: PageCursor | undefined; selection: string }>,
-  ): Result<Start, Fault> {
-    if (input.after === undefined) return ok({ first: 0, after: "" });
-    const cursor = decodeCursor({
-      token: input.after,
-      selection: input.selection,
-    });
-    if (!cursor.ok) return cursor;
-    const first = sections.findIndex(({ key }) => key === cursor.value.section);
-    return first < 0 ?
-        err({
-          code: "invalid-parameter",
-          detail: "Cursor names no section of this scope",
-        })
-      : ok({ first, after: cursor.value.after });
-  }
-
-  // The records matching `where` from the start onward, in section and id order.
-  // A section whose type the filter excludes is never read, and rows only the
-  // type filter selects are read no further than the `want` the page needs.
-  async function* scan(
-    input: Start & Readonly<{ where: Filter; want: number }>,
-  ): AsyncGenerator<Listed> {
-    const { first, where, want } = input;
-    const typeConditions = where.filter(({ kind }) => kind === "is-type");
-    const filtersRows = typeConditions.length < where.length;
-    let found = 0;
-    for (const [index, section] of sections.slice(first).entries()) {
-      if (
-        section.source !== "types" &&
-        !matchesFilter(section.probe, typeConditions)
-      )
-        continue;
-      let position = index === 0 ? input.after : "";
-      for (;;) {
-        const size =
-          filtersRows ? BATCH_SIZE : Math.min(BATCH_SIZE, want - found);
-        const batch = await rowsAfter(section, position, size);
-        for (const { position: at, resource } of batch) {
-          position = at;
-          // A cursor resumes after the last listed record, so a page re-reads and
-          // skips again any unaddressable record that followed it.
-          if (resource === undefined || !matchesFilter(resource, where))
-            continue;
-          found += 1;
-          yield { position: at, resource, section: section.key };
+  // Up to `want` resources of one group with keys above `after`.
+  async function readGroup(
+    sections: ReadonlyArray<Section>,
+    input: Readonly<{ after: string; want: number }>,
+  ): Promise<ReadonlyArray<LiveResource>> {
+    const bySection = await Promise.all(
+      sections.map(async (section) => {
+        const found: LiveResource[] = [];
+        for (let { after } = input; ;) {
+          const batch = await readSection(section, {
+            after,
+            limit: BATCH_SIZE,
+          });
+          for (const { resource } of batch)
+            if (resource !== undefined) found.push(resource);
+          after = batch.at(-1)?.key ?? after;
+          if (batch.length < BATCH_SIZE || found.length >= input.want)
+            return found;
         }
-        if (section.source === "types" || batch.length < size) break;
-      }
-    }
+      }),
+    );
+    return bySection.flat().toSorted(byId).slice(0, input.want);
   }
 
   return {
+    catalog,
+    capabilities,
+    descriptors,
+    revisionModel: "unversioned",
     async get({ id }) {
-      const known = fixed.get(id);
-      if (known !== undefined) return ok(known);
-      const slash = id.indexOf("/");
-      if (slash < 0) return err({ code: "resource-not-found" });
-      const path = id.slice(0, slash);
-      const at = id.slice(slash + 1);
+      const descriptor = reflected.find((item) => item.id.id === id);
+      if (descriptor !== undefined) return ok(descriptor);
+      const group = groups.find(({ prefix }) => id.startsWith(prefix));
+      if (group === undefined) return err({ code: "resource-not-found" });
+      const at = id.slice(group.prefix.length);
       const matches = await Promise.all(
-        sections.flatMap((section) =>
-          section.source === "types" || section.path !== path ?
-            []
-          : [readSection(section, { at })],
-        ),
+        group.sections.map((section) => readSection(section, { at })),
       );
       const found = matches
         .flat()
-        .find((record) => record.resource !== undefined)?.resource;
+        .find(({ resource }) => resource !== undefined)?.resource;
       return found === undefined ?
           err({ code: "resource-not-found" })
         : ok(found);
     },
-
-    // This scope keeps no snapshots, so a cursor resumes after an identity:
-    // a continuation reads the records current when it runs.
-    async enumerate({ after, limit, where: requested = [] }) {
-      const where = anchorFilter(requested, authority.scope);
-      const selection = createHash("sha256")
-        .update(canonicalFilter(where))
-        .digest("base64url");
-      const resume = resumeAt({ after, selection });
-      if (!resume.ok) return resume;
-      const rows: Listed[] = [];
-      for await (const row of scan({
-        ...resume.value,
-        where,
-        want: limit + 1,
-      })) {
-        rows.push(row);
-        if (rows.length > limit) break;
+    async list({ after = "", limit }) {
+      const found: LiveResource[] = [];
+      for (const { prefix, sections } of groups) {
+        if (found.length >= limit) break;
+        const inside = after.startsWith(prefix);
+        if (!inside && compareCodePoints(after, prefix) > 0) continue;
+        found.push(
+          ...(await readGroup(sections, {
+            after: inside ? after.slice(prefix.length) : "",
+            want: limit - found.length,
+          })),
+        );
       }
-      return ok(
-        pageOf({
-          rows,
-          limit,
-          item: (row) => row.resource,
-          encode: (last) =>
-            encodeCursor({
-              selection,
-              section: last.section,
-              after: last.position,
-            }),
-        }),
-      );
+      return [
+        ...found,
+        ...reflected.filter(({ id }) => compareCodePoints(id.id, after) > 0),
+      ]
+        .toSorted(byId)
+        .slice(0, limit);
     },
   };
 }

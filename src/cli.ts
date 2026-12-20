@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 
 import { z } from "zod";
 
-import { openNiciaRecordService } from "./adapters/nicia.ts";
-import type { TypeGraphStore } from "./adapters/typegraph.ts";
+import { openNiciaStore } from "./adapters/nicia.ts";
 import { errorMessage, guardLocal, ValidationError } from "./errors.ts";
 import { authorizeBearer, bearerTokenSchema } from "./http/bearer.ts";
 import { scopeUrlSchema } from "./http/discovery.ts";
-import { openBdpHandler, type ScopeModel } from "./http/handler.ts";
+import { createBdpHandler } from "./http/handler.ts";
 import { createNodeServer } from "./node-server.ts";
 import { parseSettings } from "./parsing.ts";
 import { assertNever } from "./result.ts";
+import type { BdpStore } from "./store.ts";
 
 const usage = `Usage: typegraph-bdp <sqlite|pglite|postgres|nicia>
 
 Every mode requires BDP_BASE_URL. The listener defaults to 127.0.0.1:8787
 and can be configured with BDP_HOST and BDP_PORT. BDP_TOKEN, a bearer
-token of at least 32 characters, protects all routes and is required for
-Nicia or a non-loopback listener.
+token of at least 32 characters, protects all routes but the root and is
+required for Nicia or a non-loopback listener. BDP_ABOUT describes the scope
+to anyone who reads its root.
 
 sqlite:   BDP_SQLITE_PATH
 pglite:   BDP_PGLITE_DIR
@@ -48,6 +48,7 @@ const listenerSettings = {
     .pipe(z.int().min(1).max(65535))
     .prefault("8787"),
   BDP_TOKEN: bearerTokenSchema.optional(),
+  BDP_ABOUT: z.string().min(1).optional(),
 };
 
 // A setting that belongs to another mode is refused, never ignored.
@@ -130,15 +131,12 @@ const settingsSchema = modeSettingsSchema
   .readonly();
 type Settings = z.output<typeof settingsSchema>;
 
-type Provider = Readonly<{ scope: ScopeModel; close?: () => Promise<void> }>;
+type Provider = Readonly<{ store: BdpStore; close?: () => Promise<void> }>;
 
-// Every TypeGraph engine serves one versioned scope and closes with it.
-function versionedProvider(service: TypeGraphStore): Provider {
-  return {
-    scope: { service, revisionModel: "versioned" },
-    close: service.close,
-  };
-}
+// A TypeGraph store serves one versioned scope and is closed with it.
+const closing = (
+  store: BdpStore & Readonly<{ close: () => Promise<void> }>,
+): Provider => ({ store, close: store.close });
 
 // Reads every setting a mode could name, once, so a setting given for another
 // mode is refused rather than ignored.
@@ -155,37 +153,35 @@ async function openProvider(settings: Settings): Promise<Provider> {
     case "sqlite": {
       const { createSqliteStore } =
         await import("./adapters/typegraph/sqlite.ts");
-      return versionedProvider(
+      return closing(
         await createSqliteStore({ path: settings.BDP_SQLITE_PATH }),
       );
     }
     case "pglite": {
       const { createPgliteStore } =
         await import("./adapters/typegraph/pglite.ts");
-      return versionedProvider(
+      return closing(
         await createPgliteStore({ dataDir: settings.BDP_PGLITE_DIR }),
       );
     }
     case "postgres": {
       const { createPostgresStore } =
         await import("./adapters/typegraph/postgres.ts");
-      return versionedProvider(
+      return closing(
         await createPostgresStore({
           connection: { connectionString: settings.BDP_POSTGRES_URL },
         }),
       );
     }
-    case "nicia": {
-      const service = await openNiciaRecordService({
-        apiOrigin: settings.NICIA_API_ORIGIN,
-        brain: settings.NICIA_BRAIN,
-        brainId: settings.NICIA_BRAIN_ID,
-        brainKey: settings.NICIA_BRAIN_KEY,
-      });
+    case "nicia":
       return {
-        scope: { service, revisionModel: "unversioned", idModel: "reusable" },
+        store: await openNiciaStore({
+          apiOrigin: settings.NICIA_API_ORIGIN,
+          brain: settings.NICIA_BRAIN,
+          brainId: settings.NICIA_BRAIN_ID,
+          brainKey: settings.NICIA_BRAIN_KEY,
+        }),
       };
-    }
     default:
       return assertNever(settings);
   }
@@ -195,22 +191,22 @@ async function serve(
   options: Readonly<{
     settings: Settings;
     provider: Provider;
-    openapi: string;
     signal: AbortSignal;
   }>,
 ): Promise<void> {
-  const { settings, provider, openapi, signal } = options;
+  const { settings, provider, signal } = options;
   const {
     BDP_BASE_URL: baseUrl,
     BDP_PORT: port,
     BDP_HOST: host,
     BDP_TOKEN: token,
+    BDP_ABOUT: about,
   } = settings;
   if (signal.aborted) return;
-  const handle = await openBdpHandler({
-    ...provider.scope,
+  const handle = createBdpHandler({
+    store: provider.store,
     baseUrl,
-    openapi,
+    ...(about === undefined ? {} : { about }),
     ...(token === undefined ? {} : { authorize: authorizeBearer(token) }),
   });
   const server = createNodeServer({ baseUrl: baseUrl.href, handle });
@@ -240,16 +236,9 @@ async function main(): Promise<void> {
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
   try {
-    const openapi = await guardLocal("BDP OpenAPI catalog", () =>
-      readFile(
-        new URL("../conformance/served/core.openapi.json", import.meta.url),
-        "utf8",
-      ),
-    );
-    if (stop.signal.aborted) return;
     const provider = await openProvider(settings);
     try {
-      await serve({ settings, provider, openapi, signal: stop.signal });
+      await serve({ settings, provider, signal: stop.signal });
     } finally {
       await provider.close?.();
     }

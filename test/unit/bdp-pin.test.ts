@@ -63,8 +63,11 @@ function withChangedFile(
   }
 }
 
-const REVISION_EVIDENCE =
-  '"evidence": ["wire.lifecycle", "storage.trace", "storage.trace-property"]';
+const REVISION_EVIDENCE = `"evidence": [
+        "suite.revisions",
+        "core-writes.mints-no-revision-for-state",
+        "storage.keeps-every-descriptor-revision-ever"
+      ]`;
 const staleClause = (id: string): Change => ({
   input: "ledger",
   original: `"id": "${id}"`,
@@ -123,26 +126,48 @@ describe("pinned BDP artifacts", () => {
         input: "ledger",
         original: '"requires": ["operation:stdlib/count"]',
         replacement: '"requires": ["operation:stdlib/total"]',
-        errors: ["named but not published as optional", "stdlib/total"],
+        errors: [
+          "named but not published by the pinned contract",
+          "operation:stdlib/total",
+        ],
       },
     ],
     [
-      "a target that names an intrinsic every scope must offer",
+      "a profile that offers an intrinsic nobody publishes",
       {
         input: "profiles",
-        original: '"basis": ["call"]',
-        replacement: '"basis": ["call", "list"]',
-        errors: ["named but not published as optional", "basis:list"],
+        original: '"call": {}',
+        replacement: '"calls": {}',
+        errors: [
+          "named but not published by the pinned contract",
+          "basis:calls",
+        ],
       },
     ],
     [
-      "a check marked served that witnesses a pinned clause",
+      "a case that names an unheaded rule a clause holds",
       {
         input: "evidence",
-        original: '"wire.fence": {',
-        replacement: '"wire.fence": { "contract": "served",',
-        errors: ["evidence must witness a pinned clause or be marked served"],
+        original: '"suite.action-fence": {',
+        replacement: '"suite.action-fence": { "rule": "protocol.lumen.md:238",',
+        errors: ["names a rule the clause url-action-fence holds"],
       },
+    ],
+    [
+      "a case that names a rule outside the pinned sources",
+      {
+        input: "evidence",
+        original: '"rule": "protocol.lumen.md:232"',
+        replacement: '"rule": "nowhere.lumen.md:232"',
+        errors: ["names a rule in unpinned nowhere.lumen.md"],
+      },
+    ],
+    [
+      "a registered check that witnesses no clause",
+      revisionEvidence(
+        '["suite.revisions", "storage.keeps-every-descriptor-revision-ever"]',
+        "registered evidence witnesses no clause",
+      ),
     ],
     [
       "a clause with no evidence",
@@ -161,7 +186,7 @@ describe("pinned BDP artifacts", () => {
     [
       "evidence that runs on no implementation the clause binds",
       revisionEvidence(
-        '["nicia.hidden"]',
+        '["nicia.refuses-pinned-read-at-unversioned"]',
         "the evidence for rev-changes-with-state runs on no implementation it binds",
       ),
     ],
@@ -192,7 +217,7 @@ describe("pinned BDP artifacts", () => {
         original: "preserves the value of accepted decimal wire tokens",
         replacement: "nonexistent decimal property",
         errors: [
-          "evidence wire.number-property must identify one collected Vitest test",
+          "evidence wire-regressions.preserves-value-accepted-decimal-wire must identify one collected Vitest test",
         ],
       },
     ],

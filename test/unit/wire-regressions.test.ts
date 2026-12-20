@@ -2,31 +2,17 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { HTTP_STATUS, resourceSchema } from "../../src/contracts.ts";
+import { HTTP_STATUS } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
 import { parseJsonWith } from "../../src/parsing.ts";
-import type { BdpStore } from "../../src/store.ts";
-import {
-  bodyOf as value,
-  expectProblem,
-  invalidParameter,
-  pageSchema as page,
-} from "./conformance-wire.ts";
-import { type Send, serve } from "./http-fixture.ts";
+import { serve } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
-import { limitOf, storageEngines, withStore } from "./storage-engines.ts";
+import { storageEngines } from "./storage-engines.ts";
 
 const FAULT_STATUS = {
   internal: HTTP_STATUS.INTERNAL_SERVER_ERROR,
   upstream: HTTP_STATUS.BAD_GATEWAY,
 } as const;
-
-// The store's scope served under a list cap of `maxListLimit`.
-const servedUnder = async (
-  service: Partial<BdpStore> & Pick<BdpStore, "get">,
-  maxListLimit: number,
-): Promise<Send> =>
-  (await serve({ service, maxListLimit: limitOf(maxListLimit) })).send;
 
 describe("BDP wire number tokens", () => {
   it("preserves the value of accepted decimal wire tokens", () => {
@@ -61,63 +47,15 @@ describe("BDP wire number tokens", () => {
   });
 });
 
-// What a shared conformance case cannot reach: the same store served under a
-// changed configuration, and a store that has closed.
+// What a shared conformance case cannot reach: a store that has closed.
 describe.each(storageEngines)("TypeGraph $name BDP wire", (engine) => {
-  it("honors the advertised enumerate cap when a limit is omitted or exceeds it", async () => {
-    await withStore(engine.open(), async (service) => {
-      const send = await servedUnder(service, 1);
-      for (const name of ["one", "two"])
-        await send(name, { method: "PUT", body: '{"type":"note","body":1}' });
-      for (const path of ["-/enumerate", "-/enumerate?limit=5"]) {
-        const first = await value(await send(path), page);
-        expect({
-          path,
-          items: first.items.length,
-          more: first.cursor !== undefined,
-        }).toStrictEqual({ path, items: 1, more: true });
-      }
-    });
-  });
-  it("enumerates intrinsics whose validator follows their content, without history or changes", async () => {
-    await withStore(engine.open(), async (service) => {
-      const first = await servedUnder(service, 2);
-      const old = await value(await first("sys/capabilities"), resourceSchema);
-      const inventory = await value(await first("-/enumerate"), page);
-      expect(inventory.items.map((item) => item.id.id)).toEqual([
-        "sys/capabilities",
-      ]);
-      const newer = await servedUnder(service, 3);
-      const current = await value(
-        await newer("sys/capabilities"),
-        resourceSchema,
-      );
-      expect(current.id.rev).not.toBe(old.id.rev);
-      for (const path of [
-        "sys/capabilities?revision=" + String(old.id.rev),
-        "sys/capabilities?revision=" + String(current.id.rev),
-        "sys/capabilities/-/revisions",
-      ])
-        await expectProblem(await newer(path), invalidParameter, path);
-      // Reconfiguring the scope publishes nothing on the change log.
-      const feed = await newer("-/changes");
-      expect({ status: feed.status, body: await feed.text() }).toStrictEqual({
-        status: 200,
-        body: "",
-      });
-    });
-  });
   it("answers a closed store with a reported fault of the engine's kind", async () => {
-    const service = await engine.open();
-    const { send, faults } = await serve({
-      service,
-      mintCause: () => "closed-store",
-    });
-    await service.close();
+    const store = await engine.open();
+    const { send, faults } = serve({ store });
+    await store.close();
     const response = await send("item");
     expect(response.status).toBe(FAULT_STATUS[engine.faultKind]);
     expect(faults).toHaveLength(1);
-    expect(faults[0]).toMatchObject({ cause: "closed-store" });
     expect(faults[0]?.error).toBeInstanceOf(AppError);
     expect(faults[0]?.error).toMatchObject({ kind: engine.faultKind });
   });

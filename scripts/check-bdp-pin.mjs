@@ -28,6 +28,7 @@ import {
   suiteName,
 } from "../test/unit/conformance-model.ts";
 import { harvest, hash } from "./bdp-harvest.mjs";
+import { checkPackages } from "./generate-packages.mjs";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const vitest = fileURLToPath(
@@ -94,27 +95,57 @@ function readPinned(directory, { commit, files }) {
   return contents;
 }
 
-// A target or a clause may name only what the pinned contract publishes.
-function checkTargets({ ledger, profiles, catalog }) {
+// A profile, a check or a clause may name only what the pinned contract
+// publishes: an intrinsic or one of its features, or an operation.
+function checkRequirements({ ledger, registry, profiles, catalog }) {
   const published = new Set([
-    ...catalog.intrinsics.map((name) => `basis:${name}`),
+    ...catalog.basis.map((name) => `basis:${name}`),
     ...catalog.operations.map((name) => `operation:${name}`),
   ]);
   const named = [
-    ...Object.values(profiles).flatMap(({ target }) => [
-      ...target.basis.map((name) => `basis:${name}`),
-      ...target.operations.map((name) => `operation:${name}`),
+    ...Object.values(profiles).flatMap(({ capabilities, operations }) => [
+      ...Object.entries(capabilities.basis).flatMap(([name, features]) => [
+        `basis:${name}`,
+        ...Object.keys(features).map((feature) => `basis:${name}.${feature}`),
+      ]),
+      ...operations.map((name) => `operation:${name}`),
     ]),
-    ...ledger.obligations
-      .flatMap(({ requires = [] }) => requires)
+    ...[
+      ...ledger.obligations.flatMap(({ requires = [] }) => requires),
+      ...Object.values(registry).flatMap((entry) => entry.requires ?? []),
+    ]
       .flatMap((terms) => terms.split("|"))
       .filter((term) => /^(?:basis|operation):/.test(term)),
   ];
   assert.deepEqual(
     [...new Set(named)].filter((term) => !published.has(term)),
     [],
-    "named but not published as optional by the pinned contract",
+    "named but not published by the pinned contract",
   );
+}
+
+// A case that witnesses no clause names the line of the unheaded rule it
+// checks instead, which no clause may hold.
+function checkRules({ ledger, registry, upstream }) {
+  for (const [id, entry] of Object.entries(registry)) {
+    if (!isSuiteEntry(entry) || entry.rule === undefined) continue;
+    const [source, line] = entry.rule.split(":");
+    const text = upstream.get(source);
+    assert.ok(text !== undefined, `${id} names a rule in unpinned ${source}`);
+    const at = Number(line);
+    assert.ok(
+      (text.split("\n")[at - 1] ?? "").trim() !== "",
+      `${id} names no rule at ${entry.rule}`,
+    );
+    const holder = ledger.obligations.find(
+      ({ source: held, lines: [first, last] }) =>
+        held === source && first <= at && at <= last,
+    );
+    assert.ok(
+      holder === undefined,
+      `${id} names a rule the clause ${holder?.id} holds; cite the clause`,
+    );
+  }
 }
 
 function checkLedger(ledger, registry, profiles) {
@@ -156,14 +187,19 @@ function checkLedger(ledger, registry, profiles) {
       `the evidence for ${obligation.id} runs on no implementation it binds`,
     );
   }
-  // A check that witnesses no pinned clause must say that it tests only the
-  // contract still served.
+  const ruled = (id) => {
+    const entry = registry[id];
+    return isSuiteEntry(entry) && entry.rule !== undefined;
+  };
   assert.deepEqual(
-    Object.keys(registry)
-      .filter((id) => registry[id].contract !== "served")
-      .sort(),
-    [...used].sort(),
-    "evidence must witness a pinned clause or be marked served, not both",
+    Object.keys(registry).filter((id) => !used.has(id) && !ruled(id)),
+    [],
+    "registered evidence witnesses no clause",
+  );
+  assert.deepEqual(
+    [...used].filter(ruled),
+    [],
+    "evidence that witnesses a clause names an unheaded rule",
   );
   return counts;
 }
@@ -257,7 +293,6 @@ const pin = readJson(
   "BDP source lock",
 );
 const files = readPinned(dirname, pin);
-readPinned(join(repoRoot, "conformance/served"), pin.served);
 assert.match(files.get("protocol.lumen.md"), /^status: candidate$/mu);
 assert.deepEqual(bundleFaults({ pin, files }), [], "inconsistent bundle");
 const catalog = readCatalog(files);
@@ -292,16 +327,11 @@ const profiles = readJson(
   profilesSchema,
   "BDP implementation profiles",
 );
-checkTargets({ ledger, profiles, catalog });
+checkRequirements({ ledger, registry, profiles, catalog });
+checkRules({ ledger, registry, upstream: files });
+await checkPackages();
 const counts = checkLedger(ledger, registry, profiles);
 const collection = checkCollection(registry, profiles);
-const open = Map.groupBy(
-  ledger.obligations.filter(({ phase }) => phase !== undefined),
-  ({ phase }) => phase,
-);
-const phases = [...open.keys()]
-  .sort((left, right) => left - right)
-  .map((phase) => `phase ${phase}: ${open.get(phase).length}`);
 const outcomes = implementations.map((name) => {
   const count = counts[name];
   return `${profiles[name].name}: ${count.covered} covered, ${count.partial} partial, ${count.gap} gaps, ${count["not-applicable"]} not applicable`;
@@ -310,14 +340,9 @@ const skipped = collection.skipped.map(
   (name) =>
     `${profiles[name].name} checks not collected: ${profiles[name].gate} is unset\n`,
 );
-const servedOnly = Object.values(registry).filter(
-  ({ contract }) => contract === "served",
-).length;
 process.stdout.write(
   `BDP ${pin.profile} ${pin.stage} ${pin.commit}: ${pin.files.length} artifacts, ${requirements.length} obligations, ${catalog.operations.length} operations verified\n` +
-    `Routes still serve ${pin.served.version} at ${pin.served.commit}\n` +
     outcomes.map((line) => `${line}\n`).join("") +
-    `Unfinished obligations by plan phase: ${phases.join(", ")}\n` +
-    `${Object.keys(registry).length} registered checks (${servedOnly} for the served contract only), ${collection.collected} collected tests\n` +
+    `${Object.keys(registry).length} registered checks ${collection.collected} collected tests\n` +
     skipped.join(""),
 );

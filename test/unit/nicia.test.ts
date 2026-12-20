@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { openNiciaRecordService } from "../../src/adapters/nicia.ts";
+import { openNiciaStore } from "../../src/adapters/nicia.ts";
 import { resourceIdSchema } from "../../src/contracts.ts";
 import { NUMBER_PRECISION_ERROR } from "../../src/parsing.ts";
-import { expectProblem, invalidParameter } from "./conformance-wire.ts";
-import { serve } from "./http-fixture.ts";
+import { expectProblem, serve } from "./http-fixture.ts";
 import {
   brainKey,
   brainUrl,
@@ -27,15 +26,33 @@ const brainRead = {
 } as const;
 
 describe("the Nicia Brain adapter", () => {
+  it("offers Show alone: a Brain key cannot walk every record", async () => {
+    const store = await openNiciaStore({ ...options, fetch: brainFetch() });
+    expect(store.capabilities.body).toStrictEqual({
+      scope: {
+        storageClasses: ["durable"],
+        revisionModel: "unversioned",
+        idModel: "reusable",
+      },
+      basis: { show: {}, types: {}, operations: {} },
+    });
+    const { send } = serve({ store });
+    for (const path of ["-/list", "-/changes", "-/export", `${id}/-/revisions`])
+      await expectProblem(await send(path), {
+        status: 501,
+        code: "capability-not-supported",
+      });
+  });
+
   it("reads the corrected policy and obtains a new Brain receipt on every read", async () => {
     const first = policy("Maximum discount is 10%.", 1);
     const second = policy("Maximum discount is 8%.", 2);
     const fetch = brainFetch()
       .mockResolvedValueOnce(Response.json({ data: first }))
       .mockResolvedValueOnce(Response.json({ data: second }));
-    const service = await openNiciaRecordService({ ...options, fetch });
+    const store = await openNiciaStore({ ...options, fetch });
 
-    expect(await service.get({ id })).toMatchObject({
+    expect(await store.get({ id })).toMatchObject({
       ok: true,
       value: {
         id: { id },
@@ -43,7 +60,7 @@ describe("the Nicia Brain adapter", () => {
         metadata: { nicia: { receipt: "read-1" } },
       },
     });
-    expect(await service.get({ id })).toStrictEqual({
+    expect(await store.get({ id })).toStrictEqual({
       ok: true,
       value: {
         id: { id },
@@ -72,9 +89,7 @@ describe("the Nicia Brain adapter", () => {
 
   it("opens only once the Brain address resolves to the configured immutable ID", async () => {
     const fetch = brainFetch();
-    await expect(
-      openNiciaRecordService({ ...options, fetch }),
-    ).resolves.toBeDefined();
+    await expect(openNiciaStore({ ...options, fetch })).resolves.toBeDefined();
     expect(fetch).toHaveBeenLastCalledWith(
       new URL(brainUrl),
       expect.objectContaining(brainRead),
@@ -88,7 +103,7 @@ describe("the Nicia Brain adapter", () => {
         .fn<typeof globalThis.fetch>()
         .mockResolvedValueOnce(reply);
       await expect(
-        openNiciaRecordService({ ...options, fetch: replaced }),
+        openNiciaStore({ ...options, fetch: replaced }),
       ).rejects.toMatchObject({ kind: "upstream" });
       expect(replaced).toHaveBeenCalledTimes(1);
     }
@@ -102,24 +117,25 @@ describe("the Nicia Brain adapter", () => {
       .mockResolvedValueOnce(
         Response.json({ message: "Record not found" }, { status: 404 }),
       );
-    const service = await openNiciaRecordService({ ...options, fetch });
+    const store = await openNiciaStore({ ...options, fetch });
     const unavailable = { ok: false, error: { code: "resource-not-found" } };
-    await expect(service.get({ id })).resolves.toEqual(unavailable);
-    await expect(service.get({ id })).resolves.toEqual(unavailable);
+    await expect(store.get({ id })).resolves.toEqual(unavailable);
+    await expect(store.get({ id })).resolves.toEqual(unavailable);
     await expect(
-      service.get({ id: resourceIdSchema.parse("rule/discount-policy") }),
+      store.get({ id: resourceIdSchema.parse("rule/discount-policy") }),
     ).resolves.toEqual(unavailable);
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("refuses a pinned read at its unversioned scope without another Brain read", async () => {
     const fetch = brainFetch();
-    const { send } = await serve({
-      service: await openNiciaRecordService({ ...options, fetch }),
-      revisionModel: "unversioned",
-      idModel: "reusable",
+    const { send } = serve({
+      store: await openNiciaStore({ ...options, fetch }),
     });
-    await expectProblem(await send(`${id}?revision=read-1`), invalidParameter);
+    await expectProblem(await send(`${id}?revision=read-1`), {
+      status: 400,
+      code: "invalid-parameter",
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -129,8 +145,8 @@ describe("the Nicia Brain adapter", () => {
       const fetch = brainFetch().mockResolvedValueOnce(
         Response.json({ message: brainKey }, { status }),
       );
-      const service = await openNiciaRecordService({ ...options, fetch });
-      const read = service.get({ id });
+      const store = await openNiciaStore({ ...options, fetch });
+      const read = store.get({ id });
       await expect(read).rejects.toMatchObject({ kind: "upstream" });
       await expect(read).rejects.not.toThrow(brainKey);
     },
@@ -157,8 +173,8 @@ describe("the Nicia Brain adapter", () => {
     ];
     for (const response of responses) {
       const fetch = brainFetch().mockResolvedValueOnce(response);
-      const service = await openNiciaRecordService({ ...options, fetch });
-      await expect(service.get({ id })).rejects.toMatchObject({
+      const store = await openNiciaStore({ ...options, fetch });
+      await expect(store.get({ id })).rejects.toMatchObject({
         kind: "upstream",
       });
     }
@@ -171,8 +187,8 @@ describe("the Nicia Brain adapter", () => {
         payload.replace('"threshold":100', '"threshold":12345678901234567890'),
       ),
     );
-    const service = await openNiciaRecordService({ ...options, fetch });
-    const read = service.get({ id });
+    const store = await openNiciaStore({ ...options, fetch });
+    const read = store.get({ id });
     await expect(read).rejects.toMatchObject({ kind: "upstream" });
     await expect(read).rejects.toThrow(NUMBER_PRECISION_ERROR);
   });
@@ -189,7 +205,7 @@ describe("the Nicia Brain adapter", () => {
     async (overrides) => {
       const fetch = vi.fn<typeof globalThis.fetch>();
       await expect(
-        openNiciaRecordService({ ...options, ...overrides, fetch }),
+        openNiciaStore({ ...options, ...overrides, fetch }),
       ).rejects.toThrow(
         "Nicia requires a secure API origin, a Brain address, an immutable Brain ID, and an nbk_ Brain key.",
       );

@@ -1,27 +1,18 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import {
-  changeEventSchema,
-  deleteResultSchema,
-  resourceRefSchema,
-  resourceSchema,
-} from "../../src/contracts.ts";
+import { resourceSchema } from "../../src/contracts.ts";
+import { replySchema } from "../../src/contracts/calls.ts";
+import { changeEventSchema } from "../../src/contracts/transfer.ts";
 import { requireDefined } from "../../src/result.ts";
+import { bodyOf, expectProblem, linesOf } from "./http-fixture.ts";
 import {
-  bodyOf,
-  expectProblem,
-  linesOf,
-  pageSchema,
-} from "./conformance-wire.ts";
-import {
+  CREATE_PATH,
+  createNote,
   createScopeRuntime,
   expectReplyHeaders,
   listenDuringSuite,
   nodeFetch,
-  putNote,
   schemaDamage,
   type ScopeSettings,
   withRuntime,
@@ -29,18 +20,8 @@ import {
 
 const SERVICE_URL = "https://scope.example.test/bdp/";
 const TOKEN = "scope-test-token-0123456789abcdefghij";
-const VENDORED_OPENAPI = readFileSync(
-  new URL("../../conformance/served/core.openapi.json", import.meta.url),
-  "utf8",
-);
-const TRACED_CAUSE = "traced-cause";
-const traced = { "BDP-Cause": TRACED_CAUSE };
-
-const transactionOf = (response: Response): string =>
-  requireDefined(
-    response.headers.get("BDP-Transaction") ?? undefined,
-    "BDP-Transaction missing",
-  );
+const JSON_ACCEPT = { headers: { accept: "application/json" } };
+const rows = z.array(resourceSchema);
 
 describe("standalone Worker", () => {
   describe("with bearer-token authentication", () => {
@@ -61,70 +42,52 @@ describe("standalone Worker", () => {
         const refused = await nodeFetch(
           runtime.fetch,
           refusedToken,
-        )(`${SERVICE_URL}-/enumerate`);
-        expect(refused.headers.get("www-authenticate")).toBe("Bearer");
+        )(`${SERVICE_URL}-/list`);
+        expect(refused.headers.get("www-authenticate")).toMatch(/^Bearer/u);
         await expectProblem(refused, { status: 401, code: "unauthenticated" });
       }
-      // Discovery and the capabilities document answer without credentials.
-      for (const path of ["", "sys/capabilities"])
-        expect((await anonymous(`${SERVICE_URL}${path}`)).status).toBe(200);
-      const discovery = await send("");
-      expect(discovery.status).toBe(200);
-      expect(
-        await bodyOf(discovery, z.looseObject({ base: z.string() })),
-      ).toMatchObject({ base: SERVICE_URL });
-      const openapi = await send("bdp/openapi");
-      expect(openapi.status).toBe(200);
-      expect(await openapi.text()).toBe(VENDORED_OPENAPI);
+      // The descriptor answers without credentials, and names how to bring one.
+      const root = await anonymous(SERVICE_URL, JSON_ACCEPT);
+      expect(await root.json()).toMatchObject({
+        version: "0.2.3",
+        authentication: { methods: [{ scheme: "Bearer", flow: "manual" }] },
+        links: { serviceMeta: `${SERVICE_URL}sys/capabilities` },
+      });
+      expect((await send("sys/capabilities")).status).toBe(200);
     });
 
-    it("answers every reply kind with CORS, the caller's cause and a strong, untransformed ETag", async () => {
+    it("answers every reply kind with CORS and a strong, untransformed ETag", async () => {
       const read = await send("sys/capabilities", {
-        headers: { ...traced, "accept-encoding": "gzip, br" },
+        headers: { "accept-encoding": "gzip, br" },
       });
-      const { id } = await bodyOf(read.clone(), resourceSchema);
-      expect(read.headers.get("etag")).toBe(`"${String(id.rev)}"`);
+      expect(read.headers.get("etag")).toMatch(/^"[\w-]{43}"$/u);
       for (const [label, reply, status] of [
         ["read", read, 200],
-        ["absent", await send("edge/absent", { headers: traced }), 404],
-        [
-          "anonymous",
-          await anonymous(`${SERVICE_URL}-/changes`, { headers: traced }),
-          401,
-        ],
-        [
-          "preflight",
-          await anonymous(SERVICE_URL, { method: "OPTIONS", headers: traced }),
-          204,
-        ],
+        ["absent", await send("edge/absent"), 404],
+        ["anonymous", await anonymous(`${SERVICE_URL}-/changes`), 401],
+        ["preflight", await anonymous(SERVICE_URL, { method: "OPTIONS" }), 204],
       ] as const) {
         expect({ label, status: reply.status }).toStrictEqual({
           label,
           status,
         });
-        expectReplyHeaders(reply, { cause: TRACED_CAUSE, label });
+        expectReplyHeaders(reply, label);
       }
     });
 
-    it("resumes a feed and create replay after its object is evicted, retaining every pinned revision", async () => {
+    it("replays a keyed Call and resumes its log after its object is evicted, keeping every revision", async () => {
       const id = "replay/example";
-      const create = (body: unknown): RequestInit => ({
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "Idempotency-Key": "retry-this",
-          "BDP-Cause": "first-write",
-        },
-        body: JSON.stringify({
-          type: "example/note",
-          body,
-          requestedId: { kind: "exact", value: id },
-        }),
+      const created = await bodyOf(
+        await send(
+          CREATE_PATH,
+          createNote(id, { original: true }, { idempotencyKey: "retry-this" }),
+        ),
+        replySchema,
+      );
+      expect(created.outcome).toMatchObject({
+        kind: "success",
+        value: { id: { id } },
       });
-      const created = await send("-/create", create({ original: true }));
-      expect(created.status).toBe(201);
-      const original = await bodyOf(created, resourceRefSchema);
-      const oldRevision = requireDefined(original.rev, "Original revision");
       const head = requireDefined(
         (await linesOf(await send("-/changes"), changeEventSchema)).at(-1),
         "The create left no change",
@@ -134,47 +97,52 @@ describe("standalone Worker", () => {
         .getWorker()
         .evictDurableObject("BdpScope", { name: "scope" });
 
-      const replay = await send("-/create", create("ignored replay payload"));
-      expect(await bodyOf(replay, resourceRefSchema)).toStrictEqual(original);
-      const removed = await send(id, {
-        method: "DELETE",
-        headers: { "BDP-Cause": "retirement" },
-      });
-      expect(removed.status).toBe(200);
-      const transaction = transactionOf(removed);
-      const retired = await bodyOf(removed, deleteResultSchema);
-      const tombstone = requireDefined(retired.rev, "Tombstone revision");
       expect(
-        await bodyOf(await send(id, { method: "DELETE" }), deleteResultSchema),
-      ).toStrictEqual(retired);
-
+        await bodyOf(
+          await send(
+            CREATE_PATH,
+            createNote(
+              id,
+              { original: true },
+              { idempotencyKey: "retry-this" },
+            ),
+          ),
+          replySchema,
+        ),
+      ).toStrictEqual(created);
+      const removed = await bodyOf(
+        await send("sys/packages/core/delete/-/call", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ arguments: { target: { id } } }),
+        }),
+        replySchema,
+      );
+      expect(removed.outcome.kind).toBe("success");
       await expectProblem(await send(id), {
         status: 410,
         code: "resource-erased",
       });
-      const pinned = await send(`${id}?revision=${oldRevision}`);
+      const history = await bodyOf(await send(`${id}/-/revisions`), rows);
+      expect(history.map(({ body }) => body)).toStrictEqual([
+        { original: true },
+        null,
+      ]);
+      const pinned = await send(
+        `${id}?revision=${encodeURIComponent(String(history[0]?.id.rev))}`,
+        JSON_ACCEPT,
+      );
       expect((await bodyOf(pinned, resourceSchema)).body).toStrictEqual({
         original: true,
       });
-      const retirement = await send(`${id}?revision=${tombstone}`);
-      expect(await bodyOf(retirement, resourceSchema)).toMatchObject({
-        retired: true,
-        body: null,
-      });
-      const resumed = await send(`-/changes?after=${String(head)}`);
-      expect(await linesOf(resumed, changeEventSchema)).toMatchObject([
-        {
-          kind: "deleted",
-          transaction,
-          cause: "retirement",
-          subject: { id, rev: tombstone },
-          provenance: { previousRevision: oldRevision },
-        },
-      ]);
-      const history = await bodyOf(await send(`${id}/-/revisions`), pageSchema);
-      expect(history.items.map((item) => item.id.rev)).toStrictEqual([
-        oldRevision,
-        tombstone,
+      const resumed = await linesOf(
+        await send(`-/changes?after=${String(head)}`),
+        changeEventSchema,
+      );
+      expect(resumed.map(({ kind }) => kind)).toStrictEqual([
+        "call-enter",
+        "deleted",
+        "call-leave",
       ]);
     });
   });
@@ -189,9 +157,13 @@ describe("standalone Worker", () => {
     const anonymous = nodeFetch(runtime.fetch);
 
     it("serves its scope to any client", async () => {
-      const note = `${SERVICE_URL}open/note`;
-      expect((await anonymous(note, putNote({ open: true }))).status).toBe(200);
-      const read = await anonymous(note);
+      const created = await anonymous(
+        `${SERVICE_URL}${CREATE_PATH}`,
+        createNote("open/note", { open: true }),
+      );
+      expect(created.status).toBe(200);
+      const read = await anonymous(`${SERVICE_URL}open/note`, JSON_ACCEPT);
+      expect(read.headers.get("cache-control")).not.toMatch(/private/u);
       expect((await bodyOf(read, resourceSchema)).body).toStrictEqual({
         open: true,
       });
@@ -199,7 +171,14 @@ describe("standalone Worker", () => {
 
     it("answers 503 while its scope cannot open, still answers preflights, and opens it once repaired", async () => {
       const kept = `${SERVICE_URL}kept`;
-      expect((await anonymous(kept, putNote({ kept: true }))).status).toBe(200);
+      expect(
+        (
+          await anonymous(
+            `${SERVICE_URL}${CREATE_PATH}`,
+            createNote("kept", { kept: true }),
+          )
+        ).status,
+      ).toBe(200);
       const schema = await schemaDamage(runtime, {
         className: "BdpScope",
         name: "scope",
@@ -208,12 +187,9 @@ describe("standalone Worker", () => {
 
       // Each request retries the open, so each is answered 503 on its own.
       for (const attempt of ["first", "second"]) {
-        const cause = `while-failed-${attempt}`;
-        const reply = await anonymous(kept, {
-          headers: { "BDP-Cause": cause },
-        });
+        const reply = await anonymous(kept);
         expect(reply.headers.get("retry-after")).toBe("5");
-        expectReplyHeaders(reply, { cause });
+        expectReplyHeaders(reply, attempt);
         await expectProblem(reply, {
           status: 503,
           code: "temporarily-unavailable",
@@ -223,7 +199,7 @@ describe("standalone Worker", () => {
       expect(preflight.status).toBe(204);
 
       await schema.repair();
-      const recovered = await anonymous(kept);
+      const recovered = await anonymous(kept, JSON_ACCEPT);
       expect((await bodyOf(recovered, resourceSchema)).body).toStrictEqual({
         kept: true,
       });
@@ -253,12 +229,12 @@ describe("standalone Worker", () => {
     await withRuntime(
       createScopeRuntime({ serviceUrl: SERVICE_URL, ...settings }),
       async (runtime) => {
-        const response = await nodeFetch(runtime.fetch, settings.token)(
-          SERVICE_URL,
-          { headers: { "BDP-Cause": "misconfigured" } },
-        );
+        const response = await nodeFetch(
+          runtime.fetch,
+          settings.token,
+        )(SERVICE_URL);
         expect(response.status).toBe(500);
-        expectReplyHeaders(response, { cause: "misconfigured" });
+        expectReplyHeaders(response);
         expect(await response.json()).toStrictEqual({
           type: "about:blank",
           title: "Internal Server Error",

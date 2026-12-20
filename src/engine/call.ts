@@ -1,0 +1,357 @@
+import { createHash } from "node:crypto";
+
+import { z } from "zod";
+
+import {
+  type Fault,
+  isLive,
+  type JsonValue,
+  type Metadata,
+} from "../contracts.ts";
+import type { CallRequest } from "../contracts/calls.ts";
+import {
+  type BeadSchema,
+  beadSchemaSchema,
+  TRANSFER_FORMATS,
+} from "../contracts/model.ts";
+import { canonicalJson, toJson } from "../domain/json.ts";
+import { CORE, MODEL, STDLIB } from "../domain/packages/authorities.ts";
+import { type Catalog } from "../domain/packages/catalog.ts";
+import {
+  WRITE_ACTIONS,
+  type WriteAction,
+} from "../domain/packages/descriptors.ts";
+import type { InstalledOperation } from "../domain/packages/operations.ts";
+import { valueProblem } from "../domain/packages/value.ts";
+import { relationshipSchemas, withComputed } from "../domain/references.ts";
+import { AppError } from "../errors.ts";
+import {
+  assertNever,
+  err,
+  ok,
+  requireDefined,
+  type Result,
+} from "../result.ts";
+import {
+  planCreate,
+  planDelete,
+  type PlannedWrite,
+  planUpdate,
+} from "./core-writes.ts";
+import { graphProblem } from "./graph-policy.ts";
+import {
+  faulted,
+  type OperationContext,
+  type Run,
+  settle,
+  type Settlement,
+} from "./implementation.ts";
+import type { Installation } from "./installation.ts";
+import type { Workspace } from "./workspace.ts";
+
+// One Call, from its named arguments to its settlement.
+
+// What delivering a reply needs of the operation's signature. A replay record
+// keeps it, so a retry is encoded under the contract it was accepted under.
+export const callContractSchema = z
+  .strictObject({
+    requestFormats: z.array(z.enum(TRANSFER_FORMATS)).readonly(),
+    responseFormats: z.array(z.enum(TRANSFER_FORMATS)).readonly(),
+    // The parameter whose items a JSON Lines request carries.
+    upload: z.string().optional(),
+    // Where a success holds its sequence: the whole value, or one property.
+    download: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("value") }).readonly(),
+        z
+          .strictObject({ kind: z.literal("property"), name: z.string() })
+          .readonly(),
+      ])
+      .optional(),
+    success: beadSchemaSchema.optional(),
+  })
+  .readonly();
+export type CallContract = z.infer<typeof callContractSchema>;
+
+export function contractOf(operation: InstalledOperation): CallContract {
+  const { requestFormats, responseFormats, request, response, body } =
+    operation;
+  const { success } = body.signature;
+  return {
+    requestFormats,
+    responseFormats,
+    ...(request?.name === undefined ? {} : { upload: request.name }),
+    ...(response === undefined ? {}
+    : response.name === undefined ? { download: { kind: "value" } }
+    : { download: { kind: "property", name: response.name } }),
+    ...(success === undefined ? {} : { success }),
+  };
+}
+
+const invalid = (
+  detail: string,
+  stdlibReason?: Fault["stdlibReason"],
+): Result<never, Fault> =>
+  err({
+    code: "invalid-parameter",
+    detail,
+    ...(stdlibReason === undefined ? {} : { stdlibReason }),
+  });
+
+// Matches arguments with parameters by name, fills declared defaults and
+// checks every value against its declared type.
+function bindArguments(
+  input: Readonly<{
+    catalog: Catalog;
+    operation: InstalledOperation;
+    arguments: Metadata;
+  }>,
+): Result<Metadata, Fault> {
+  const { catalog, operation, arguments: supplied } = input;
+  const { parameters = [] } = operation.body.signature;
+  const names = new Set(parameters.map(({ name }) => name));
+  const unknown = Object.keys(supplied).find((name) => !names.has(name));
+  if (unknown !== undefined) return invalid(`Unknown argument: ${unknown}`);
+  const bound = Object.fromEntries([
+    ...parameters.flatMap(({ name, default: fallback }) =>
+      fallback === undefined ? [] : [[name, fallback] as const],
+    ),
+    ...Object.entries(supplied),
+  ]);
+  for (const { name, type, required } of parameters) {
+    const value = Object.hasOwn(bound, name) ? bound[name] : undefined;
+    if (value === undefined) {
+      if (required === true) return invalid(`Missing argument: ${name}`);
+      continue;
+    }
+    const problem = valueProblem({
+      schema: type,
+      value,
+      relationships: relationshipSchemas(catalog),
+      at: name,
+    });
+    if (problem !== undefined)
+      return invalid(
+        problem,
+        operation.authority === STDLIB && name === "where" ?
+          "malformed-query"
+        : undefined,
+      );
+  }
+  return ok(bound);
+}
+
+// What two uses of one key must share: everything the caller sent but the key,
+// before any default is applied.
+export function fingerprintOf(
+  input: Readonly<{ operation: string; request: CallRequest }>,
+): string {
+  const { idempotencyKey: _key, metadata = {}, ...rest } = input.request;
+  return createHash("sha256")
+    .update(
+      canonicalJson(
+        toJson({ operation: input.operation, ...rest, metadata }) ?? null,
+      ),
+    )
+    .digest("hex");
+}
+
+export type PreparedCall = Readonly<{
+  operation: InstalledOperation;
+  arguments: Metadata;
+  run: Run;
+}>;
+
+// Everything that can refuse a Call before it is dispatched.
+export function prepareCall(
+  input: Readonly<{
+    installation: Installation;
+    operation: InstalledOperation;
+    arguments: Metadata;
+  }>,
+): Result<PreparedCall, Fault> {
+  const { installation, operation } = input;
+  const { catalog, implementations } = installation;
+  const bound = bindArguments({ ...input, catalog });
+  if (!bound.ok) return bound;
+  const run = requireDefined(
+    implementations.get(operation.id),
+    `${operation.id} has no implementation`,
+  ).prepare({ arguments: bound.value, catalog });
+  return run.ok ?
+      ok({ operation, arguments: bound.value, run: run.value })
+    : run;
+}
+
+const PLANNERS: Readonly<
+  Record<
+    WriteAction,
+    (
+      workspace: Workspace,
+      args: Metadata,
+    ) => Promise<Result<PlannedWrite, Fault>>
+  >
+> = { create: planCreate, update: planUpdate, delete: planDelete };
+
+type Session = Readonly<{ installation: Installation; workspace: Workspace }>;
+
+// Runs a prepared Call and checks the graph it would leave. A workspace holds
+// effects to commit only when the settlement is a success.
+export async function executeCall(
+  session: Session,
+  { operation, arguments: args, run }: PreparedCall,
+): Promise<Settlement> {
+  const action = registeredAction(session.installation.catalog, operation.id);
+  const settlement =
+    action === undefined ?
+      await run(contextOf(session, undefined))
+    : await runWrite(session, { action, args, named: operation.id });
+  if (settlement.kind === "fault" || settlement.kind === "canceled")
+    return settlement;
+  checkSettled(session.installation.catalog, operation, settlement);
+  if (settlement.kind === "failure") return settlement;
+  const problem = await graphProblem(session.workspace);
+  return problem === undefined ? settlement : faulted(problem.fault);
+}
+
+// A host operation that succeeds or fails outside its own signature is the
+// host's defect, and nothing it staged may commit.
+function checkSettled(
+  catalog: Catalog,
+  { authority, id, body }: InstalledOperation,
+  settlement: Extract<Settlement, Readonly<{ kind: "success" | "failure" }>>,
+): void {
+  if (authority === MODEL || authority === CORE || authority === STDLIB) return;
+  const { success, failure } = body.signature;
+  const [schema, value] =
+    settlement.kind === "success" ?
+      [success, settlement.value]
+    : [failure, settlement.error];
+  if (schema === undefined && settlement.kind === "failure")
+    throw new AppError("internal", `${id} declares no failure`);
+  const problem =
+    schema === undefined ? undefined : (
+      valueProblem({
+        schema,
+        value,
+        relationships: relationshipSchemas(catalog),
+      })
+    );
+  if (problem !== undefined)
+    throw new AppError("internal", `${id} broke its signature: ${problem}`);
+}
+
+// The write an operation carries out for some type, unless it is Core's own.
+function registeredAction(
+  catalog: Catalog,
+  operation: string,
+): WriteAction | undefined {
+  return WRITE_ACTIONS.find((action) =>
+    [...catalog.types.values()].some(
+      ({ writes }) =>
+        writes[action] === operation &&
+        catalog.operations.get(operation)?.authority !== CORE,
+    ),
+  );
+}
+
+function contextOf(
+  session: Session,
+  plan: PlannedWrite | undefined,
+): OperationContext {
+  const { installation, workspace } = session;
+  const { catalog } = installation;
+  return {
+    catalog,
+    resources: async () =>
+      (await workspace.live()).map((resource) =>
+        withComputed(catalog, resource),
+      ),
+    read: async (id) => {
+      const resource = await workspace.head(id);
+      return resource === undefined || !isLive(resource) ?
+          resource
+        : withComputed(catalog, resource);
+    },
+    create: (args) => runWrite(session, { action: "create", args }),
+    update: (args) => runWrite(session, { action: "update", args }),
+    delete: (args) => runWrite(session, { action: "delete", args }),
+    proceed: async (args) =>
+      plan === undefined ?
+        faulted({
+          code: "capability-not-supported",
+          detail: "Only a registered write can proceed to Core's",
+        })
+      : settle(await plan.proceed(args)),
+  };
+}
+
+// Plans a write and hands it to the operation its resulting type registers.
+// A Call that names one such operation directly must name the right one.
+async function runWrite(
+  session: Session,
+  input: Readonly<{ action: WriteAction; args: Metadata; named?: string }>,
+): Promise<Settlement> {
+  const { installation, workspace } = session;
+  const { action, args, named } = input;
+  const planned = await PLANNERS[action](workspace, args);
+  if (!planned.ok) return faulted(planned.error);
+  const plan = planned.value;
+  if (named !== undefined && registeredWrite(session, plan, action) !== named)
+    return faulted({
+      code: "invalid-parameter",
+      detail: `${named} does not carry out this type's ${action}`,
+    });
+  const selected = registeredWrite(session, plan, plan.action);
+  if (selected === undefined) return settle(await plan.proceed(plan.arguments));
+  const { catalog, implementations } = installation;
+  const implementation = implementations.get(selected);
+  if (implementation === undefined)
+    return faulted({
+      code: "temporarily-unavailable",
+      detail: `${selected} is registered but unavailable`,
+    });
+  const run = implementation.prepare({ arguments: plan.arguments, catalog });
+  return run.ok ? run.value(contextOf(session, plan)) : faulted(run.error);
+}
+
+// The operation a type registers for an action, or nothing where Core's own
+// behavior applies.
+function registeredWrite(
+  { installation }: Session,
+  { definition }: PlannedWrite,
+  action: WriteAction,
+): string | undefined {
+  if (definition.kind !== "installed") return undefined;
+  const id = definition.type.writes[action];
+  return (
+      id !== undefined &&
+        installation.catalog.operations.get(id)?.authority !== CORE
+    ) ?
+      id
+    : undefined;
+}
+
+// Splits a success into what opens its delivery and the items that follow.
+export function splitSuccess(
+  contract: CallContract,
+  value: JsonValue,
+): Readonly<{ opening: JsonValue; items: ReadonlyArray<JsonValue> }> {
+  const { download } = contract;
+  if (download === undefined) return { opening: value, items: [] };
+  switch (download.kind) {
+    case "value":
+      return { opening: null, items: z.array(z.json()).parse(value) };
+    case "property": {
+      const { [download.name]: items, ...opening } = z
+        .record(z.string(), z.json())
+        .parse(value);
+      return { opening, items: z.array(z.json()).parse(items) };
+    }
+    default:
+      return assertNever(download);
+  }
+}
+
+export const successSchema = (contract: CallContract): BeadSchema =>
+  contract.success ?? { kind: "any" };

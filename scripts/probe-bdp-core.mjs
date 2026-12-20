@@ -1,118 +1,50 @@
+// A read-only probe of a live BDP 0.2.3 (RC7) scope over HTTP. It writes
+// nothing, so it is safe against any deployment. The shared conformance suite
+// is the evidence; this checks a deployed scope agrees with it.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import pin from "../conformance/bdp-pin.json" with { type: "json" };
+import { PROTOCOL_VERSION } from "../src/contracts.ts";
 
-const descriptorFields = ["version", "revision", "scope", "base", "links"];
-const resourceFields = [
-  "id",
-  "type",
-  "body",
-  "authority",
-  "metadata",
-  "provenance",
-  "createdAt",
-  "storageClass",
-  "retired",
-];
+const JSON_TYPE = "application/json";
+const JSONL_TYPE = "application/jsonl";
+const MARKDOWN_TYPE = "text/markdown";
+const PROBLEM_TYPE = "application/problem+json";
 
-function object(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function closed(value, required, allowed) {
-  assert.ok(object(value), "expected an object");
-  assert.ok(
-    required.every((key) => Object.hasOwn(value, key)),
-    "required members missing",
-  );
-  assert.ok(
-    Object.keys(value).every((key) => allowed.includes(key)),
-    "unexpected members",
-  );
-}
+const object = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function representation(body, id) {
-  closed(body, ["id", "type", "body"], resourceFields);
-  closed(body.id, ["id"], ["id", "scope", "rev"]);
-  assert.ok(body.id.id === id, "wrong local identity");
+  assert.ok(object(body), "expected a representation");
+  assert.ok(object(body.id) && body.id.id === id, "wrong local identity");
   assert.ok(
     typeof body.type === "string" && body.type.length > 0,
     "missing resource type",
   );
 }
 
-function success(reply) {
-  assert.ok(
-    reply.status === 200,
+function success(reply, mediaType = JSON_TYPE) {
+  assert.equal(
+    reply.status,
+    200,
     `expected HTTP 200, received ${reply.status}`,
   );
-  assert.ok(
-    reply.mediaType === "application/json",
-    "expected a JSON success value",
-  );
+  assert.equal(reply.mediaType, mediaType);
   return reply.body;
 }
 
 function problem(reply, status, code) {
-  assert.ok(
-    reply.status === status,
-    `expected HTTP ${status}, received ${reply.status}`,
-  );
-  assert.ok(
-    reply.mediaType === "application/problem+json",
-    "expected a Problem media type",
-  );
+  assert.equal(reply.status, status, `expected HTTP ${status}`);
+  assert.equal(reply.mediaType, PROBLEM_TYPE);
   const { body } = reply;
   assert.ok(object(body), "expected a Problem object");
-  assert.ok(body.status === status, "Problem status differs from HTTP status");
-  assert.ok(body.code === code, `expected Problem code ${code}`);
-  assert.ok(
-    body.type === `tag:bdp.dev,2026:problem/${code}`,
-    "wrong Problem type URI",
-  );
-  assert.ok(typeof body.title === "string", "missing Problem title");
-  assert.ok(
-    ["never", "after-state-change", "after-delay"].includes(body.retry),
-    "invalid Problem retry",
-  );
-}
-
-// An intrinsic's rev is a validator, not a revision. Core names no status for
-// a read that pins one or pages its history (bdp#695), so a portable check
-// takes a refusal, or the current representation for a pinned read.
-function refusedOrCurrent(reply, current) {
-  if (reply.status === 200 && current !== undefined) {
-    assert.deepEqual(success(reply), current);
-    return;
-  }
-  assert.ok(
-    reply.status >= 400 && reply.status < 500,
-    `expected a refusal or the current representation, received ${reply.status}`,
-  );
-  assert.ok(
-    reply.mediaType === "application/problem+json",
-    "expected a Problem media type",
-  );
-}
-
-function page(body) {
-  closed(body, ["items"], ["items", "cursor"]);
-  assert.ok(Array.isArray(body.items), "Page.items must be an array");
-  assert.ok(body.items.length <= 1, "Page ignored limit=1");
-  assert.ok(
-    body.cursor === undefined ||
-      (typeof body.cursor === "string" && body.cursor.length > 0),
-    "a page cursor must be a nonempty string",
-  );
-}
-
-// The `service-desc` target a `Link` header names, if any.
-function serviceDescription(link) {
-  const match = /<([^>]+)>\s*;[^,]*rel="?service-desc"?/u.exec(link ?? "");
-  return match?.[1];
+  assert.equal(body.status, status, "Problem status differs from HTTP status");
+  assert.equal(body.code, code);
+  assert.equal(body.type, `tag:bdp.dev,2026:problem/${code}`);
+  assert.equal(typeof body.title, "string", "missing Problem title");
 }
 
 export async function probeBdpCore({
@@ -149,50 +81,41 @@ export async function probeBdpCore({
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
-    assert.ok(
-      response.headers.get("BDP-Cause")?.trim(),
-      "missing BDP-Cause on a reply",
+    assert.equal(
+      response.headers.get("Access-Control-Allow-Origin"),
+      "*",
+      "a reply without CORS access",
     );
-    assert.ok(
-      !response.headers.has("BDP-Transaction"),
-      "a safe read declared a commit",
-    );
+    const text = await response.text();
     if (response.status === 304) {
-      assert.equal(await response.text(), "", "a 304 carried a body");
-      return { status: response.status, etag: response.headers.get("ETag") };
+      assert.equal(text, "", "a 304 carried a body");
+      return { status: 304, etag: response.headers.get("ETag") };
     }
     const mediaType = response.headers
       .get("Content-Type")
       ?.split(";")[0]
       .trim();
-    assert.ok(
-      [
-        "application/json",
-        "application/jsonl",
-        "application/problem+json",
-      ].includes(mediaType),
-      "unexpected media type",
-    );
-    const text = await response.text();
     const parse = (json) => {
       try {
         return JSON.parse(json);
       } catch {
-        throw new Error("response body is not JSON");
+        throw new Error(`a ${mediaType} body is not JSON`);
       }
     };
     return {
       status: response.status,
       mediaType,
       body:
-        mediaType === "application/jsonl" ?
+        mediaType === JSONL_TYPE ?
           text
             .split("\n")
             .filter((line) => line !== "")
             .map(parse)
+        : mediaType === MARKDOWN_TYPE ? text
         : parse(text),
       etag: response.headers.get("ETag"),
       link: response.headers.get("Link"),
+      allow: response.headers.get("Allow"),
       cacheControl: response.headers.get("Cache-Control"),
     };
   };
@@ -205,183 +128,143 @@ export async function probeBdpCore({
     }
   };
   const skip = (id, reason) => report.push({ id, state: "not-run", reason });
+  const asJson = { Accept: JSON_TYPE };
 
   await run("discovery", async () => {
-    const root = await request("");
-    const descriptor = success(root);
-    closed(descriptor, ["version", "links"], descriptorFields);
-    assert.ok(
-      descriptor.version === pin.served.version,
-      "wrong protocol version",
-    );
-    closed(descriptor.links, [], ["serviceMeta", "serviceDoc", "changes"]);
-    // OpenAPI is optional, and only the Link header advertises it.
-    const described = serviceDescription(root.link);
-    if (described === undefined) return;
-    const catalog = success(await request(described));
-    assert.ok(
-      catalog.info?.version === pin.served.version,
-      "wrong catalog version",
+    const descriptor = success(await request("", asJson));
+    assert.equal(descriptor.version, PROTOCOL_VERSION);
+    assert.equal(descriptor.links?.serviceMeta, `${base}sys/capabilities`);
+    const overview = success(
+      await request("", { Accept: MARKDOWN_TYPE }),
+      MARKDOWN_TYPE,
     );
     assert.ok(
-      catalog.paths?.["/{id}"]?.get?.operationId === "show",
-      "missing Core show in catalog",
+      overview.includes(`(${base}sys/capabilities)`),
+      "the overview does not link the capabilities",
     );
   });
 
-  let capabilities;
+  let basis;
   await run("capabilities", async () => {
-    const cap = success(await request("sys/capabilities"));
-    representation(cap, "sys/capabilities");
-    assert.ok(object(cap.body?.core), "missing core capabilities");
-    assert.ok(
-      typeof cap.body.core.show?.selector === "boolean",
-      "missing show capabilities",
-    );
-    const { scope } = cap.body;
+    const capabilities = success(await request("sys/capabilities", asJson));
+    representation(capabilities, "sys/capabilities");
+    const { scope } = capabilities.body;
     assert.ok(Array.isArray(scope?.storageClasses), "missing storage classes");
     assert.ok(
-      ["versioned", "unversioned"].includes(scope.revisionModel),
-      "invalid revision model",
-    );
-    assert.ok(
-      ["permanent", "reusable"].includes(scope.idModel),
-      "invalid id model",
-    );
-    assert.ok(
       scope.revisionModel !== "versioned" || scope.idModel === "permanent",
-      "versioned scopes require permanent ids",
+      "versioned scopes require permanent IDs",
     );
-    capabilities = cap.body.core;
+    for (const required of ["show", "types", "operations"])
+      assert.ok(
+        object(capabilities.body.basis?.[required]),
+        `missing basis ${required}`,
+      );
+    basis = capabilities.body.basis;
   });
 
-  await run("point-read", async () => {
-    const path = fixturePath ?? "sys/capabilities";
-    const reply = await request(path);
-    const body = success(reply);
-    representation(body, decodeURIComponent(path));
-    if (typeof body.id.rev === "string") {
+  await run("indexes", async () => {
+    for (const [path, type] of [
+      ["-/types", "BeadType"],
+      ["-/operations", "Operation"],
+    ]) {
+      const members = success(await request(path, asJson));
+      assert.ok(Array.isArray(members), `${path} is not an array`);
       assert.ok(
-        reply.etag === `"${body.id.rev}"`,
-        "point-read ETag must be the quoted revision",
+        members.every((member) => member.type === type),
+        `${path} holds another type`,
       );
-      const cached = await request(path, { "If-None-Match": reply.etag });
-      assert.equal(cached.status, 304);
-      assert.equal(cached.etag, reply.etag);
+      problem(
+        await request(path, { Accept: "text/csv" }),
+        406,
+        "not-acceptable",
+      );
     }
   });
-  await run("accept-weights", async () => {
-    const path = fixturePath ?? "sys/capabilities";
-    const headers = { Accept: "application/json, text/event-stream;q=0" };
-    representation(
-      success(await request(path, headers)),
-      decodeURIComponent(path),
-    );
-    if (capabilities?.enumerate !== undefined)
-      page(success(await request("-/enumerate?limit=1", headers)));
-  });
-  async function inventoryItem(id) {
-    const where = encodeURIComponent(
-      JSON.stringify([
-        { kind: "compare", field: ["id", "id"], op: "eq", value: id },
-      ]),
-    );
-    const result = success(await request(`-/enumerate?where=${where}&limit=1`));
-    page(result);
-    assert.equal(
-      result.items.length,
-      1,
-      "missing intrinsic resource in inventory",
-    );
-    representation(result.items[0], id);
-    return result.items[0];
-  }
-  if (capabilities?.enumerate?.conditions?.includes("compare")) {
-    await run("intrinsic-inventory", async () => {
-      const listed = await inventoryItem("sys/capabilities");
-      assert.deepEqual(listed, success(await request("sys/capabilities")));
-      if (listed.id.rev !== undefined)
-        refusedOrCurrent(
-          await request(
-            "sys/capabilities?revision=" + encodeURIComponent(listed.id.rev),
-          ),
-          listed,
-        );
-      if (capabilities.revisions !== undefined)
-        refusedOrCurrent(await request("sys/capabilities/-/revisions"));
-    });
-  } else {
-    skip("intrinsic-inventory", "requires Enumerate with compare filters");
-  }
 
-  await run("context-floor", async () => {
-    const frameBytes = Buffer.byteLength(JSON.stringify({ padding: "" }));
-    const context = JSON.stringify({ padding: "x".repeat(4096 - frameBytes) });
-    const body = success(
-      await request("sys/capabilities", { "BDP-Metadata": context }),
-    );
-    representation(body, "sys/capabilities");
+  await run("show", async () => {
+    const path = fixturePath ?? "sys/capabilities";
+    const reply = await request(path, asJson);
+    representation(success(reply), decodeURIComponent(path));
+    assert.ok(reply.link?.includes('rel="service"'), "no service link");
+    assert.ok(reply.etag, "a representation without an ETag");
+    const cached = await request(path, {
+      ...asJson,
+      "If-None-Match": reply.etag,
+    });
+    assert.equal(cached.status, 304);
+    success(await request(path, { Accept: MARKDOWN_TYPE }), MARKDOWN_TYPE);
   });
-  await run("missing", async () => {
-    problem(await request(missing), 404, "resource-not-found");
-  });
-  await run("unknown-action", async () => {
+
+  await run("refusals", async () => {
+    problem(await request(missing, asJson), 404, "resource-not-found");
     problem(
       await request(`${missing}/-/undefined-probe-action`),
       404,
       "resource-not-found",
     );
+    problem(
+      await request("sys/capabilities?unknown=1"),
+      400,
+      "invalid-parameter",
+    );
+    problem(
+      await request("sys/capabilities", { "BDP-Meta-Probe": "1" }),
+      400,
+      "invalid-parameter",
+    );
   });
 
-  // A page read continues at its own URL, and refuses a nonpositive limit.
-  const paged = async (path) => {
-    const first = await request(`${path}?limit=1`);
-    page(success(first));
-    assert.ok(
-      first.cacheControl?.toLowerCase().includes("no-store"),
-      "a page must not be stored",
-    );
-    if (first.body.cursor !== undefined)
-      page(
-        success(
-          await request(
-            `${path}?limit=1&after=${encodeURIComponent(first.body.cursor)}`,
-          ),
-        ),
-      );
-    for (const limit of ["0", "-1"])
-      problem(
-        await request(`${path}?limit=${limit}`),
-        400,
-        "invalid-parameter",
-      );
-  };
-  if (capabilities === undefined) {
-    skip("enumerate-pages", "capability admission failed");
-  } else if (capabilities.enumerate === undefined) {
-    await run("unoffered-enumerate", async () => {
-      problem(await request("-/enumerate"), 405, "capability-not-supported");
+  if (basis === undefined) {
+    skip("list", "capability admission failed");
+  } else if (basis.list === undefined) {
+    await run("unoffered-list", async () => {
+      problem(await request("-/list"), 501, "capability-not-supported");
     });
   } else {
-    await run("enumerate-pages", () => paged("-/enumerate"));
+    await run("list", async () => {
+      const first = success(await request("-/list?limit=1", asJson));
+      assert.ok(
+        Array.isArray(first) && first.length <= 1,
+        "List ignored limit",
+      );
+      const [only] = first;
+      if (only !== undefined) {
+        const after = success(
+          await request(
+            `-/list?limit=1&after=${encodeURIComponent(only.id.id)}`,
+            asJson,
+          ),
+        );
+        assert.ok(
+          after.every(({ id }) => id.id > only.id.id),
+          "List repeated or reordered after an ID",
+        );
+      }
+      problem(await request("-/list?limit=0"), 400, "invalid-parameter");
+    });
   }
-  if (capabilities?.revisions !== undefined && fixturePath !== undefined) {
-    await run("history-pages", () => paged(`${fixturePath}/-/revisions`));
+
+  if (basis?.revisions !== undefined && fixturePath !== undefined) {
+    await run("revisions", async () => {
+      const reply = await request(`${fixturePath}/-/revisions?limit=1`, asJson);
+      const page = success(reply);
+      assert.ok(
+        Array.isArray(page) && page.length <= 1,
+        "history ignored limit",
+      );
+      assert.ok(reply.cacheControl?.includes("no-store"), "a stored history");
+    });
   } else {
-    skip(
-      "history-pages",
-      "requires advertised revisions and a readable fixture path",
-    );
+    skip("revisions", "requires offered revisions and a readable fixture path");
   }
-  if (capabilities?.changes === undefined) {
-    skip("changes", "requires advertised changes");
+
+  if (basis?.changes === undefined) {
+    skip("changes", "requires an offered change log");
   } else {
     await run("changes", async () => {
-      const reply = await request("-/changes?limit=1");
-      assert.equal(reply.status, 200);
-      assert.equal(reply.mediaType, "application/jsonl");
-      assert.ok(reply.body.length <= 1, "the change log ignored limit=1");
-      for (const event of reply.body)
+      const events = success(await request("-/changes?limit=1"), JSONL_TYPE);
+      assert.ok(events.length <= 1, "the change log ignored limit=1");
+      for (const event of events)
         assert.ok(
           Number.isSafeInteger(event.ordinal) && event.ordinal > 0,
           "a change event needs a positive ordinal",
@@ -412,7 +295,7 @@ if (
     token: process.env.BDP_PROBE_TOKEN,
   });
   process.stdout.write(
-    `${JSON.stringify({ commit: pin.served.commit, observations }, null, 2)}\n`,
+    `${JSON.stringify({ commit: pin.commit, observations }, null, 2)}\n`,
   );
   process.exitCode = observations.some(({ state }) => state === "fail") ? 1 : 0;
 }
