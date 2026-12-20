@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import openapiModule from "../conformance/upstream/core.openapi.json";
+import openapiModule from "../conformance/served/core.openapi.json";
 import { createDurableObjectStore } from "./adapters/typegraph/durable-object.ts";
 import { AppError } from "./errors.ts";
 import { type Access, authorizationFor } from "./http/authentication.ts";

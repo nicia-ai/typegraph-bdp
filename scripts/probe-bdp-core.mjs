@@ -210,13 +210,19 @@ export async function probeBdpCore({
     const root = await request("");
     const descriptor = success(root);
     closed(descriptor, ["version", "links"], descriptorFields);
-    assert.ok(descriptor.version === pin.version, "wrong protocol version");
+    assert.ok(
+      descriptor.version === pin.served.version,
+      "wrong protocol version",
+    );
     closed(descriptor.links, [], ["serviceMeta", "serviceDoc", "changes"]);
     // OpenAPI is optional, and only the Link header advertises it.
     const described = serviceDescription(root.link);
     if (described === undefined) return;
     const catalog = success(await request(described));
-    assert.ok(catalog.info?.version === pin.version, "wrong catalog version");
+    assert.ok(
+      catalog.info?.version === pin.served.version,
+      "wrong catalog version",
+    );
     assert.ok(
       catalog.paths?.["/{id}"]?.get?.operationId === "show",
       "missing Core show in catalog",
@@ -406,7 +412,7 @@ if (
     token: process.env.BDP_PROBE_TOKEN,
   });
   process.stdout.write(
-    `${JSON.stringify({ commit: pin.commit, observations }, null, 2)}\n`,
+    `${JSON.stringify({ commit: pin.served.commit, observations }, null, 2)}\n`,
   );
   process.exitCode = observations.some(({ state }) => state === "fail") ? 1 : 0;
 }

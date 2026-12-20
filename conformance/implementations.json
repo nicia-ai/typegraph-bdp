@@ -46,7 +46,23 @@
         "idModel": "permanent"
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "target": {
+      "basis": ["revisions", "changes", "export", "import", "call"],
+      "operations": [
+        "core/show",
+        "core/list",
+        "core/export",
+        "core/import",
+        "core/create",
+        "core/update",
+        "core/delete",
+        "stdlib/query",
+        "stdlib/search",
+        "stdlib/graph",
+        "stdlib/count"
+      ],
+      "packages": true
+    },
     "limits": {}
   },
   "pglite": {
@@ -96,7 +112,23 @@
         "idModel": "permanent"
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "target": {
+      "basis": ["revisions", "changes", "export", "import", "call"],
+      "operations": [
+        "core/show",
+        "core/list",
+        "core/export",
+        "core/import",
+        "core/create",
+        "core/update",
+        "core/delete",
+        "stdlib/query",
+        "stdlib/search",
+        "stdlib/graph",
+        "stdlib/count"
+      ],
+      "packages": true
+    },
     "limits": {
       "concurrent-stores": "PGlite admits one store per data directory, so two writers cannot race on one scope."
     }
@@ -148,7 +180,23 @@
         "idModel": "permanent"
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "target": {
+      "basis": ["revisions", "changes", "export", "import", "call"],
+      "operations": [
+        "core/show",
+        "core/list",
+        "core/export",
+        "core/import",
+        "core/create",
+        "core/update",
+        "core/delete",
+        "stdlib/query",
+        "stdlib/search",
+        "stdlib/graph",
+        "stdlib/count"
+      ],
+      "packages": true
+    },
     "limits": {},
     "gate": "BDP_TEST_POSTGRES_URL"
   },
@@ -199,7 +247,23 @@
         "idModel": "permanent"
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "target": {
+      "basis": ["revisions", "changes", "export", "import", "call"],
+      "operations": [
+        "core/show",
+        "core/list",
+        "core/export",
+        "core/import",
+        "core/create",
+        "core/update",
+        "core/delete",
+        "stdlib/query",
+        "stdlib/search",
+        "stdlib/graph",
+        "stdlib/count"
+      ],
+      "packages": true
+    },
     "limits": {
       "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope."
     }
@@ -218,7 +282,11 @@
         "idModel": "reusable"
       }
     },
-    "features": ["authorization-view"],
+    "target": {
+      "basis": [],
+      "operations": [],
+      "packages": false
+    },
     "limits": {}
   },
   "graph": {
@@ -242,7 +310,16 @@
         "idModel": "reusable"
       }
     },
-    "features": [],
+    "target": {
+      "basis": ["call"],
+      "operations": [
+        "core/list",
+        "stdlib/query",
+        "stdlib/graph",
+        "stdlib/count"
+      ],
+      "packages": true
+    },
     "limits": {}
   }
 }

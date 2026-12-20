@@ -23,7 +23,7 @@ const STORES_URL = `${SERVICE_URL}stores`;
 const TOKEN = "control-plane-test-token-0123456789abcdef";
 const BEARER_STORE = JSON.stringify({ authentication: "bearer-token" });
 const VENDORED_OPENAPI = readFileSync(
-  new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
+  new URL("../../conformance/served/core.openapi.json", import.meta.url),
   "utf8",
 );
 const UUID =

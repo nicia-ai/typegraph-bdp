@@ -27,7 +27,7 @@ import {
   read,
 } from "./conformance-wire.ts";
 
-const pin = readPin();
+const { served } = readPin();
 const MISSING_ID = "conformance/absent";
 const unsupported = { status: 405, code: "capability-not-supported" } as const;
 const notAcceptable = { status: 406, code: "not-acceptable" } as const;
@@ -88,8 +88,8 @@ const discovery: Case = async (scope) => {
     link.includes(`<${base}-/changes>; rel="tag:bdp.dev,2026:rel/changes"`),
   ).toBe(changes);
   expect(await bodyOf(root, jsonValueSchema)).toStrictEqual({
-    version: pin.version,
-    revision: pin.commit,
+    version: served.version,
+    revision: served.commit,
     scope: base,
     base,
     links: {
@@ -105,7 +105,7 @@ const discovery: Case = async (scope) => {
     authority: {
       scope: "uri",
       id: CORE_AUTHORITY.id,
-      rev: pin.commit,
+      rev: served.commit,
     },
     storageClass: "intrinsic",
     body: profile.capabilities,

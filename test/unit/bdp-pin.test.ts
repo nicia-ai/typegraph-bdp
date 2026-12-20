@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { bundleFaults } from "./conformance-bundle.ts";
+import { readPin } from "./conformance-model.ts";
+
 const checker = fileURLToPath(
   new URL("../../scripts/check-bdp-pin.mjs", import.meta.url),
 );
@@ -60,16 +63,17 @@ function withChangedFile(
   }
 }
 
-const VERSIONED_EVIDENCE = '"evidence": ["wire.fence", "storage.trace"]';
+const REVISION_EVIDENCE =
+  '"evidence": ["wire.lifecycle", "storage.trace", "storage.trace-property"]';
 const staleClause = (id: string): Change => ({
   input: "ledger",
   original: `"id": "${id}"`,
   replacement: `"id": "${id}-stale"`,
   errors: ["review changed or unmapped BDP obligations", id],
 });
-const versionedEvidence = (evidence: string, error: string): Change => ({
+const revisionEvidence = (evidence: string, error: string): Change => ({
   input: "ledger",
-  original: VERSIONED_EVIDENCE,
+  original: REVISION_EVIDENCE,
   replacement: `"evidence": ${evidence}`,
   errors: [error],
 });
@@ -81,58 +85,94 @@ describe("pinned BDP artifacts", () => {
     expect(result.status).toBe(0);
   });
 
-  it.each(["core.lumen.md", "core.lumen"])(
-    "rejects changed %s bytes before reading any extracted obligations",
-    (source) => {
-      const copy = mkdtempSync(join(tmpdir(), "typegraph-bdp-pin-"));
-      try {
-        cpSync(conformanceFile("upstream/"), copy, { recursive: true });
-        appendFileSync(join(copy, source), "\n// Drift witness\n");
-        const result = runChecker({ upstream: copy });
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain(`${source} SHA-256 drift`);
-      } finally {
-        rmSync(copy, { recursive: true, force: true });
-      }
-    },
-  );
+  it.each<[string, string, string]>([
+    [
+      "a changed source",
+      "protocol.lumen.md",
+      "protocol.lumen.md SHA-256 drift",
+    ],
+    [
+      "a changed bundle file",
+      "set1/operations.json",
+      "set1/operations.json SHA-256 drift",
+    ],
+    [
+      "a file the pin does not list",
+      "unpinned.md",
+      "vendored artifact missing from the pin",
+    ],
+  ])("rejects %s", (_case, file, error) => {
+    const copy = mkdtempSync(join(tmpdir(), "typegraph-bdp-pin-"));
+    try {
+      cpSync(conformanceFile("upstream/"), copy, { recursive: true });
+      appendFileSync(join(copy, file), "\n");
+      const result = runChecker({ upstream: copy });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(error);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  });
 
   it.each<[string, Change]>([
+    ["a stale Protocol requirement", staleClause("pin-resolution")],
+    ["a stale Stdlib requirement", staleClause("count-predicate")],
     [
-      "a stale requirement",
-      staleClause("req:principal-display-name-not-identity"),
+      "a clause that requires an operation nobody publishes",
+      {
+        input: "ledger",
+        original: '"requires": ["operation:stdlib/count"]',
+        replacement: '"requires": ["operation:stdlib/total"]',
+        errors: ["named but not published as optional", "stdlib/total"],
+      },
     ],
-    ["a stale declaration clause", staleClause("lumen:EnumerateCaps:sort")],
-    ["a stale HTTP status row", staleClause("http:D.8:d8-422-membership")],
+    [
+      "a target that names an intrinsic every scope must offer",
+      {
+        input: "profiles",
+        original: '"basis": ["call"]',
+        replacement: '"basis": ["call", "list"]',
+        errors: ["named but not published as optional", "basis:list"],
+      },
+    ],
+    [
+      "a check marked served that witnesses a pinned clause",
+      {
+        input: "evidence",
+        original: '"wire.fence": {',
+        replacement: '"wire.fence": { "contract": "served",',
+        errors: ["evidence must witness a pinned clause or be marked served"],
+      },
+    ],
     [
       "a clause with no evidence",
-      versionedEvidence(
+      revisionEvidence(
         "[]",
         "BDP obligation ledger has invalid JSON or an invalid shape",
       ),
     ],
     [
       "unregistered clause evidence",
-      versionedEvidence(
+      revisionEvidence(
         '["wire.unregistered"]',
         "unknown evidence wire.unregistered",
       ),
     ],
     [
       "evidence that runs on no implementation the clause binds",
-      versionedEvidence(
+      revisionEvidence(
         '["nicia.hidden"]',
-        "the evidence for req:rev-opaque runs on no implementation it binds",
+        "the evidence for rev-changes-with-state runs on no implementation it binds",
       ),
     ],
     [
       "an exception for an implementation the clause does not bind",
       {
         input: "ledger",
-        original: VERSIONED_EVIDENCE,
-        replacement: `${VERSIONED_EVIDENCE}, "exceptions": {"nicia": {"status": "gap", "reason": "Stale."}}`,
+        original: REVISION_EVIDENCE,
+        replacement: `${REVISION_EVIDENCE}, "exceptions": {"nicia": {"status": "gap", "reason": "Stale."}}`,
         errors: [
-          "req:rev-opaque has a stale gap exception for Nicia, whose outcome is not-applicable",
+          "rev-changes-with-state has a stale gap exception for Nicia, whose outcome is not-applicable",
         ],
       },
     ],
@@ -160,5 +200,72 @@ describe("pinned BDP artifacts", () => {
     const result = withChangedFile(change);
     expect(result.status).toBe(1);
     for (const error of errors) expect(result.stderr).toContain(error);
+  });
+});
+
+describe("the published package bundle", () => {
+  const pin = readPin();
+  const files = new Map(
+    pin.files.map(({ local }) => [
+      local,
+      readFileSync(conformanceFile(`upstream/${local}`), "utf8"),
+    ]),
+  );
+
+  it("agrees with its manifest, its sources and itself", () => {
+    expect(bundleFaults({ pin, files })).toStrictEqual([]);
+  });
+
+  it.each<[string, string, string, string, string]>([
+    [
+      "a profile other than the pinned one",
+      "set1/manifest.json",
+      '"rc7-model-experiment"',
+      '"rc8"',
+      "the bundle's profile is rc8, not rc7-model-experiment",
+    ],
+    [
+      "a manifest built from another source",
+      "set1/manifest.json",
+      '"specs/src/protocol.lumen.md": "d',
+      '"specs/src/protocol.lumen.md": "0',
+      "the manifest and the pin disagree on source specs/src/protocol.lumen.md",
+    ],
+    [
+      "a manifest that omits a payload",
+      "set1/manifest.json",
+      '"core.yaml"',
+      '"other.yaml"',
+      "the manifest and the pin disagree on payload core.yaml",
+    ],
+    [
+      "an operation whose arguments have no schema",
+      "set1/operations.json",
+      '"#/$defs/core.show.arguments"',
+      '"#/$defs/core.show.absent"',
+      "the bundle names an undefined schema core.show.absent",
+    ],
+    [
+      "an operation filed under another member name",
+      "set1/operations.json",
+      '"memberName": "count"',
+      '"memberName": "total"',
+      "operation stdlib/count disagrees with its package or member name",
+    ],
+    [
+      "a Problem code its source does not declare",
+      "set1/set1.schema.json",
+      '"upstream-failure"',
+      '"upstream-fault"',
+      "the schema's ProblemCode differs from its declaration",
+    ],
+  ])("detects %s", (_case, local, original, replacement, fault) => {
+    const contents = files.get(local) ?? "";
+    expect(contents).toContain(original);
+    const altered = new Map(files).set(
+      local,
+      contents.replace(original, () => replacement),
+    );
+    expect(bundleFaults({ pin, files: altered })).toContain(fault);
   });
 });

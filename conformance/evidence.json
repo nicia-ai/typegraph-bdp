@@ -9,12 +9,14 @@
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > binds a cursor to its filter and refuses one it did not issue",
     "implementations": ["graph"],
+    "contract": "served",
     "observation": "A continuation that repeats a different filter, a malformed cursor, a position the scope did not sign, and a token whose carried filter was altered are each refused 400."
   },
   "graph.pages": {
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
     "implementations": ["graph"],
+    "contract": "served",
     "observation": "Pages every exposed node, edge and type resource exactly once and narrows them by is-type, with the types authority named absolutely or relative to the scope, not by another scope's, and by body compare, has and missing conditions."
   },
   "graph.resources": {
@@ -27,12 +29,14 @@
     "file": "test/unit/graph-scope.test.ts",
     "test": "the graph scope's type package > publishes each exposed kind's JSON Schema, and every served record satisfies its type's",
     "implementations": ["graph"],
+    "contract": "served",
     "observation": "The types document holds a JSON Schema per exposed kind, each also served at types/{type}; every served node and relationship names types, under the scope URL, as its unpinned authority and satisfies its type's schema, and a relationship whose target has another type does not."
   },
   "nicia.hidden": {
     "file": "test/unit/nicia.test.ts",
     "test": "the Nicia Brain adapter > gives hidden and missing records the same answer without relaying upstream error content",
     "implementations": ["nicia"],
+    "contract": "served",
     "observation": "Actual Brain adapter returns the same port fault for the two fixture upstream 404s and does not pass their payloads through."
   },
   "nicia.pinned-refusal": {
@@ -51,6 +55,7 @@
     "file": "test/unit/data-dir-lock.test.ts",
     "test": "PGlite data directory > admits one store at a time and reclaims a lock left by a dead process",
     "implementations": ["pglite"],
+    "contract": "served",
     "observation": "A second PGlite store on an open data directory is refused, the lock is released on close, and a lock left by an exited process is reclaimed without losing data or leaving succession files. The lock protocol itself is model-checked in specs/DataDirLock.tla and traced at hidden: 0 in test/unit/data-dir-lock-conformance.ts."
   },
   "storage.guards": {
@@ -64,6 +69,7 @@
     "file": "test/unit/storage.test.ts",
     "test": "TypeGraph {name} BDP storage > applies RFC 6902 patches transactionally while preserving opaque property names",
     "implementations": ["sqlite", "pglite", "postgres"],
+    "contract": "served",
     "observation": "The port applies RFC 6902 operations without mangling names and rolls back a patch that copies from the protected id path."
   },
   "storage.race-property": {
@@ -94,6 +100,7 @@
   "wire.accept": {
     "case": "negotiates acceptable representations on every read it offers",
     "requires": [],
+    "contract": "served",
     "observation": "Point reads and every advertised Enumerate and Revisions accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406 not-acceptable, and name Accept and BDP-Cause in Vary whether they serve or refuse."
   },
   "wire.authority": {
@@ -112,6 +119,7 @@
       "nicia",
       "graph"
     ],
+    "contract": "served",
     "observation": "The shared Fetch handler with a stubbed store answers an unauthorized request with the 401 the authorizer returns without calling the store, and serves the authorized read."
   },
   "wire.changes": {
@@ -140,11 +148,13 @@
   "wire.comparison": {
     "case": "compares filter values by their JSON type, ordering scalars by one total order",
     "requires": ["core.put", "core.enumerate"],
+    "contract": "served",
     "observation": "Enumerates bodies holding null, true, 2, 10, \"10\", U+FFFF, U+1F600 and an object through compare conditions: an ordering operator compares only within one JSON type, numbers by value, strings by code point and false before true, and never matches a value of another type or a structured one; eq and in match by JSON value with structured values compared deeply."
   },
   "wire.conditional-get": {
     "case": "revalidates point reads against the selected representation",
     "requires": [],
+    "contract": "served",
     "observation": "Revalidates the intrinsic sys/capabilities under either revision model: strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
   },
   "wire.cors-headers": {
@@ -158,6 +168,7 @@
       "nicia",
       "graph"
     ],
+    "contract": "served",
     "observation": "Every request header the source reads is admitted in Access-Control-Allow-Headers, and every response header it sets, among them the D.10 reply context, is named in Access-Control-Expose-Headers."
   },
   "wire.cors-preflight": {
@@ -171,6 +182,7 @@
       "nicia",
       "graph"
     ],
+    "contract": "served",
     "observation": "The shared Fetch handler answers OPTIONS on present, absent and unrouted paths alike, before authorization and without reading the store, naming every method and request header the binding defines."
   },
   "wire.cors-replies": {
@@ -184,6 +196,7 @@
       "nicia",
       "graph"
     ],
+    "contract": "served",
     "observation": "A success, a 304, a refusal, an authorization rejection and a fault each answer Access-Control-Allow-Origin *, the exposed headers and Vary on Accept and BDP-Cause."
   },
   "wire.create": {
@@ -197,11 +210,13 @@
   "wire.create-input": {
     "case": "refuses unknown and service-managed members on the closed create envelope",
     "requires": ["core.create"],
+    "contract": "served",
     "observation": "Create bodies carrying __proto__ or a service-managed id are refused with invalid-parameter and leave no resource."
   },
   "wire.delete": {
     "case": "previews and commits retirement with a tombstone revision",
     "requires": ["core.delete.dryRun=true"],
+    "contract": "served",
     "observation": "A dry run returns its preview without ETag or transaction and keeps the resource; the delete returns its result, transaction and tombstone ETag, a repeated delete returns the same result and ETag without a transaction, and a later read answers by the ID model."
   },
   "wire.discovery": {
@@ -217,22 +232,26 @@
   "wire.id-length": {
     "case": "stores the longest identifier and type and refuses longer ones with 400",
     "requires": ["core.put"],
+    "contract": "served",
     "observation": "An id and a type of 256 three-byte UTF-16 code units are written, read and listed by exact and is-a is-type; one unit more is refused 400 invalid-parameter for an id on read, write and create, and validation-failed for a type. A requested prefix with no room for an allocated segment is refused 400 and a short one allocates beneath it."
   },
   "wire.intrinsic-history": {
     "case": "refuses pinned reads and history of an intrinsic",
     "requires": [],
+    "contract": "served",
     "observation": "A pinned read of sys/capabilities at its current rev or another is refused 400 invalid-parameter, and so is its history where Revisions is offered."
   },
   "wire.intrinsics": {
     "file": "test/unit/wire-regressions.test.ts",
     "test": "TypeGraph {name} BDP wire > enumerates intrinsics whose validator follows their content, without history or changes",
     "implementations": ["sqlite", "pglite", "postgres"],
+    "contract": "served",
     "observation": "Fetch handler and actual store enumerate the capabilities document as the one built-in resource. Across a configuration change its rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the change log stays empty."
   },
   "wire.json-depth": {
     "case": "refuses JSON nested past its depth limit as a validation failure",
     "requires": ["core.put"],
+    "contract": "served",
     "observation": "A write nesting 128 containers is stored and read back; one more level, and a 5000-level body that would exhaust a recursive validator, are refused 400 validation-failed, as is a patch whose result would nest too deep, each with no transaction and the resource unchanged."
   },
   "wire.lifecycle": {
@@ -251,11 +270,13 @@
     "file": "test/unit/wire-regressions.test.ts",
     "test": "TypeGraph {name} BDP wire > honors the advertised enumerate cap when a limit is omitted or exceeds it",
     "implementations": ["sqlite", "pglite", "postgres"],
+    "contract": "served",
     "observation": "Fetch handler and actual store omit the Enumerate limit, and ask for more than a cap of one, and verify exactly one item plus a continuation cursor."
   },
   "wire.method-allow": {
     "case": "names the methods a path serves in the Allow header of every 405",
     "requires": [],
+    "contract": "served",
     "observation": "Sends an unserved method to the root, the catalog, each scope and resource action and the sample; each 405 carries an Allow header listing OPTIONS, GET and HEAD where reads are served, and exactly the write methods the profile advertises at that path."
   },
   "wire.number-property": {
@@ -308,11 +329,13 @@
   "wire.patch": {
     "case": "refuses the wrong PATCH media type and invalid guards before mutation",
     "requires": ["core.patch"],
+    "contract": "served",
     "observation": "A missing or merge-patch media type is refused with 415 unsupported-media-type, If-None-Match and a non-array body with 400, a failed test operation with 412 precondition-failed, and the sample is unchanged."
   },
   "wire.put": {
     "case": "applies write guards and ignores service-managed put members",
     "requires": ["core.put.ifAbsent=true", "core.put.precondition=true"],
+    "contract": "served",
     "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT; refuses If-Match with If-None-Match, an Idempotency-Key on each targeted write, non-object metadata in the body (naming the member) or the BDP-Metadata header, and, where revive is advertised false, a revive or a non-boolean revive value, leaving the resource unchanged; revive=false is an ordinary put."
   },
   "wire.read": {
@@ -323,6 +346,7 @@
   "wire.request-size": {
     "case": "refuses an oversized body or request context without committing",
     "requires": ["core.put"],
+    "contract": "served",
     "observation": "A write body of exactly the provider's 1 MiB limit and 4096 bytes of request context are accepted; one byte more of body, or context past 16384 bytes, is refused 413 request-too-large with no transaction and the resource unchanged. The in-process harnesses send no Content-Length, so the handler counts the streamed bytes; the Durable Object harness sends one."
   },
   "wire.selector": {
@@ -333,21 +357,25 @@
   "wire.selector-pages": {
     "case": "projects every page item and refuses selectors it does not honor",
     "requires": ["core.enumerate.selector=true"],
+    "contract": "served",
     "observation": "Projects every Enumerate item on its first page and on continuations that send after alone or repeat the projection in either encoding, and refuses a continuation that sends another projection; where Revisions advertises selectors, projects every history item; refuses expansion and malformed pointers."
   },
   "wire.show-only": {
     "case": "takes no page or change controls on show",
     "requires": [],
+    "contract": "served",
     "observation": "A show of the sample refuses limit, after and the retired transport parameter 400 malformed-request, and the retired changefeed descriptor path is not found."
   },
   "wire.sort-refusal": {
     "case": "declines a SortKey when sorting is unadvertised",
     "requires": ["core.enumerate.sort=false"],
+    "contract": "served",
     "observation": "An Enumerate sort parameter using the current direction field is refused with invalid-parameter."
   },
   "wire.unoffered": {
     "case": "refuses every core primitive it does not advertise without changing state",
     "requires": [],
+    "contract": "served",
     "observation": "Sends each unadvertised Core primitive at its pinned route and expects 405 capability-not-supported; the sample reads the same afterwards."
   }
 }

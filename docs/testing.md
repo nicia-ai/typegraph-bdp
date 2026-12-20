@@ -8,7 +8,7 @@ service and `BDP_TEST_POSTGRES_URL` set so every engine runs.
 | `pnpm build` and `pnpm typecheck` | Clean ESM and declaration build, strict source and test typing |
 | `pnpm lint` and `test/unit/eslint-guardrails.test.ts` | Type-aware lint and tests exercising the AST and layer restrictions |
 | `pnpm lint:docs`, `pnpm format:check`, `pnpm deadcode` | Markdown, formatting, and file, export, and dependency reachability |
-| `pnpm check:bdp` | Vendored bytes, normative clause ledger, formal/OpenAPI/JSON Schema projections, each implementation's derived outcomes, and collection of linked test evidence |
+| `pnpm check:bdp` | Vendored bytes, the package bundle against its manifest and sources, the requirement ledger, each implementation's derived outcomes, and collection of linked test evidence |
 | `pnpm test` | The shared HTTP conformance suite on every implementation, architectural boundaries, parsing properties, real SQLite and PGlite storage, and Nicia response fixtures |
 | `pnpm spec` and `test/unit/tla-conformance.test.ts` | Exhaustive model checking within configured bounds, invariant and temporal mutations, API and port action mappings, AST source lock, a projected phase graph, and actual storage traces on each engine, checked against every invariant and action property |
 

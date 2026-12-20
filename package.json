@@ -37,7 +37,7 @@
   },
   "files": [
     "dist",
-    "conformance/upstream/core.openapi.json",
+    "conformance/served/core.openapi.json",
     "conformance/upstream/LICENSE",
     "NOTICE"
   ],

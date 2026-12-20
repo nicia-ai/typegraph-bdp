@@ -1,51 +1,145 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "334454a4fbece71f7b3c6ec14532acecd91de4b7",
-  "canonicalSourceRevision": "4b47af726718a00be9849a635da90a55fabd6d26",
-  "version": "0.2.3",
-  "stage": "draft",
+  "commit": "b90946c40ce6e007353b3f1c3415de1852d59c9d",
+  "stage": "candidate",
+  "profile": "rc7-model-experiment",
   "files": [
     {
-      "path": "specs/src/core/core.lumen.md",
+      "path": "specs/src/protocol.lumen.md",
+      "local": "protocol.lumen.md",
+      "gitBlob": "3a0ef71308131be887ddf342555c34b72811c922",
+      "sha256": "df3c4c258a75b1c8879aad0ff9eac617dd6664e86efb22afddfa1cf782d5fd32",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/core/core.lumen.md",
       "local": "core.lumen.md",
-      "authority": "normative",
-      "gitBlob": "f7892643f09ec07a481a2639c6cfd1d9062da461",
-      "sha256": "5b6ce5f195e4ab17525e69a3c8347d90480407421389ef2a34e9125f0fd8f08c"
+      "gitBlob": "60f86d5288783862a3aadb15701cb58e7d10a6ed",
+      "sha256": "be4063b3a4b2f2a63c7cf515a64e36595a0b26fd4d881b9835d2daedf7ec5dda",
+      "role": "normative"
     },
     {
-      "path": "specs/generated/core.lumen",
-      "local": "core.lumen",
-      "authority": "extract",
-      "gitBlob": "9ea2789aaae92e9368d6c5c5997b1d2eedf19f80",
-      "sha256": "5226cc6dbe44231e1f5abbab4df9bcb880729d011b6d20276c163ae192a0b799"
+      "path": "specs/src/packages/core/wire.lumen.md",
+      "local": "wire.lumen.md",
+      "gitBlob": "459fb468387b10295754250ddd0553d04f00ee5f",
+      "sha256": "38a0d784bde6c4700dd573c4e3377d04d99acaa9043510152bea4ff455473e1f",
+      "role": "normative"
     },
     {
-      "path": "specs/src/bdp.md",
-      "local": "bdp.md",
-      "authority": "narrative",
-      "gitBlob": "2b02af7cf6b58bc69c67da65f0334f6e6e34cfca",
-      "sha256": "f1e236d4def9096291a4d5d567d4ca6d50fb099c7d247e5185c49afa3a1bbc79"
+      "path": "specs/src/packages/model/model.lumen.md",
+      "local": "model.lumen.md",
+      "gitBlob": "2f1e6684ebd2f0aa8de1c8c7de0fda5edc1c420f",
+      "sha256": "c7a0f8e326998131c09afe36c65f9115d4f8e120d764eba31ce3348fa8815781",
+      "role": "normative"
     },
     {
-      "path": "specs/generated/openapi/core.openapi.json",
-      "local": "core.openapi.json",
-      "authority": "generated",
-      "gitBlob": "6624a5f0348c8004a769744f182a4237033ed002",
-      "sha256": "4336fdd7ffb06c15fe852ca45dff5647f5b8c6ddbfcbe254d7d32277ae913db2"
+      "path": "specs/src/packages/model/values.lumen.md",
+      "local": "values.lumen.md",
+      "gitBlob": "71f57835ea9fe411332d471dc7cae40f9099ea78",
+      "sha256": "a4737bb792c951ad9be0f2fd53832ea73f69a7cd9e9116caff2930b2d5e4f70f",
+      "role": "normative"
     },
     {
-      "path": "specs/generated/schema/core.schema.json",
-      "local": "core.schema.json",
-      "authority": "generated",
-      "gitBlob": "baf9e84ebbe3c3c9734caee40a0f3537b6c35179",
-      "sha256": "2b6277a7bb1ee243525df6b03f480f78918b62f1ccf4576dc8d729dde457c715"
+      "path": "specs/src/packages/model/expressions.lumen.md",
+      "local": "expressions.lumen.md",
+      "gitBlob": "5baa2b0062491b4f7a4ffeef4fc66cc92290d766",
+      "sha256": "b728572805a9d0813ffab0d3d3f72cce4d8f557efa235233a76501e81ddb951b",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/model/distribution.lumen.md",
+      "local": "distribution.lumen.md",
+      "gitBlob": "bf02f3632fd40036a8e246f2c9d807405cc7c072",
+      "sha256": "ccfadd41c008631e19f6afc41abcbc6deb4308a0907645ed177f21cfb1ffff6a",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/stdlib/stdlib.lumen.md",
+      "local": "stdlib.lumen.md",
+      "gitBlob": "c82efec63af50cc08ef42406ca31d6b4cae136c1",
+      "sha256": "ad40a8d5d4d0ca9b051af1eefad7443e05c0a2633b1c31490e73cca4057b3e73",
+      "role": "normative"
+    },
+    {
+      "path": "specs/generated/set1/manifest.json",
+      "local": "set1/manifest.json",
+      "gitBlob": "615d27011a322ee500f19a40793eeddb37f6f012",
+      "sha256": "e13017c3c31513b365284dda3262f27610fbe88d9c2bf097f3b4f01cd9f82aa6",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/model.yaml",
+      "local": "set1/model.yaml",
+      "gitBlob": "a18c121cf6d64e97e3c69d338c787bca5f49c0b8",
+      "sha256": "9a9667f22c0eb8e20a7e26fa5d5aa63371a569a9072b3043721a91473ac12198",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/core.yaml",
+      "local": "set1/core.yaml",
+      "gitBlob": "f1e703217953320e604a6da25ec40586d8dc2149",
+      "sha256": "ea843caadbaa20bfdb6780244f0fec653ad4cd1543a039043bca3d4a7cf64170",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/stdlib.yaml",
+      "local": "set1/stdlib.yaml",
+      "gitBlob": "bf6c18fc77e5cc09c1341a9abcb2ec16ef931077",
+      "sha256": "0bca71f52105a9df101feddf4b9d456bb1f15644da4b088622530ea45394f2ee",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/set1.schema.json",
+      "local": "set1/set1.schema.json",
+      "gitBlob": "583de3fa1a87725a89f3c263487cd29bb556bf67",
+      "sha256": "1f9ca267d3d36fc6658cca2b1732f6256cbc1fe14a5ad40be51a8f4f39b76108",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/operations.json",
+      "local": "set1/operations.json",
+      "gitBlob": "9208e4bdea67975e7bc201ce1c4d5b7845d45e2e",
+      "sha256": "5852b79beb034149cfed405a77ba042679ac6e4ef8805d49fd756b53a2a75995",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/closure.json",
+      "local": "set1/closure.json",
+      "gitBlob": "4ae2547d7b7d272220f5d0dbf16ba040f44d0106",
+      "sha256": "56e56e34e9c730ed4eb24878166fad37cb107468919d0fd780ae1973b721e483",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/set1/schema-refs.json",
+      "local": "set1/schema-refs.json",
+      "gitBlob": "77298ecf11dd4e176e4dac87952c0bbc8031a48f",
+      "sha256": "d5f2096ab04b62e445ad34a5483dc526a307c275d7bbed194df27bd42554a2d9",
+      "role": "bundle"
     },
     {
       "path": "LICENSE",
       "local": "LICENSE",
-      "authority": "license",
       "gitBlob": "e47e3a488a78d44134ef3fe82d136d68a2cb3d45",
-      "sha256": "1bc5a9f778e62e7383078d5588aed7296f6e266934de1cb9bff35fc9ee240816"
+      "sha256": "1bc5a9f778e62e7383078d5588aed7296f6e266934de1cb9bff35fc9ee240816",
+      "role": "license"
     }
-  ]
+  ],
+  "served": {
+    "commit": "334454a4fbece71f7b3c6ec14532acecd91de4b7",
+    "version": "0.2.3",
+    "files": [
+      {
+        "path": "specs/generated/openapi/core.openapi.json",
+        "local": "core.openapi.json",
+        "gitBlob": "6624a5f0348c8004a769744f182a4237033ed002",
+        "sha256": "4336fdd7ffb06c15fe852ca45dff5647f5b8c6ddbfcbe254d7d32277ae913db2"
+      },
+      {
+        "path": "specs/generated/schema/core.schema.json",
+        "local": "core.schema.json",
+        "gitBlob": "baf9e84ebbe3c3c9734caee40a0f3537b6c35179",
+        "sha256": "2b6277a7bb1ee243525df6b03f480f78918b62f1ccf4576dc8d729dde457c715"
+      }
+    ]
+  }
 }

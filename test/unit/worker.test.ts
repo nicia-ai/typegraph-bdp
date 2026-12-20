@@ -30,7 +30,7 @@ import {
 const SERVICE_URL = "https://scope.example.test/bdp/";
 const TOKEN = "scope-test-token-0123456789abcdefghij";
 const VENDORED_OPENAPI = readFileSync(
-  new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
+  new URL("../../conformance/served/core.openapi.json", import.meta.url),
   "utf8",
 );
 const TRACED_CAUSE = "traced-cause";

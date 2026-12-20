@@ -242,7 +242,7 @@ async function main(): Promise<void> {
   try {
     const openapi = await guardLocal("BDP OpenAPI catalog", () =>
       readFile(
-        new URL("../conformance/upstream/core.openapi.json", import.meta.url),
+        new URL("../conformance/served/core.openapi.json", import.meta.url),
         "utf8",
       ),
     );

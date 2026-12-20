@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { jsonValueSchema } from "../../src/contracts.ts";
 import { parseJsonWith } from "../../src/parsing.ts";
+import { type Pin, pinSchema } from "./conformance-bundle.ts";
 
 // The conformance model shared by the suite and `scripts/check-bdp-pin.mjs`:
 // which implementations exist, what each advertises, where each registered check
@@ -24,83 +25,39 @@ export const nonblank = z.string().trim().min(1);
 const sha1 = z.string().regex(/^[0-9a-f]{40}$/u);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 
-// The vendored upstream sources this provider conforms to.
-export const pinSchema = z
-  .strictObject({
-    repository: z.literal("https://github.com/gastownhall/bdp"),
-    commit: sha1,
-    canonicalSourceRevision: sha1,
-    version: z.string().regex(/^\d+\.\d+\.\d+$/u),
-    stage: z.literal("draft"),
-    files: z
-      .array(
-        z
-          .strictObject({
-            path: nonblank,
-            local: z.enum([
-              "core.lumen.md",
-              "core.lumen",
-              "bdp.md",
-              "core.openapi.json",
-              "core.schema.json",
-              "LICENSE",
-            ]),
-            // The extract is the build's copy of the literate source's
-            // declarations, which carries their requirements line by line.
-            authority: z.enum([
-              "normative",
-              "extract",
-              "narrative",
-              "generated",
-              "license",
-            ]),
-            gitBlob: sha1,
-            sha256,
-          })
-          .readonly(),
-      )
-      .length(6)
-      .readonly(),
-  })
-  .readonly();
-
-// Traits a requirement can name that discovery does not advertise.
-const features = [
-  "authorization-view",
-  "bead-schemas",
-  "bead-types",
-  "operation-roles",
-  "provenance-principals",
-  "rate-limits",
-  "relationship-types",
-] as const;
-const featureNames = {
-  "authorization-view": "a per-resource authorization view",
-  "bead-schemas": "served BeadSchema values",
-  "bead-types": "served BeadType descriptors",
-  "operation-roles": "operation-specific authorization roles",
-  "provenance-principals": "provenance principals",
-  "rate-limits": "origin rate limits",
-  "relationship-types": "relationship types",
-} as const satisfies Readonly<Record<(typeof features)[number], string>>;
 // Conditions under which an implementation cannot run a check that applies to it.
 const limitSchema = z.enum(["concurrent-stores"]);
 type Limit = z.infer<typeof limitSchema>;
 
-const term = String.raw`(?:feature:[a-z-]+|(?:core|scope)(?:\.[A-Za-z]+)+(?:=[A-Za-z0-9-]+)?)`;
-// `core.create` is met when discovery advertises a value other than `false`;
-// `scope.revisionModel=versioned` when it advertises that value; `feature:x` when
-// the profile declares the trait. Alternatives separated by `|` meet it together.
-const requirementSchema = z
-  .string()
-  .regex(new RegExp(`^${term}(?:\\|${term})*$`, "u"));
-type Requirement = z.infer<typeof requirementSchema>;
+// A check requires what the served capabilities advertise: `core.create` is met
+// by a value other than `false`, `scope.revisionModel=versioned` by that value.
+// A ledger clause requires a scope trait, or something the implementation is to
+// offer under the pinned contract: the optional intrinsic `basis:changes`, the
+// operation `operation:core/create`, or `packages`. Alternatives separated by
+// `|` meet a requirement together.
+const trait = String.raw`scope(?:\.[A-Za-z]+)+(?:=[A-Za-z0-9-]+)?`;
+const served = String.raw`core(?:\.[A-Za-z]+)+(?:=[A-Za-z0-9-]+)?`;
+const targeted = String.raw`basis:[a-z]+|operation:[a-z]+\/[a-z]+|packages`;
+const requirement = (term: string) =>
+  z.string().regex(new RegExp(`^(?:${term})(?:\\|(?:${term}))*$`, "u"));
+const checkRequirementSchema = requirement(`${trait}|${served}`);
+const clauseRequirementSchema = requirement(`${trait}|${targeted}`);
+
+// What an implementation is to offer under the pinned contract beyond what that
+// contract requires of every scope.
+const targetSchema = z
+  .strictObject({
+    basis: z.array(nonblank).readonly(),
+    operations: z.array(nonblank).readonly(),
+    packages: z.boolean(),
+  })
+  .readonly();
 
 const profileSchema = z
   .strictObject({
     name: nonblank,
     capabilities: z.record(z.string(), jsonValueSchema).readonly(),
-    features: z.array(z.enum(features)).readonly(),
+    target: targetSchema,
     limits: z.partialRecord(limitSchema, nonblank).readonly(),
     // An environment variable without which this implementation's checks are not collected.
     gate: z
@@ -116,13 +73,16 @@ export const profilesSchema = z
 export type Profiles = z.infer<typeof profilesSchema>;
 
 const observation = nonblank;
+// A check that witnesses only the contract still served, and retires with it.
+const contract = z.literal("served").optional();
 const limits = z.array(limitSchema).nonempty().readonly().optional();
 // A case of the shared HTTP suite runs on every implementation that meets its requirements.
 const suiteEntrySchema = z
   .strictObject({
     case: nonblank,
-    requires: z.array(requirementSchema).readonly(),
+    requires: z.array(checkRequirementSchema).readonly(),
     limits,
+    contract,
     observation,
   })
   .readonly();
@@ -134,6 +94,7 @@ const namedEntrySchema = z
     test: nonblank,
     implementations: z.array(implementationSchema).nonempty().readonly(),
     limits,
+    contract,
     observation,
   })
   .readonly();
@@ -164,13 +125,15 @@ function advertised(capabilities: Profile["capabilities"], path: string) {
   return value;
 }
 
-function meetsTerm(profile: Profile, requirement: string): boolean {
-  if (requirement.startsWith("feature:"))
-    return profile.features.some(
-      (feature) => `feature:${feature}` === requirement,
-    );
-  const [path = "", expected] = requirement.split("=");
-  const value = advertised(profile.capabilities, path);
+function meetsTerm(profile: Profile, term: string): boolean {
+  const { target, capabilities } = profile;
+  if (term === "packages") return target.packages;
+  if (term.startsWith("basis:"))
+    return target.basis.some((name) => `basis:${name}` === term);
+  if (term.startsWith("operation:"))
+    return target.operations.some((name) => `operation:${name}` === term);
+  const [path = "", expected] = term.split("=");
+  const value = advertised(capabilities, path);
   if (expected === undefined) return value !== undefined && value !== false;
   return (
     (typeof value === "string" || typeof value === "boolean") &&
@@ -181,19 +144,17 @@ function meetsTerm(profile: Profile, requirement: string): boolean {
 // The first requirement the profile does not meet.
 export function unmetRequirement(
   profile: Profile,
-  requires: ReadonlyArray<Requirement>,
-): Requirement | undefined {
+  requires: ReadonlyArray<string>,
+): string | undefined {
   return requires.find(
-    (requirement) =>
-      !requirement.split("|").some((option) => meetsTerm(profile, option)),
+    (terms) => !terms.split("|").some((term) => meetsTerm(profile, term)),
   );
 }
 
-function describeUnmet(profile: Profile, requirement: Requirement): string {
-  const feature = features.find((name) => `feature:${name}` === requirement);
-  return feature === undefined ?
-      `${profile.name} does not advertise ${requirement}.`
-    : `${profile.name} has no ${featureNames[feature]}.`;
+function describeUnmet(profile: Profile, terms: string): string {
+  return terms.startsWith("scope.") ?
+      `${profile.name} does not advertise ${terms}.`
+    : `${profile.name} is not to offer ${terms}.`;
 }
 
 export type Applicability =
@@ -232,13 +193,16 @@ const shortfall = z
   .readonly();
 const located = {
   id: nonblank,
+  source: nonblank,
   lines: z.tuple([z.int().positive(), z.int().positive()]).readonly(),
   sha256,
   // Every implementation that does not meet these is outside the obligation.
-  requires: z.array(requirementSchema).nonempty().readonly().optional(),
+  requires: z.array(clauseRequirementSchema).nonempty().readonly().optional(),
   // Where one implementation's checks leave something else unverified.
   exceptions: z.partialRecord(implementationSchema, shortfall).optional(),
 };
+// What a clause still lacks, and the migration plan phase that supplies it.
+const unfinished = { phase: z.int().min(1).max(8), reason: nonblank };
 const evidence = z.array(evidenceIdSchema).nonempty().readonly();
 // The assessment of the registered checks wherever they run. `outside` marks a
 // clause that binds no origin server.
@@ -248,9 +212,9 @@ const obligationSchema = z.discriminatedUnion("status", [
     ...located,
     status: z.literal("partial"),
     evidence,
-    reason: nonblank,
+    ...unfinished,
   }),
-  z.strictObject({ ...located, status: z.literal("gap"), reason: nonblank }),
+  z.strictObject({ ...located, status: z.literal("gap"), ...unfinished }),
   z.strictObject({
     ...located,
     status: z.literal("outside"),
@@ -261,7 +225,6 @@ export type Obligation = z.infer<typeof obligationSchema>;
 export const ledgerSchema = z
   .strictObject({
     commit: sha1,
-    sources: z.strictObject({ declarations: nonblank, prose: nonblank }),
     obligations: z.array(obligationSchema.readonly()).nonempty().readonly(),
   })
   .readonly();
@@ -387,17 +350,16 @@ function readConformance<S extends z.ZodType>(
   return parsed.value;
 }
 
-// One definition of the pinned Core JSON Schema, as a validator.
+// One definition of the served Core JSON Schema, as a validator.
 export function coreSchema(definition: string): z.ZodType {
   const core = readConformance(
-    "upstream/core.schema.json",
+    "served/core.schema.json",
     z.looseObject({ $defs: z.record(z.string(), z.looseObject({})) }),
   );
   return z.fromJSONSchema({ ...core, $ref: `#/$defs/${definition}` });
 }
 
-export const readPin = (): z.output<typeof pinSchema> =>
-  readConformance("bdp-pin.json", pinSchema);
+export const readPin = (): Pin => readConformance("bdp-pin.json", pinSchema);
 export const readProfiles = (): Profiles =>
   readConformance("implementations.json", profilesSchema);
 export const readRegistry = (): Registry =>

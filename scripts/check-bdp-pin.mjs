@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -8,7 +8,11 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 
 import { parseJsonWith } from "../src/parsing.ts";
-import { harvest, hash, routeTable } from "./bdp-harvest.mjs";
+import {
+  bundleFaults,
+  pinSchema,
+  readCatalog,
+} from "../test/unit/conformance-bundle.ts";
 import {
   applicability,
   collectedName,
@@ -18,12 +22,12 @@ import {
   nonblank,
   outcomeOf,
   outcomeStatuses,
-  pinSchema,
   profilesSchema,
   registrySchema,
   SUITE_FILE,
   suiteName,
 } from "../test/unit/conformance-model.ts";
+import { harvest, hash } from "./bdp-harvest.mjs";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const vitest = fileURLToPath(
@@ -49,110 +53,68 @@ function readJson(text, schema, label) {
   return result.value;
 }
 
-function checkProjections({ source, routes, openapi, schema }) {
-  const formalOps = [
-    ...source.matchAll(/^\/\/\/ openapi = \{ operationId = "([^"]+)"(.*)$/gm),
-  ];
-  assert.ok(formalOps.length > 0, "missing formal OpenAPI annotations");
-  const projectedOps = Object.entries(openapi.paths).flatMap(
-    ([path, members]) =>
-      Object.entries(members).flatMap(([method, op]) =>
-        typeof op.operationId === "string" ?
-          [
-            [
-              op.operationId,
-              { method: method.toUpperCase(), path, responses: op.responses },
-            ],
-          ]
-        : [],
-      ),
-  );
+// Reads a pinned directory, refusing bytes that differ from the pin.
+function readPinned(directory, { commit, files }) {
   assert.equal(
-    new Set(projectedOps.map(([id]) => id)).size,
-    projectedOps.length,
-    "duplicate operation IDs",
+    new Set(files.map(({ local }) => local)).size,
+    files.length,
+    "duplicate pinned artifact",
   );
-  assert.deepEqual(
-    projectedOps.map(([id]) => id).sort(),
-    formalOps.map(([, id]) => id).sort(),
-  );
-  const projectedById = new Map(projectedOps);
-  for (const [, id, annotation] of formalOps) {
-    const { method, path, responses } = projectedById.get(id);
-    assert.deepEqual(
-      { method, path },
-      routes.get(id),
-      `${id} route projection`,
-    );
-    const statuses = [
-      ...annotation.matchAll(/\bstatus = (?:\[([^\]]*)\]|(\d{3}))/g),
-    ].flatMap(([, array, scalar]) =>
-      scalar === undefined ?
-        array.split(",").map((status) => status.trim())
-      : [scalar],
-    );
-    assert.deepEqual(
-      Object.keys(responses).sort(),
-      statuses.sort(),
-      `${id} status projection`,
-    );
-    for (const [status, response] of Object.entries(responses)) {
-      if (Number(status) < 400) continue;
-      const reply = id === "call" && status === "409";
-      const mediaType = reply ? "application/json" : "application/problem+json";
-      const shape = reply ? "Reply" : "Problem";
+  const contents = new Map(
+    files.map((file) => {
+      const bytes = readFileSync(join(directory, file.local));
       assert.equal(
-        response.content?.[mediaType]?.schema?.$ref,
-        `#/components/schemas/${shape}`,
-        `${id}/${status} body projection`,
+        hash(bytes),
+        file.sha256,
+        `${file.local} SHA-256 drift from ${commit}`,
       );
-    }
-  }
-  const codeDeclaration = /^type ProblemCode is (.+)$/m.exec(source);
-  assert.ok(codeDeclaration, "missing formal ProblemCode");
-  const codes = [...codeDeclaration[1].matchAll(/"([^"]+)"/g)].map(
-    ([, code]) => code,
+      const blob = Buffer.concat([
+        Buffer.from(`blob ${bytes.length}\0`),
+        bytes,
+      ]);
+      assert.equal(
+        hash(blob, "sha1"),
+        file.gitBlob,
+        `${file.local} Git blob drift`,
+      );
+      return [file.local, bytes.toString("utf8")];
+    }),
   );
-  assert.deepEqual(openapi.components.schemas.ProblemCode.enum, codes);
-  assert.deepEqual(schema.$defs.ProblemCode.enum, codes);
+  const present = readdirSync(directory, {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(directory, join(entry.parentPath, entry.name)));
+  assert.deepEqual(
+    present.filter((local) => !contents.has(local)),
+    [],
+    "vendored artifact missing from the pin",
+  );
+  return contents;
+}
 
-  const openUnions = [
-    ...source.matchAll(/^\/\/\/ jsonschema = \{ open = true \}\ntype (\w+)/gm),
-  ].map(([, name]) => name);
-  assert.deepEqual(openUnions, ["IdentityBasis", "Outcome"]);
-  for (const projection of [openapi.components.schemas, schema.$defs]) {
-    const basis = projection.IdentityBasis.oneOf;
-    const outcome = projection.Outcome.oneOf;
-    assert.deepEqual(basis.at(-1), {
-      type: "string",
-      not: { enum: basis.slice(0, -1).map((arm) => arm.const) },
-    });
-    assert.deepEqual(outcome.at(-1), {
-      type: "object",
-      required: ["kind"],
-      properties: {
-        kind: {
-          type: "string",
-          not: { enum: ["success", "failure", "fault", "canceled"] },
-        },
-      },
-    });
-    assert.deepEqual(projection.SortKey.properties.direction.enum, [
-      "asc",
-      "desc",
-    ]);
-    assert.deepEqual(projection.SortKey.required, ["field"]);
-  }
-  assert.ok(
-    openapi.paths["/-/enumerate"].get.parameters.some(
-      (parameter) =>
-        parameter.name === "sort" &&
-        parameter.in === "query" &&
-        parameter.required === false,
-    ),
-    "missing optional enumerate sort query projection",
+// A target or a clause may name only what the pinned contract publishes.
+function checkTargets({ ledger, profiles, catalog }) {
+  const published = new Set([
+    ...catalog.intrinsics.map((name) => `basis:${name}`),
+    ...catalog.operations.map((name) => `operation:${name}`),
+  ]);
+  const named = [
+    ...Object.values(profiles).flatMap(({ target }) => [
+      ...target.basis.map((name) => `basis:${name}`),
+      ...target.operations.map((name) => `operation:${name}`),
+    ]),
+    ...ledger.obligations
+      .flatMap(({ requires = [] }) => requires)
+      .flatMap((terms) => terms.split("|"))
+      .filter((term) => /^(?:basis|operation):/.test(term)),
+  ];
+  assert.deepEqual(
+    [...new Set(named)].filter((term) => !published.has(term)),
+    [],
+    "named but not published as optional by the pinned contract",
   );
-  return projectedOps.length;
 }
 
 function checkLedger(ledger, registry, profiles) {
@@ -194,10 +156,14 @@ function checkLedger(ledger, registry, profiles) {
       `the evidence for ${obligation.id} runs on no implementation it binds`,
     );
   }
+  // A check that witnesses no pinned clause must say that it tests only the
+  // contract still served.
   assert.deepEqual(
+    Object.keys(registry)
+      .filter((id) => registry[id].contract !== "served")
+      .sort(),
     [...used].sort(),
-    Object.keys(registry).sort(),
-    "unused evidence registry entry",
+    "evidence must witness a pinned clause or be marked served, not both",
   );
   return counts;
 }
@@ -290,65 +256,30 @@ const pin = readJson(
   pinSchema,
   "BDP source lock",
 );
-assert.equal(
-  new Set(pin.files.map(({ local }) => local)).size,
-  pin.files.length,
-  "duplicate pinned artifact",
+const files = readPinned(dirname, pin);
+readPinned(join(repoRoot, "conformance/served"), pin.served);
+assert.match(files.get("protocol.lumen.md"), /^status: candidate$/mu);
+assert.deepEqual(bundleFaults({ pin, files }), [], "inconsistent bundle");
+const catalog = readCatalog(files);
+const requirements = harvest(
+  pin.files
+    .filter(({ role }) => role === "normative")
+    .map(({ local }) => ({ local, text: files.get(local) })),
 );
-const assets = new Map();
-for (const file of pin.files) {
-  const bytes = readFileSync(join(dirname, file.local));
-  assert.equal(
-    hash(bytes),
-    file.sha256,
-    `${file.local} SHA-256 drift from ${pin.commit}`,
-  );
-  const blob = Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes]);
-  assert.equal(
-    hash(blob, "sha1"),
-    file.gitBlob,
-    `${file.local} Git blob drift`,
-  );
-  assets.set(file.local, bytes.toString("utf8"));
-}
-assert.match(
-  assets.get("bdp.md"),
-  new RegExp(`^version: "${pin.version.replaceAll(".", "\\.")}"$`, "m"),
-);
-assert.match(assets.get("bdp.md"), /^status: draft$/mu);
-const openapi = readJson(
-  assets.get("core.openapi.json"),
-  z.looseObject({
-    info: z.object({ version: z.string() }),
-    paths: z.record(z.string(), z.record(z.string(), z.unknown())),
-    components: z.object({ schemas: z.record(z.string(), z.unknown()) }),
-  }),
-  "the pinned OpenAPI artifact",
-);
-const schema = readJson(
-  assets.get("core.schema.json"),
-  z.looseObject({
-    $defs: z.record(z.string(), z.unknown()),
-  }),
-  "the pinned JSON Schema artifact",
-);
-assert.equal(openapi.info.version, pin.version);
-const source = assets.get("core.lumen");
-const prose = assets.get("core.lumen.md");
-const opportunities = harvest({ declarations: source, prose });
 const ledger = readJson(
   readFileSync(obligationsPath, "utf8"),
   ledgerSchema,
   "BDP obligation ledger",
 );
 assert.equal(ledger.commit, pin.commit);
-assert.deepEqual(ledger.sources, {
-  declarations: pin.files.find(({ local }) => local === "core.lumen").path,
-  prose: pin.files.find(({ local }) => local === "core.lumen.md").path,
-});
 assert.deepEqual(
-  ledger.obligations.map(({ id, lines, sha256 }) => ({ id, lines, sha256 })),
-  opportunities,
+  ledger.obligations.map(({ id, source, lines, sha256 }) => ({
+    id,
+    source,
+    lines,
+    sha256,
+  })),
+  requirements,
   "review changed or unmapped BDP obligations",
 );
 const registry = readJson(
@@ -361,14 +292,16 @@ const profiles = readJson(
   profilesSchema,
   "BDP implementation profiles",
 );
+checkTargets({ ledger, profiles, catalog });
 const counts = checkLedger(ledger, registry, profiles);
 const collection = checkCollection(registry, profiles);
-const operations = checkProjections({
-  source,
-  routes: routeTable(prose),
-  openapi,
-  schema,
-});
+const open = Map.groupBy(
+  ledger.obligations.filter(({ phase }) => phase !== undefined),
+  ({ phase }) => phase,
+);
+const phases = [...open.keys()]
+  .sort((left, right) => left - right)
+  .map((phase) => `phase ${phase}: ${open.get(phase).length}`);
 const outcomes = implementations.map((name) => {
   const count = counts[name];
   return `${profiles[name].name}: ${count.covered} covered, ${count.partial} partial, ${count.gap} gaps, ${count["not-applicable"]} not applicable`;
@@ -377,9 +310,14 @@ const skipped = collection.skipped.map(
   (name) =>
     `${profiles[name].name} checks not collected: ${profiles[name].gate} is unset\n`,
 );
+const servedOnly = Object.values(registry).filter(
+  ({ contract }) => contract === "served",
+).length;
 process.stdout.write(
-  `BDP ${pin.version} ${pin.stage} ${pin.commit}: ${pin.files.length} artifacts, ${opportunities.length} obligations, ${operations} operation projections verified\n` +
+  `BDP ${pin.profile} ${pin.stage} ${pin.commit}: ${pin.files.length} artifacts, ${requirements.length} obligations, ${catalog.operations.length} operations verified\n` +
+    `Routes still serve ${pin.served.version} at ${pin.served.commit}\n` +
     outcomes.map((line) => `${line}\n`).join("") +
-    `${Object.keys(registry).length} registered checks, ${collection.collected} collected tests\n` +
+    `Unfinished obligations by plan phase: ${phases.join(", ")}\n` +
+    `${Object.keys(registry).length} registered checks (${servedOnly} for the served contract only), ${collection.collected} collected tests\n` +
     skipped.join(""),
 );

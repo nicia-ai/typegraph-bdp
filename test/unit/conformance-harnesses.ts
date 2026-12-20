@@ -139,7 +139,7 @@ const typegraphHarnesses: ReadonlyArray<Harness> = storageEngines.map(
 const WORKER_TOKEN = "conformance-test-token-0123456789abcdef";
 // The Worker serves the vendored document's bytes.
 const WORKER_OPENAPI = readFileSync(
-  new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
+  new URL("../../conformance/served/core.openapi.json", import.meta.url),
   "utf8",
 );
 
