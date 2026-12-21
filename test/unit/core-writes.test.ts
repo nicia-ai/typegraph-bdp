@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
 import { LIMITS } from "../../src/contracts.ts";
-import { succeed, valueOf as inner } from "../../src/engine/implementation.ts";
+import {
+  type Implementation,
+  succeed,
+  valueOf as inner,
+} from "../../src/engine/implementation.ts";
 import { ok, requireDefined } from "../../src/result.ts";
 import {
   core,
@@ -298,6 +302,19 @@ describe("a host operation", () => {
     parameters: { titles: { type: "array", items: { type: "string" } } },
     success: { type: "array", items: { type: "string" } },
   };
+  const edits = {
+    parameters: { target: { type: "string" }, value: { type: "any" } },
+  };
+  // Merges a value into a body through one of the context's updates.
+  const merging = (write: "update" | "maintain"): Implementation => ({
+    prepare: ({ arguments: { target = null, value = null } }) =>
+      ok((context) =>
+        context[write]({
+          target: { id: target },
+          body: { kind: "merge", value },
+        }),
+      ),
+  });
   let store: Store;
   beforeAll(async () => {
     store = await engine.open({
@@ -311,9 +328,13 @@ describe("a host operation", () => {
               declines: { failure: { type: "string" } },
               misdeclines: { failure: { type: "string" } },
               undeclared: {},
+              assigns: edits,
+              maintains: edits,
             },
           },
           operations: {
+            assigns: merging("update"),
+            maintains: merging("maintain"),
             split: {
               prepare: ({ arguments: { titles } }) =>
                 ok(async (context) => {
@@ -394,6 +415,30 @@ describe("a host operation", () => {
       ok: false,
       error: { code: "resource-not-found" },
     });
+  });
+
+  it("sets service-only members of its own package's types and no other's", async () => {
+    valueOf(await create(store, "Ticket", "kept"));
+    valueOf(
+      await create(store, "Comment", "remark", {
+        title: undefined,
+        target: { id: "kept" },
+        body: "text",
+      }),
+    );
+    const closing = { target: "kept", value: { closedAt: "then" } };
+    expect(success(await run("assigns", closing)).outcome).toMatchObject({
+      kind: "fault",
+      problem: { code: "validation-failed" },
+    });
+    expect(valueOf(await run("maintains", closing))).toMatchObject({
+      body: { closedAt: "then" },
+    });
+    const before = (await wholeLog(store)).length;
+    await expect(
+      run("maintains", { target: "remark", value: { author: "someone" } }),
+    ).rejects.toThrow(/its own package's types/u);
+    expect(await wholeLog(store)).toHaveLength(before);
   });
 
   it("commits nothing it staged when it declines or breaks its own signature", async () => {

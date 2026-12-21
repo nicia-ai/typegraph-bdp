@@ -87,6 +87,10 @@ A `HostPackage` (`implementation.ts`) is a distribution with the code its declar
 - `relationshipTags` says which concrete relationship each `kind` tag selects, where a type links to an abstract family.
 - `writes` completes the Core writes of a type that registers no operation for them.
 
+Inside its Call an operation reads and writes through `OperationContext`. `create`, `update` and `delete` are Core
+writes as a caller would make them. `maintain` updates a resource of the package's own types and may set members only
+the service writes; the operation answers for that type's rules.
+
 `src/packages/<name>/` holds each built-in package this way: `distribution.json` generated from the pinned YAML by
 `pnpm packages`, `types.ts`, `computed.ts`, `writes.ts` and `index.ts`. An operation missing from its `operations` record
 is installed through `src/packages/pending.ts` and refuses every Call with `capability-not-supported`.

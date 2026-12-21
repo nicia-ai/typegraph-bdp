@@ -60,6 +60,7 @@ export type PlannedWrite = Readonly<{
   arguments: Metadata;
 }>;
 
+// Whose edit it is, which decides the members it may set.
 type Origin = "caller" | "service";
 
 const refuse = (code: Fault["code"], detail: string): Result<never, Fault> =>
@@ -269,6 +270,7 @@ export function completeState(
 export async function planUpdate(
   workspace: Workspace,
   args: Metadata,
+  origin: Origin = "caller",
 ): Promise<Result<PlannedWrite, Fault>> {
   const parsed = parseWith(updateArgumentsSchema, args);
   if (!parsed.ok) return invalid(parsed.error);
@@ -301,13 +303,13 @@ export async function planUpdate(
   const { current } = next;
   const definition = writtenDefinition(workspace, { current, update });
   if (!definition.ok) return definition;
-  // Edits are checked as the caller wrote them, before an implementation can
+  // Edits are checked as they were written, before an implementation can
   // complete them with members only the service writes.
   const checked = editedState(workspace, {
     update,
     current,
     definition: definition.value,
-    origin: "caller",
+    origin,
   });
   if (!checked.ok) return checked;
   return ok({

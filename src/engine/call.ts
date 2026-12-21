@@ -183,7 +183,7 @@ export async function executeCall(
   const action = registeredAction(session.installation.catalog, operation.id);
   const settlement =
     action === undefined ?
-      await run(contextOf(session, undefined))
+      await run(contextOf(session, { authority: operation.authority }))
     : await runWrite(session, { action, args, named: operation.id });
   if (settlement.kind === "fault" || settlement.kind === "canceled")
     return settlement;
@@ -236,9 +236,10 @@ function registeredAction(
 
 function contextOf(
   session: Session,
-  plan: PlannedWrite | undefined,
+  running: Readonly<{ authority: string | undefined; plan?: PlannedWrite }>,
 ): OperationContext {
   const { installation, workspace } = session;
+  const { authority, plan } = running;
   const { catalog } = installation;
   return {
     catalog,
@@ -259,6 +260,7 @@ function contextOf(
     create: (args) => runWrite(session, { action: "create", args }),
     update: (args) => runWrite(session, { action: "update", args }),
     delete: (args) => runWrite(session, { action: "delete", args }),
+    maintain: (args) => maintain(workspace, { args, authority }),
     proceed: async (args) =>
       plan === undefined ?
         faulted({
@@ -267,6 +269,29 @@ function contextOf(
         })
       : settle(await plan.proceed(args)),
   };
+}
+
+// An update by the package that owns the type, with the service's authority over
+// that type's members.
+async function maintain(
+  workspace: Workspace,
+  input: Readonly<{ args: Metadata; authority: string | undefined }>,
+): Promise<Settlement> {
+  const { args, authority } = input;
+  const planned = await planUpdate(workspace, args, "service");
+  if (!planned.ok) return faulted(planned.error);
+  const { action, definition, proceed } = planned.value;
+  const owned =
+    definition.kind === "installed" &&
+    [definition.type.type, ...definition.type.supertypes].some(
+      (type) => type.authority === authority,
+    );
+  if (!owned || action !== "update")
+    throw new AppError(
+      "internal",
+      "An operation may maintain only live resources of its own package's types",
+    );
+  return settle(await proceed(args));
 }
 
 // Plans a write and hands it to the operation its resulting type registers.
@@ -287,19 +312,27 @@ async function runWrite(
     });
   const { catalog, implementations } = installation;
   const selected = registeredWrite(session, plan, plan.action);
+  const hosted =
+    selected === undefined ? hostedWrite(session, plan) : undefined;
+  if (selected === undefined && hosted === undefined)
+    return settle(await plan.proceed(plan.arguments));
   const implementation =
     selected === undefined ?
-      hostedWrite(session, plan)
+      hosted?.implementation
     : implementations.get(selected);
-  if (selected === undefined && implementation === undefined)
-    return settle(await plan.proceed(plan.arguments));
+  const authority =
+    selected === undefined ?
+      hosted?.authority
+    : catalog.operations.get(selected)?.authority;
   if (implementation === undefined)
     return faulted({
       code: "temporarily-unavailable",
       detail: `${selected} is registered but unavailable`,
     });
   const run = implementation.prepare({ arguments: plan.arguments, catalog });
-  return run.ok ? run.value(contextOf(session, plan)) : faulted(run.error);
+  return run.ok ?
+      run.value(contextOf(session, { authority, plan }))
+    : faulted(run.error);
 }
 
 // What the host carries out a type's write with where the type registers no
@@ -307,12 +340,15 @@ async function runWrite(
 function hostedWrite(
   { installation }: Session,
   { definition, action }: PlannedWrite,
-): Implementation | undefined {
+):
+  | Readonly<{ implementation: Implementation; authority: string | undefined }>
+  | undefined {
   if (definition.kind !== "installed") return undefined;
   const { type, supertypes } = definition.type;
   for (const item of [type, ...supertypes]) {
     const found = installation.writes.get(typeKey(item))?.[action];
-    if (found !== undefined) return found;
+    if (found !== undefined)
+      return { implementation: found, authority: item.authority };
   }
   return undefined;
 }

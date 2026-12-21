@@ -548,6 +548,28 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
     });
   });
 
+  it("adds no edge to the graph for a computed inverse", async () => {
+    await withStore(opened(), async (store) => {
+      await create(store, "Epic", "epic", issue("Epic"));
+      await create(
+        store,
+        "Task",
+        "child",
+        issue("Child", { parent: { id: "epic" } }),
+      );
+      const reached = async (root: string) =>
+        z
+          .looseObject({ edges: z.array(z.unknown()) })
+          .parse(
+            valueOf(
+              await stdlib(store, "graph", { roots: [{ id: root }], depth: 1 }),
+            ),
+          ).edges;
+      expect(await reached("child")).toHaveLength(1);
+      expect(await reached("epic")).toEqual([]);
+    });
+  });
+
   it("guards a write with the computed state its transaction sees", async () => {
     await withStore(opened(), async (store) => {
       await create(store, "Task", "t", issue("T"));
