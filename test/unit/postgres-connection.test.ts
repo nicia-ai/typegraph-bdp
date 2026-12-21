@@ -16,6 +16,8 @@ import { requireDefined } from "../../src/result.ts";
 import { postgresDatabases } from "./storage-engines.ts";
 
 const LOOPBACK = "127.0.0.1";
+// As many as the pool holds, so that together they borrow every connection.
+const READS_AFTER_DROP = 10;
 const AUTHENTICATION_OK = message("R", Buffer.from([0, 0, 0, 0]));
 const READY_FOR_QUERY = message("Z", Buffer.from("I"));
 // The answer to any query that returns no rows, sent as an extended query.
@@ -208,6 +210,18 @@ describe("a PostgreSQL store's connections", () => {
         });
         for (const report of reports)
           expect(report.error).toBeInstanceOf(UpstreamError);
+        // The server ended them all at once, and a read can still borrow one
+        // whose end has yet to arrive. That read fails, and costs the pool it.
+        const reads = await Promise.all(
+          Array.from({ length: READS_AFTER_DROP }, () =>
+            store.get({ id: missing }).catch((error: unknown) => error),
+          ),
+        );
+        expect(
+          reads.filter(
+            (read) => read instanceof Error && !(read instanceof UpstreamError),
+          ),
+        ).toStrictEqual([]);
         expect(await store.get({ id: missing })).toMatchObject({
           ok: false,
           error: { code: "resource-not-found" },
