@@ -1,4 +1,59 @@
 {
+  "annotation.adds": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > applies each label once and gives back the application already there",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.cascade": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > retires annotations with their target, once the caller agrees",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.comments": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > appends comments attributed to their actor and lists them in order",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.concurrent-adds": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > gives two concurrent adds of a label one application",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.import": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > refuses a file that repeats a label or splits a thread",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.limit": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > refuses a whole result past the installed maximum",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.new-application": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > allocates a new application after one is retired",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.propagates": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > propagates a label to direct children only",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.removes": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > removes labels by exact name or literal prefix from the named targets",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.renames": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > renames a label across issues, merging into a destination left as it is",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "annotation.restricted-cascade": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > refuses to cascade past a link another resource still holds",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
   "changes-stream.reads-in-page-sized-batches": {
     "file": "test/unit/changes-stream.test.ts",
     "test": "the change log over a stubbed store > reads in page-sized batches through the head its first batch observed",
@@ -13,6 +68,61 @@
     "file": "test/unit/changes-stream.test.ts",
     "test": "the change log over a stubbed store > stops after the requested number of events, across batches",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "computed.blocking": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > follows blocking through dependencies, gates and parents",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.dangling-successor": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > refuses a pinned memory whose replacement is gone, and lists the rest",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.deferred": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > withholds deferred work and what sits under it from ready",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.guards": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > guards a write with the computed state its transaction sees",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.inverses": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > inverts a constraint's requirements and containment",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.never-stored": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > neither stores, exports nor accepts a computed value",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.no-edge": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > adds no edge to the graph for a computed inverse",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.pinned": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > computes a pinned revision from the store as it now stands",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.reads": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > lists, filters, sorts, counts and selects by a computed property",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.rollups": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > serves an issue's parent, children, rollups and provenance",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.successors": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > walks a memory's replacements to the last one",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
   "control-plane.serves-stores-below-https-paths": {
     "file": "test/unit/control-plane.test.ts",
@@ -359,6 +469,71 @@
     "test": "importing into {name} > round-trips the whole history, deletions and revivals included",
     "implementations": ["sqlite", "pglite", "postgres"]
   },
+  "issue.claim-kept": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > keeps another actor's claim through generic edits and deferral",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.claim-next": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > claims the most urgent unassigned ready issue",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.closing": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > closes only what is free to close, whichever way it is asked",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.dependency": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > stores one dependency per pair in the issue that depends",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.lease": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > claims, renews, releases and expires a lease",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.mutual": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > changes both ends of relates-to, or neither",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.opposite-adds": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > lets only one of two opposite adds commit",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.reads": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > reads dependencies, related issues, trees and direct blockers",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.ready": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > lists ready and blocked work, and summarizes both",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.reclaims": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > reclaims expired leases that match a filter",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.removal": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > removes a parent by its endpoints, and keeps a target that is linked",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.retyped": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > starts the workflow for a bead that becomes an issue",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.stamps": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > stamps the service's own time on a close, and clears it on reopening",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
   "markdown.escapes-every-ascii-punctuation-character": {
     "file": "test/unit/markdown.test.ts",
     "test": "a reference address > escapes every ASCII punctuation character and collapses line breaks",
@@ -526,6 +701,51 @@
       "graph",
       "nicia"
     ]
+  },
+  "memory.concurrent": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > lets only one of two edits that would close a circle commit",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.constraints": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > walks requirements and containment as separate graphs",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.dangling": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > lets a citation outlive what it cites, and restores it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.governance": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > starts from a subject's own obligations and follows what they require",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.keys": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > remembers, recalls, searches and forgets by key",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.long-chain": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > refuses a chain too long to give whole, unless a depth cuts it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.reference-owner": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > keeps a reference in the one memory that owns it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.separate-graphs": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > keeps replacement and containment acyclic apart, on plain edits too",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.supersession": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > replaces a memory once, and never in a circle",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
   "nicia.offers-show-alone-brain-key": {
     "file": "test/unit/nicia.test.ts",
@@ -1404,6 +1624,18 @@
     "case": "routes at the action fence and refuses an encoded separator",
     "requires": []
   },
+  "suite.annotations": {
+    "case": "labels and comments on an issue once each, and retires them with it on consent",
+    "requires": [
+      "basis:call",
+      "basis:show",
+      "operation:core/create",
+      "operation:core/delete",
+      "operation:annotation/addLabels",
+      "operation:annotation/addComment",
+      "operation:annotation/listComments"
+    ]
+  },
   "suite.call-fault-status": {
     "case": "answers a Call that faulted with its problem status and a Reply",
     "requires": ["basis:call", "operation:core/create"]
@@ -1473,6 +1705,19 @@
     "case": "pages its indexes through absolute links, in the format each page was read",
     "requires": []
   },
+  "suite.issue-workflow": {
+    "case": "claims the ready issue for one actor, and frees what it blocks by closing it",
+    "requires": [
+      "basis:call",
+      "basis:show",
+      "operation:core/create",
+      "operation:issue/addDependency",
+      "operation:issue/listReadyWork",
+      "operation:issue/claimNextIssue",
+      "operation:issue/claimIssue",
+      "operation:issue/closeIssue"
+    ]
+  },
   "suite.list-pages": {
     "case": "pages a List up to its limit",
     "requires": ["basis:list"]
@@ -1492,6 +1737,17 @@
       "basis:changes",
       "basis:call",
       "operation:core/delete"
+    ]
+  },
+  "suite.memory-links": {
+    "case": "remembers by key and replaces a memory once",
+    "requires": [
+      "basis:call",
+      "basis:show",
+      "operation:core/create",
+      "operation:memory/remember",
+      "operation:memory/supersedeMemory",
+      "operation:memory/getSuccessorChain"
     ]
   },
   "suite.method-allow": {

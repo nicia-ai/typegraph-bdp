@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LIMITS, resourceSchema } from "../../src/contracts.ts";
 import { exported, idOf } from "./core-calls.ts";
 import { idsIn, issue, ref, type Scope, withScope } from "./package-calls.ts";
 import { storageEngines, success } from "./storage-engines.ts";
@@ -45,6 +46,13 @@ describe.each(storageEngines)("memory operations in $name", (engine) => {
         expect(
           await refusal("memory/supersedeMemory", supersede(old, next)),
         ).toBe(error);
+      // A pin guards the memory that would change.
+      expect(
+        await refusal("memory/supersedeMemory", {
+          old: { id: "c", rev: "stale" },
+          new: ref("x"),
+        }),
+      ).toBe("revision-mismatch");
       expect(await changed()).toEqual([]);
       expect(await body("a")).toMatchObject({ current: ref("c") });
       expect(
@@ -273,6 +281,12 @@ describe.each(storageEngines)("memory operations in $name", (engine) => {
       expect(success(await store.get({ id: idOf("p") }))).toMatchObject({
         type: "Policy",
       });
+      expect(
+        await refusal("core/create", {
+          type: "Constraint",
+          body: { body: "" },
+        }),
+      ).toBe("validation-failed");
       await create("Task", "t", issue("T"));
       for (const member of ["recall", "forget"])
         expect(await refusal(`memory/${member}`, { key: ref("t") })).toBe(
@@ -292,6 +306,99 @@ describe.each(storageEngines)("memory operations in $name", (engine) => {
       expect(
         await value("memory/remember", { title: "Back", key: ref("two") }),
       ).toEqual({ title: "Back", body: "" });
+    });
+  });
+
+  it("refuses a chain too long to give whole, unless a depth cuts it", async () => {
+    await withScope(engine, async (scope) => {
+      const { refusal, create, store } = scope;
+      const { type, authority } = await create("Memory", "end", { body: "" });
+      const last = LIMITS.resultMaximum;
+      const report = success(
+        await store.import({
+          history: false,
+          conflict: "fail",
+          dryRun: false,
+          records: Array.from({ length: last + 1 }, (_, index) =>
+            resourceSchema.parse({
+              id: { id: `m${index}` },
+              type,
+              authority,
+              body: {
+                body: "",
+                supersededBy: ref(index === last ? "end" : `m${index + 1}`),
+              },
+            }),
+          ),
+        }),
+      );
+      expect(report.conflicts).toEqual([]);
+      expect(
+        await refusal("memory/getSuccessorChain", { root: ref("m0") }),
+      ).toBe("limit-exceeded");
+      for (const [root, args, length] of [
+        ["m1", {}, last],
+        ["m0", { depth: 2 }, 2],
+      ] as const)
+        expect(
+          await listed(scope, "getSuccessorChain", {
+            root: ref(root),
+            ...args,
+          }),
+        ).toHaveLength(length);
+    });
+  });
+
+  it("keeps replacement and containment acyclic apart, on plain edits too", async () => {
+    await withScope(engine, async (scope) => {
+      const { merge, create, value, body } = scope;
+      await create("Policy", "p", { body: "" });
+      await create("Scenario", "s", { body: "" });
+      expect(await merge("p", { supersededBy: ref("s") })).toMatchObject({
+        kind: "success",
+      });
+      expect(await merge("s", { supersededBy: ref("p") })).toMatchObject({
+        problem: { code: "referential-integrity" },
+      });
+      // The other graph may run the opposite way.
+      await value("memory/createSubrequirement", {
+        parent: ref("p"),
+        child: ref("s"),
+      });
+      expect(await body("s")).toMatchObject({ subrequirementOf: ref("p") });
+      for (const id of ["s", "p"])
+        expect(await scope.refusal("core/delete", { target: ref(id) })).toBe(
+          "referential-integrity",
+        );
+      for (const edit of [
+        { title: "" },
+        { status: "" },
+        { requirements: [ref("s"), ref("s")] },
+      ])
+        expect(await merge("p", edit)).toMatchObject({
+          problem: { code: "validation-failed" },
+        });
+    });
+  });
+
+  it("lets only one of two edits that would close a circle commit", async () => {
+    await withScope(engine, async (scope) => {
+      await memories(scope, "a", "b");
+      const settled = await Promise.all(
+        [
+          ["a", "b"],
+          ["b", "a"],
+        ].map(([old = "", next = ""]) =>
+          scope.outcome("memory/supersedeMemory", {
+            old: ref(old),
+            new: ref(next),
+          }),
+        ),
+      );
+      expect(settled.map(({ kind }) => kind).toSorted()).toEqual([
+        "failure",
+        "success",
+      ]);
     });
   });
 });

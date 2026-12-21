@@ -138,7 +138,7 @@ export const distinct = (
 export function reached(
   root: LiveResource,
   step: (resource: LiveResource) => ReadonlyArray<LiveResource>,
-  depth: number = Number.POSITIVE_INFINITY,
+  depth = Number.POSITIVE_INFINITY,
 ): ReadonlyArray<LiveResource> {
   const seen = new Set([root.id.id]);
   const found: LiveResource[] = [];

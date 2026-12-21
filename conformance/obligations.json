@@ -970,9 +970,13 @@
       "status": "partial",
       "evidence": [
         "core-writes.fills-creation-defaults-names-authority",
-        "core-writes.refuses-computed-source"
+        "core-writes.refuses-computed-source",
+        "computed.pinned",
+        "computed.reads",
+        "computed.guards",
+        "computed.never-stored"
       ],
-      "reason": "Tests show a computed link source in the representation and refuse writing it. None checks that computed values stay out of revision identity and history, or that list, query, count and guard predicates see computed values. Graph and nicia install no computed property."
+      "reason": "The response validator of a read whose computed values alone have changed is not tested."
     },
     {
       "id": "core-show-get",
@@ -1025,8 +1029,8 @@
       "lines": [303, 307],
       "sha256": "501a3d55ee181883a28119f1c9c011b40ce5838a6bc50cc86f16cd9742a400c7",
       "requires": ["operation:core/list"],
-      "status": "gap",
-      "reason": "No test filters or sorts core/list on a computed field. The operation reads resources with computed values applied (src/engine/call.ts:258-261)."
+      "status": "covered",
+      "evidence": ["computed.reads"]
     },
     {
       "id": "core-list-limits",
@@ -1207,9 +1211,12 @@
       "evidence": [
         "core-writes.restricts-retirement-while-incoming-link",
         "package-installation.refuses-relationship-with-cascading-delete",
-        "suite.tombstone"
+        "suite.tombstone",
+        "annotation.cascade",
+        "annotation.restricted-cascade",
+        "annotation.limit"
       ],
-      "reason": "No test checks that a committed delete returns tombstone pins. No package can declare a deletion policy, so dependent traversal, deduplication, a registered delete run once and traversal limits are never exercised."
+      "reason": "Deletion policy belongs to the built-in packages, and none of their types registers a delete, so running one once per resource is not exercised. Per-resource permission to delete does not exist here."
     },
     {
       "id": "write-preview",
@@ -1220,9 +1227,13 @@
       "status": "partial",
       "evidence": [
         "core-writes.restricts-retirement-while-incoming-link",
-        "suite.tombstone"
+        "suite.tombstone",
+        "annotation.cascade",
+        "annotation.restricted-cascade",
+        "annotation.limit",
+        "suite.annotations"
       ],
-      "reason": "No test asserts that a preview allocates no revision and logs no change. The cascade-consent rows are vacuous because no deletion policy can be declared."
+      "reason": "A preview with cascade consent, and guards on a preview, are not tested."
     },
     {
       "id": "wire-tombstone",
@@ -1473,7 +1484,7 @@
       "lines": [280, 302],
       "sha256": "edb27cda62fd7605ddc145e8786d0dd853808ffcdb5493c7b6db9d6157bbfc95",
       "requires": ["basis:call", "operation:core/create"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "package-installation.refuses-relationship-with-cascading-delete",
         "package-installation.refuses-relationship-with-policy-that",
@@ -1482,9 +1493,13 @@
         "core-writes.refuses-one-pair-twice",
         "core-writes.finds-cycle-through-every-descendant",
         "core-writes.restricts-retirement-while-incoming-link",
-        "core-writes.refuses-retype-resource-that-links"
-      ],
-      "reason": "Untested: that a restricted target is still refused under cascade consent, that unrelated families do not share constraints, and that the final graph is validated under concurrent writes and generic JSON Patch edits with a recheck at commit."
+        "core-writes.refuses-retype-resource-that-links",
+        "annotation.restricted-cascade",
+        "issue.opposite-adds",
+        "memory.separate-graphs",
+        "memory.concurrent",
+        "issue.dependency"
+      ]
     },
     {
       "id": "schema-values",
@@ -1960,8 +1975,9 @@
       "lines": [68, 81],
       "sha256": "8333d02d7262ecf1f3c5777a120afffa34c792ebf7236b6a3575b02b94a95abc",
       "requires": ["operation:stdlib/query"],
-      "status": "gap",
-      "reason": "No test covers field-cost classification or computed fields in query, count or search predicates. The reads advertise no field sets and never refuse on cost."
+      "status": "partial",
+      "evidence": ["computed.reads"],
+      "reason": "The reads advertise no field sets and never refuse on cost, which no test checks. Search predicates over computed fields are not tested."
     },
     {
       "id": "queryexpr-wire-encoding",
@@ -2192,8 +2208,13 @@
       "lines": [53, 58],
       "sha256": "c0fb8c2db917c2592d92c4ee4e2c152c950a216f65e9125569b09680d32c853b",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "partial",
+      "evidence": [
+        "annotation.comments",
+        "annotation.adds",
+        "suite.annotations"
+      ],
+      "reason": "Retargeting an annotation through Core, and importing one whose target is missing, are not tested. The managed-link check that refuses both is tested on other links."
     },
     {
       "id": "annotation-retirement",
@@ -2201,8 +2222,13 @@
       "lines": [60, 70],
       "sha256": "c4ffe6df5858b09b0e50e18b874133c894c23c4ec8de8f91e5713279877649bd",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "annotation.cascade",
+        "annotation.restricted-cascade",
+        "annotation.import",
+        "suite.annotations"
+      ]
     },
     {
       "id": "annotation-rev-neutral",
@@ -2210,8 +2236,12 @@
       "lines": [72, 77],
       "sha256": "3aca2a745c6240e4ac295d0e80465ed664f5e5dd640d9f7b64790e1b313964f2",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "annotation.comments",
+        "annotation.new-application",
+        "computed.pinned"
+      ]
     },
     {
       "id": "label-live-key",
@@ -2219,8 +2249,13 @@
       "lines": [91, 100],
       "sha256": "6f3ba96ce7760a9db6c516e7dcf1dd9064332b6bc00ee34d03bcc309283b6ad4",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "partial",
+      "evidence": [
+        "annotation.adds",
+        "annotation.concurrent-adds",
+        "annotation.import"
+      ],
+      "reason": "Not tested: a bead retyped into a Label already applied, a label moved onto a target that has its name, and a history restore that repeats a key. All run the same check on the final state."
     },
     {
       "id": "label-new-application",
@@ -2228,8 +2263,8 @@
       "lines": [102, 106],
       "sha256": "36a3a3bc6ab12d90793e3f2654faa2794a8af946448d118a565b04403925d3f6",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.new-application"]
     },
     {
       "id": "comment-attribution",
@@ -2237,8 +2272,8 @@
       "lines": [124, 130],
       "sha256": "138c1e6670eb09bacee44a7ed2ee3b92a3ee0409537ccebbe9ca0e70986df8b9",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.comments"]
     },
     {
       "id": "comment-order",
@@ -2246,8 +2281,9 @@
       "lines": [132, 139],
       "sha256": "c759cdf55eb05c7e68ea4a19517399947c774ae64257cd6ebcfdb2d6ecb99976",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "partial",
+      "evidence": ["annotation.comments", "computed.rollups"],
+      "reason": "Concurrent appends are not tested."
     },
     {
       "id": "comment-reply-shares-target",
@@ -2255,8 +2291,8 @@
       "lines": [141, 145],
       "sha256": "19d2b6109431f4f4cd7e691af2c2d699ee1642d93101b2e2d77f4c94e017da10",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.import"]
     },
     {
       "id": "annotation-comment-author",
@@ -2264,8 +2300,8 @@
       "lines": [175, 179],
       "sha256": "46bda4cdbd08f6695f68a0180ec0ed511115731707b5a02956614a62e3613fa7",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.comments"]
     },
     {
       "id": "label-key-upsert",
@@ -2273,8 +2309,12 @@
       "lines": [220, 225],
       "sha256": "988705a63f29642ed3c47441df54539def4810236213921c783d06f51a666b6c",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "annotation.adds",
+        "annotation.concurrent-adds",
+        "suite.annotations"
+      ]
     },
     {
       "id": "label-remove-absent",
@@ -2282,8 +2322,8 @@
       "lines": [251, 255],
       "sha256": "62299dcb88e701fe538d78f132346c8d0be2c144c8c82fc1896e2c3594893e6c",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.removes"]
     },
     {
       "id": "label-bulk-selection",
@@ -2291,8 +2331,12 @@
       "lines": [265, 273],
       "sha256": "1087b733ff53c0e72a55da283e12ddd03b8328bd2ac41e363b5286640b785fc1",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "annotation.adds",
+        "annotation.removes",
+        "annotation.renames"
+      ]
     },
     {
       "id": "label-rename-selection",
@@ -2300,8 +2344,8 @@
       "lines": [327, 334],
       "sha256": "3caf356c0a8ee8bc53f2ce85373d050f7d8ee91684e918a45d4901e12b9fcfb1",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.renames"]
     },
     {
       "id": "label-rename-coalesce",
@@ -2309,8 +2353,9 @@
       "lines": [336, 344],
       "sha256": "6e3d332a41a5437e15c6d6b3cbeb4335aa7013b2c9cb3d5b9650550e1204e505",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "partial",
+      "evidence": ["annotation.renames"],
+      "reason": "An add racing a rename, and a rename that fails partway, are not tested."
     },
     {
       "id": "label-propagate-direct",
@@ -2318,8 +2363,8 @@
       "lines": [369, 375],
       "sha256": "11d0456c6daa7bd773ebe4beb335f42d52740e114cec4dd7bdc75183f1c87285",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.propagates"]
     },
     {
       "id": "label-remove-prefix",
@@ -2327,8 +2372,8 @@
       "lines": [400, 407],
       "sha256": "0447ecd67f5e8cd10176bfaf40e142bc63217cb0a99cd986b36a5870383df654",
       "requires": ["operation:annotation/addComment"],
-      "status": "gap",
-      "reason": "The annotation package is not implemented yet."
+      "status": "covered",
+      "evidence": ["annotation.removes"]
     },
     {
       "id": "issue-dependency-family",
@@ -2336,8 +2381,9 @@
       "lines": [427, 444],
       "sha256": "b5084cc6b2ead86a110e9b55f459b99555e816a2e4e7d0a840e530ba03f7bfcd",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "partial",
+      "evidence": ["issue.dependency", "issue.reads"],
+      "reason": "A stored value with a missing or conflicting tag, and an ambiguous mapping of names, are not tested against the installed Issue package."
     },
     {
       "id": "issue-dependency-lookup",
@@ -2345,8 +2391,9 @@
       "lines": [446, 458],
       "sha256": "a5f97d9c664246bc2a959373107646f4ed1ddf24094c66f7e7126a213ce394f2",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "partial",
+      "evidence": ["issue.dependency", "issue.removal", "issue.opposite-adds"],
+      "reason": "No test holds an inconsistent state with a pair stored twice, which every write path refuses."
     },
     {
       "id": "issue-dependency-owner",
@@ -2354,8 +2401,8 @@
       "lines": [460, 472],
       "sha256": "34d773bdb7a467bcc8d115e2213f3ae8f2217bccde96e95be9435cbe990af58a",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": ["issue.dependency", "issue.retyped"]
     },
     {
       "id": "issue-parent-slot",
@@ -2363,8 +2410,14 @@
       "lines": [474, 489],
       "sha256": "d27d59950a735fbb21089a3a1a4db91c06abc70d6107bcb6eb9c6d9aa64ddd4e",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "partial",
+      "evidence": [
+        "issue.dependency",
+        "issue.removal",
+        "issue.reads",
+        "computed.no-edge"
+      ],
+      "reason": "Refusing a graph read whose requested path cannot be followed is not tested."
     },
     {
       "id": "issue-dependency-write",
@@ -2372,8 +2425,8 @@
       "lines": [491, 505],
       "sha256": "2f989d89932540790b118bd2914f8e1ccd5136e001e3e168425b02c3e01f2d72",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": ["issue.dependency", "issue.mutual", "issue.removal"]
     },
     {
       "id": "issue-scheduling-cycle",
@@ -2381,8 +2434,8 @@
       "lines": [507, 513],
       "sha256": "a5943b5804fd32997c12ec46e159e2f3412270d253f2aab52a79ef4c829dc83d",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": ["issue.dependency", "issue.opposite-adds"]
     },
     {
       "id": "issue-blocked-by",
@@ -2390,8 +2443,12 @@
       "lines": [515, 527],
       "sha256": "dd5af4ba598e59646b95e9129b23b3e2dc3c936aebaf65700f581ed48348e57a",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "computed.blocking",
+        "issue.dependency",
+        "suite.issue-workflow"
+      ]
     },
     {
       "id": "issue-close-transition",
@@ -2399,8 +2456,8 @@
       "lines": [529, 549],
       "sha256": "3b83912e06512ba66d7284751eac3e4ce0c3b42a66b28d40415edcf919ec4778",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": ["issue.closing", "issue.stamps", "suite.issue-workflow"]
     },
     {
       "id": "issue-claim-transitions",
@@ -2408,8 +2465,13 @@
       "lines": [551, 557],
       "sha256": "83a7e79e3352c0a2865674958139b33f2622ace045eba6c53e2ed52ecd0531b9",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "issue.lease",
+        "issue.claim-kept",
+        "suite.issue-workflow",
+        "issue.reclaims"
+      ]
     },
     {
       "id": "issue-ready-view",
@@ -2417,8 +2479,13 @@
       "lines": [559, 571],
       "sha256": "92977e89216d3bf26719aef6db441135b0876ed2cbcd0b63e2369c08552b8156",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "issue.claim-next",
+        "issue.ready",
+        "computed.deferred",
+        "suite.issue-workflow"
+      ]
     },
     {
       "id": "issue-dependency-reads",
@@ -2426,8 +2493,9 @@
       "lines": [573, 586],
       "sha256": "e4c383feabf647531557a6938d7d701a9d357278882a6a77f6c6781cc2d65238",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "partial",
+      "evidence": ["issue.reads"],
+      "reason": "listDependencyCycles is tested empty through a Call. Its search is tested as a function, since no write path here, import included, stores a cycle."
     },
     {
       "id": "issue-retirement",
@@ -2435,8 +2503,8 @@
       "lines": [588, 594],
       "sha256": "f15fc60e13c05cc30c1ff8dc8e92e65ac16dfef8cf96eb78807728e3bdc2920d",
       "requires": ["operation:issue/claimIssue"],
-      "status": "gap",
-      "reason": "The issue package is not implemented yet."
+      "status": "covered",
+      "evidence": ["issue.removal", "annotation.restricted-cascade"]
     },
     {
       "id": "memory-content",
@@ -2444,8 +2512,8 @@
       "lines": [89, 96],
       "sha256": "6c70738bd7cba38ee585b831fbb0653ee3da86496bb03ea4dd279b41a2cf8177",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.keys", "memory.separate-graphs"]
     },
     {
       "id": "superseded-by-one-successor",
@@ -2453,8 +2521,8 @@
       "lines": [98, 103],
       "sha256": "1f2044503732222385dbd244171e9b1ca87d325f2fdfb6757127dc50d6c3fad7",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.supersession", "suite.memory-links"]
     },
     {
       "id": "memory-current",
@@ -2462,8 +2530,13 @@
       "lines": [105, 117],
       "sha256": "fe92d08e03e499da80db50d402496478390eacf82c8044ec85c828a704bfca87",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "computed.successors",
+        "computed.dangling-successor",
+        "memory.supersession",
+        "suite.memory-links"
+      ]
     },
     {
       "id": "requires-cycles",
@@ -2471,8 +2544,12 @@
       "lines": [140, 146],
       "sha256": "ef3d5abd8f37929bf265477dad9c15579f7594ec5fdfcd8327fd1cbdb7c86ec3",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "memory.constraints",
+        "memory.separate-graphs",
+        "computed.inverses"
+      ]
     },
     {
       "id": "subrequirement-one-parent",
@@ -2480,8 +2557,8 @@
       "lines": [148, 153],
       "sha256": "a6969edf3954f2c0cac812c424cd5ce58f25ac4cf5f5255be72a5213b3fb0b1f",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.constraints"]
     },
     {
       "id": "subrequirement-is-requires",
@@ -2489,8 +2566,8 @@
       "lines": [155, 161],
       "sha256": "4801f0d473dc8b93f2dd4c4be37be959bf5ddfa86a75da2f21e3dc3b3c9617d7",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.constraints"]
     },
     {
       "id": "memory-reference-owner",
@@ -2498,8 +2575,8 @@
       "lines": [167, 180],
       "sha256": "032e5882cc5a19cee7e02fe37fff1b46fa37c7e73306439a8b220b4a9534ae17",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.reference-owner"]
     },
     {
       "id": "memory-governance-owner",
@@ -2507,8 +2584,8 @@
       "lines": [182, 196],
       "sha256": "f781cedb80c423b2f810450e7b20cfc5a05611f3a46cf068c0bcbc2e320de474",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.governance"]
     },
     {
       "id": "memory-acyclic-fields",
@@ -2516,8 +2593,8 @@
       "lines": [198, 213],
       "sha256": "cd54ca2378a17f43fbecd8bed72f10b9ad10b7d98fa8c1ff046a5b832b8eb2eb",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": ["memory.separate-graphs", "memory.concurrent"]
     },
     {
       "id": "memory-owner-atomicity",
@@ -2525,8 +2602,13 @@
       "lines": [215, 227],
       "sha256": "1eda85dd5251e3b7131750e991332c094090f3092fbc1fb163138d9689cecc9b",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "memory.supersession",
+        "memory.reference-owner",
+        "memory.dangling",
+        "memory.separate-graphs"
+      ]
     },
     {
       "id": "memory-traversal-depth",
@@ -2534,8 +2616,12 @@
       "lines": [229, 239],
       "sha256": "ba90cc4a1e1114efb26fcf6028dcad716b1bacd9dde548a594f5101f7289003e",
       "requires": ["operation:memory/remember"],
-      "status": "gap",
-      "reason": "The memory package is not implemented yet."
+      "status": "covered",
+      "evidence": [
+        "memory.supersession",
+        "memory.constraints",
+        "memory.long-chain"
+      ]
     }
   ]
 }

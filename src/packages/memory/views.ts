@@ -39,9 +39,8 @@ import {
 } from "./links.ts";
 import { CONSTRAINT, MEMORY } from "./types.ts";
 
-// The reads over memories, each from one snapshot.
-
-const DEFAULT_DEPTH = 1000;
+// The reads over memories, each from one snapshot. A walk without a depth goes
+// all the way, and one that finds more than a result may hold is refused.
 
 const contentOf = (value: JsonValue): JsonValue => {
   const body = memberOf(value, "body");
@@ -94,13 +93,7 @@ const walk = (
     async (context, args) => {
       const root = await rootOf(context, args.root, type);
       return root.ok ?
-          summaries(
-            reached(
-              root.value,
-              step(await context.view()),
-              args.depth ?? DEFAULT_DEPTH,
-            ),
-          )
+          summaries(reached(root.value, step(await context.view()), args.depth))
         : root;
     },
     negativeDepth,
@@ -133,10 +126,7 @@ export const listReferences = operation(
     const root = await located(context, args.root);
     if (!root.ok) return root;
     const step = referencesFrom(await context.view());
-    return shown(
-      context,
-      reached(root.value, step, args.depth ?? DEFAULT_DEPTH),
-    );
+    return shown(context, reached(root.value, step, args.depth));
   },
   negativeDepth,
 );

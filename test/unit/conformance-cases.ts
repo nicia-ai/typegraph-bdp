@@ -944,6 +944,113 @@ const groupCounts: Case = async (scope) => {
   );
 };
 
+const member = (
+  scope: ConformanceScope,
+  path: string,
+  args: Readonly<Record<string, unknown>>,
+  actor = "ada",
+) =>
+  call(scope, `sys/packages/${path}/-/call`, {
+    arguments: args,
+    provenance: {
+      principals: [{ id: `urn:people:${actor}`, displayName: actor }],
+    },
+  });
+const created = async (
+  scope: ConformanceScope,
+  type: string,
+  id: string,
+  body: Readonly<Record<string, unknown>>,
+) =>
+  successOf(
+    await core(scope, "create", {
+      type,
+      body,
+      requestedId: { kind: "exact", value: id },
+    }),
+  );
+const work = { title: "Work", status: "open", priority: 1 };
+
+const annotations: Case = async (scope) => {
+  await created(scope, "Task", "work", work);
+  const target = { id: "work" };
+  const label = { refs: [target], labels: ["urgent"] };
+  const applied = successOf(await member(scope, "annotation/addLabels", label));
+  expect(applied).toHaveLength(1);
+  expect(successOf(await member(scope, "annotation/addLabels", label))).toEqual(
+    applied,
+  );
+  successOf(
+    await member(scope, "annotation/addComment", { target, body: "First" }),
+  );
+  expect(
+    successOf(await member(scope, "annotation/listComments", { ref: target })),
+  ).toMatchObject([{ body: { author: "ada", body: "First" } }]);
+  expect((await core(scope, "delete", { target })).outcome).toMatchObject({
+    problem: { code: "referential-integrity" },
+  });
+  const retired = successOf(
+    await core(scope, "delete", { target, cascade: true }),
+  );
+  expect(retired).toMatchObject({ cascadeRequired: true, dryRun: false });
+  expect(successOf(await member(scope, "annotation/listComments", {}))).toEqual(
+    [],
+  );
+};
+
+const issueWorkflow: Case = async (scope) => {
+  await created(scope, "Task", "first", work);
+  await created(scope, "Task", "second", work);
+  successOf(
+    await member(scope, "issue/addDependency", {
+      source: { id: "second" },
+      target: { id: "first" },
+    }),
+  );
+  expect(
+    successOf(await member(scope, "issue/listReadyWork", {})),
+  ).toMatchObject([{ id: { id: "first" } }]);
+  expect(
+    successOf(await member(scope, "issue/claimNextIssue", {})),
+  ).toMatchObject({ id: { id: "first" }, body: { assignee: "ada" } });
+  const issue = { id: "first" };
+  expect(
+    (await member(scope, "issue/claimIssue", { issue }, "bob")).outcome,
+  ).toEqual({ kind: "failure", error: { kind: "already-claimed" } });
+  expect(
+    (await member(scope, "issue/closeIssue", { issue: { id: "second" } }))
+      .outcome,
+  ).toEqual({
+    kind: "failure",
+    error: { kind: "direct-blockers", blockers: [issue] },
+  });
+  successOf(await member(scope, "issue/closeIssue", { issue }));
+  expect((await show(scope, "second")).body).toMatchObject({
+    ready: true,
+    blockedByCount: 0,
+  });
+};
+
+const memoryLinks: Case = async (scope) => {
+  for (const id of ["old", "new"])
+    successOf(
+      await member(scope, "memory/remember", { title: id, key: { id } }),
+    );
+  const replace = { old: { id: "old" }, new: { id: "new" } };
+  successOf(await member(scope, "memory/supersedeMemory", replace));
+  expect(
+    (await member(scope, "memory/supersedeMemory", replace)).outcome,
+  ).toEqual({ kind: "failure", error: "existing-successor" });
+  expect((await show(scope, "old")).body).toMatchObject({
+    current: { id: "new" },
+  });
+  expect(
+    successOf(
+      await member(scope, "memory/getSuccessorChain", { root: { id: "old" } }),
+    ),
+  ).toEqual([{ ref: { id: "new" }, title: "new" }]);
+};
+
 export const cases: Readonly<Record<string, Case>> = {
   "suite.format-control": formatControl,
   "suite.index-pages": indexPages,
@@ -982,4 +1089,7 @@ export const cases: Readonly<Record<string, Case>> = {
   "suite.export": exportRound,
   "suite.import": importReport,
   "suite.query": stdlibQuery,
+  "suite.annotations": annotations,
+  "suite.issue-workflow": issueWorkflow,
+  "suite.memory-links": memoryLinks,
 };

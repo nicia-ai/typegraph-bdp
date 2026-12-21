@@ -128,7 +128,8 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       await tasks(scope, "blocked", "blocker", "parent", "held");
       await create("Task", "child", issue("C", { parent: ref("parent") }));
       await create("Task", "under", issue("U", { parent: ref("blocked") }));
-      await add(scope, "blocked", "blocker");
+      await create("Task", "waiting", issue("W"));
+      for (const id of ["blocked", "waiting"]) await add(scope, id, "blocker");
       await value("issue/claimIssue", { issue: ref("held") }, "ada");
       const close = (id: string, actor?: string) =>
         refusal("issue/closeIssue", { issue: ref(id) }, actor);
@@ -145,7 +146,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
         expect(await merge("held", edit, "bob")).toMatchObject({
           problem: { code: "forbidden" },
         });
-        for (const id of ["blocked", "parent"])
+        for (const id of ["waiting", "parent"])
           expect(await merge(id, edit)).toMatchObject({
             problem: { code: "validation-failed" },
           });
@@ -244,6 +245,27 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       ).toEqual([]);
       expect(await body("old")).toMatchObject({ closedAt: old });
       expect(await imported("bad", { status: "closed" })).toHaveLength(1);
+    });
+  });
+
+  it("starts the workflow for a bead that becomes an issue", async () => {
+    await withScope(engine, async (scope) => {
+      const { create, outcome, body } = scope;
+      for (const [id, state] of [
+        ["m", {}],
+        ["done", { status: "closed" }],
+      ] as const) {
+        await create("Memory", id, { body: "" });
+        expect(
+          await outcome("core/update", {
+            target: ref(id),
+            type: "Task",
+            body: { kind: "replace", value: issue(id, state) },
+          }),
+        ).toMatchObject({ kind: "success" });
+      }
+      expect(await body("m")).toMatchObject({ dependencies: [], ready: true });
+      expect(await body("done")).toMatchObject({ closedAt: at(0) });
     });
   });
 
@@ -376,6 +398,14 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
         await refused("p", "a", { type: "conditional-blocks" }),
       ).toMatchObject({ kind: "would-cycle" });
       expect(await refused("a", "m")).toBe("invalid-parameter");
+      expect(await refused("c", "b", { type: "work" })).toBe(
+        "invalid-parameter",
+      );
+      const { id: pinned } = await scope.latest("b");
+      for (const target of [pinned, { scope: "https://else.test/", id: "b" }])
+        expect(
+          await refusal("issue/addDependency", { source: ref("c"), target }),
+        ).toBe("invalid-parameter");
       expect(await refused("a", "gone")).toBe("resource-not-found");
       expect(
         await refused("c", "b", {
@@ -404,6 +434,22 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       // A soft link may point back.
       await add(scope, "b", "a", { type: "related" });
       expect(await changed()).toEqual(["b"]);
+    });
+  });
+
+  it("lets only one of two opposite adds commit", async () => {
+    await withScope(engine, async (scope) => {
+      await tasks(scope, "a", "b");
+      const settled = await Promise.all(
+        [
+          { source: ref("a"), target: ref("b") },
+          { source: ref("b"), target: ref("a") },
+        ].map((args) => scope.outcome("issue/addDependency", args)),
+      );
+      expect(settled.map(({ kind }) => kind).toSorted()).toEqual([
+        "failure",
+        "success",
+      ]);
     });
   });
 
@@ -446,9 +492,10 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       await add(scope, "a", "p", { type: "parent-child" });
       await add(scope, "a", "b", { type: "related" });
       for (const id of ["b", "p"])
-        expect(await refusal("core/delete", { target: ref(id) })).toBe(
-          "referential-integrity",
-        );
+        for (const dryRun of [true, false])
+          expect(
+            await refusal("core/delete", { target: ref(id), dryRun }),
+          ).toBe("referential-integrity");
       await value("issue/removeDependency", {
         source: ref("a"),
         target: ref("p"),

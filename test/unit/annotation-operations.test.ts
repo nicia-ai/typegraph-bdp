@@ -71,6 +71,14 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
         "forbidden",
       );
       expect(await refused({ target: ref("gone") })).toBe("resource-not-found");
+      expect(
+        problemCode(
+          await core(scope.store, "create", {
+            type: "Comment",
+            body: { target: ref("t"), body: "x", author: "bob" },
+          }),
+        ),
+      ).toBe("validation-failed");
       const { id } = await create("Task", "pinned", issue("P"));
       expect(await refused({ target: id })).toBe("invalid-parameter");
     });
@@ -91,6 +99,14 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       expect(await changed()).toEqual(all.slice(1));
       expect(idsIn(await add(["a", "b"], ["x", "y"]))).toEqual(all);
       expect(await changed()).toEqual([]);
+      // One target that cannot be labelled refuses the whole selection.
+      expect(
+        await scope.refusal("annotation/addLabels", {
+          refs: [ref("a"), ref("gone")],
+          labels: ["new"],
+        }),
+      ).toBe("resource-not-found");
+      expect(await changed()).toEqual([]);
       // A plain create of the same key conflicts instead.
       expect(
         problemCode(
@@ -103,6 +119,19 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       expect(
         await scope.merge(requireDefined(all[1], "y on a"), { name: "x" }),
       ).toMatchObject({ kind: "fault" });
+    });
+  });
+
+  it("gives two concurrent adds of a label one application", async () => {
+    await withScope(engine, async ({ value, create }) => {
+      await create("Task", "t", issue("T"));
+      const [first, second] = await Promise.all(
+        [1, 2].map(() =>
+          value("annotation/addLabels", { refs: [ref("t")], labels: ["x"] }),
+        ),
+      );
+      expect(idsIn(first)).toHaveLength(1);
+      expect(idsIn(second)).toEqual(idsIn(first));
     });
   });
 
@@ -330,11 +359,17 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
         "referential-integrity",
       );
       expect(await changed()).toEqual([]);
-      expect(
-        affectedBy(
-          await value("core/delete", { target: ref("t"), cascade: true }),
+      const committed = await value("core/delete", {
+        target: ref("t"),
+        cascade: true,
+      });
+      expect(affectedBy(committed)).toEqual(["t", "l", "c", "cc"]);
+      // What was retired is named by its tombstone's own revision.
+      expect(committed).toMatchObject({
+        affected: await Promise.all(
+          ["t", "l", "c", "cc"].map(async (id) => (await scope.latest(id)).id),
         ),
-      ).toEqual(["t", "l", "c", "cc"]);
+      });
       expect(await changed()).toEqual(["t", "l", "c", "cc"]);
       expect(isLive(await scope.latest("cc"))).toBe(false);
       await scope.body("kept");
