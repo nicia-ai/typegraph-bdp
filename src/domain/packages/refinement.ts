@@ -107,6 +107,8 @@ function narrowsScalar(child: ScalarSchema, parent: ScalarSchema): boolean {
     atMost(own.exclusiveMaximum, bounds.exclusiveMaximum) &&
     atMost(own.maxLength, bounds.maxLength) &&
     (bounds.pattern === undefined || own.pattern === bounds.pattern) &&
-    (bounds.multipleOf === undefined || own.multipleOf === bounds.multipleOf)
+    (bounds.multipleOf === undefined ||
+      own.multipleOf === bounds.multipleOf ||
+      (bounds.multipleOf === 1 && child.of === "integer"))
   );
 }

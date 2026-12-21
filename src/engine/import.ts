@@ -5,9 +5,9 @@ import {
   type Resource,
 } from "../contracts.ts";
 import type { ImportConflict, ImportReport } from "../contracts/transfer.ts";
-import { canonicalJson, toJson } from "../domain/json.ts";
+import { canonicalJson, memberOf, toJson } from "../domain/json.ts";
 import { definitionOf } from "../domain/packages/resolution.ts";
-import { withoutComputed } from "../domain/references.ts";
+import { installedTypeOf, withoutLinkSources } from "../domain/references.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
 import type { ImportRequest } from "../store.ts";
@@ -178,7 +178,7 @@ function admitted(workspace: Workspace, record: LiveResource) {
     });
   return completeState(workspace, {
     definition,
-    body: withoutComputed(workspace.catalog, record).body,
+    body: withoutLinkSources(workspace.catalog, record).body,
     metadata: record.metadata,
   });
 }
@@ -258,9 +258,21 @@ const sourceOf = ({ id, provenance }: Resource) => ({
 
 // The stored revision a history record restores: the record without the facts
 // its snapshot added and without anything a read computes.
+// History below a head is stored without a check of its whole state, so a
+// computed value has to be caught by name.
+function suppliedComputed(
+  { catalog }: Workspace,
+  record: Resource,
+): string | undefined {
+  return installedTypeOf(catalog, record)?.schema.properties.find(
+    ({ name, access }) =>
+      access === "computed" && memberOf(record.body, name) !== undefined,
+  )?.name;
+}
+
 function restored(workspace: Workspace, record: Resource): Resource {
   const { current: _current, transaction: _transaction, ...stored } = record;
-  return withoutComputed(workspace.catalog, {
+  return withoutLinkSources(workspace.catalog, {
     ...stored,
     storageClass: "durable",
   });
@@ -287,6 +299,13 @@ async function restorePass(
       const { id, rev = "" } = record.id;
       const reason = ineligible(record);
       if (reason !== undefined) return conflicted(item, reason, unit);
+      const supplied = suppliedComputed(workspace, record);
+      if (supplied !== undefined)
+        return conflicted(
+          item,
+          `body/${supplied} is computed and cannot be supplied`,
+          unit,
+        );
       const revision = restored(workspace, record);
       const known = await source.revision(id, rev);
       if (known !== undefined) {

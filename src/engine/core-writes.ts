@@ -32,20 +32,17 @@ import {
   typeOf,
 } from "../domain/packages/resolution.ts";
 import { valueProblem } from "../domain/packages/value.ts";
-import { compileFilter } from "../domain/predicate.ts";
 import {
   assignedMember,
   type LinkSchemas,
 } from "../domain/protected-members.ts";
-import { relationshipSchemas, withComputed } from "../domain/references.ts";
+import { relationshipSchemas } from "../domain/references.ts";
 import { isReservedId } from "../domain/resource-id.ts";
-import {
-  planTransition,
-  type WriteGuards,
-} from "../domain/resource-lifecycle.ts";
+import { planTransition } from "../domain/resource-lifecycle.ts";
 import { NESTING_DEPTH_ERROR, nestsTooDeep, parseWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
 import { retirementFault } from "./graph-policy.ts";
+import { compileGuards } from "./guards.ts";
 import { nextRevision, stateKey, type Workspace } from "./workspace.ts";
 
 // Core's three writes over a workspace. Each works out the state it would
@@ -78,8 +75,10 @@ const linksOf =
   ({ relationship }) =>
     relationshipSchemas(workspace.catalog)(relationship);
 
-const present = (workspace: Workspace, resource: Resource): JsonValue =>
-  toJsonObject(withComputed(workspace.catalog, resource));
+const present = async (
+  workspace: Workspace,
+  resource: Resource,
+): Promise<JsonValue> => toJsonObject(await workspace.present(resource));
 
 const invalid = (detail: string): Result<never, Fault> =>
   refuse("invalid-parameter", detail);
@@ -208,7 +207,7 @@ async function createResource(
     facts: workspace.facts,
   });
   await workspace.stage(resource);
-  return ok(present(workspace, resource));
+  return ok(await present(workspace, resource));
 }
 
 // Declared creation defaults fill only the members the caller left out. An
@@ -259,23 +258,6 @@ export function completeState(
   });
 }
 
-// A guard tests the resource as a read in this transaction would show it.
-function compileGuards(
-  workspace: Pick<Workspace, "catalog">,
-  args: Pick<UpdateArguments, "ifRevision" | "precondition">,
-): Result<WriteGuards, Fault> {
-  const { ifRevision, precondition } = args;
-  if (precondition === undefined) return ok({ ifRevision });
-  const test = compileFilter(workspace.catalog, precondition);
-  return test.ok ?
-      ok({
-        ifRevision,
-        precondition: (resource) =>
-          test.value(withComputed(workspace.catalog, resource)),
-      })
-    : invalid(test.error.detail ?? "Invalid precondition");
-}
-
 export async function planUpdate(
   workspace: Workspace,
   args: Metadata,
@@ -285,9 +267,13 @@ export async function planUpdate(
   const update = parsed.value;
   const id = checkWritable(update.target.id);
   if (!id.ok) return id;
-  const guards = compileGuards(workspace, update);
+  const head = await workspace.head(id.value);
+  const guards = await compileGuards(workspace, {
+    args: update,
+    current: head,
+  });
   if (!guards.ok) return guards;
-  const transition = planTransition(await workspace.head(id.value), {
+  const transition = planTransition(head, {
     kind: "update",
     guards: guards.value,
     absent:
@@ -479,7 +465,7 @@ async function updateResource(
   });
   if (!state.ok) return state;
   if (stateKey(state.value) === stateKey(current))
-    return ok(present(workspace, current));
+    return ok(await present(workspace, current));
   const resource = nextRevision({
     id,
     prior: current,
@@ -487,7 +473,7 @@ async function updateResource(
     facts: workspace.facts,
   });
   await workspace.stage(resource);
-  return ok(present(workspace, resource));
+  return ok(await present(workspace, resource));
 }
 
 export async function planDelete(
@@ -498,9 +484,13 @@ export async function planDelete(
   if (!parsed.ok) return invalid(parsed.error);
   const id = checkWritable(parsed.value.target.id);
   if (!id.ok) return id;
-  const guards = compileGuards(workspace, parsed.value);
+  const head = await workspace.head(id.value);
+  const guards = await compileGuards(workspace, {
+    args: parsed.value,
+    current: head,
+  });
   if (!guards.ok) return guards;
-  const transition = planTransition(await workspace.head(id.value), {
+  const transition = planTransition(head, {
     kind: "delete",
     guards: guards.value,
   });

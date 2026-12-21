@@ -13,8 +13,10 @@ import type {
 import { AppError } from "../../errors.ts";
 import { requireDefined } from "../../result.ts";
 import { canonicalJson, toJson } from "../json.ts";
+import { describedBy } from "./annotations.ts";
 import { MODEL, modelMember } from "./authorities.ts";
 import type { Declaration, Distribution } from "./distribution.ts";
+import type { ComputeProperty } from "./extension.ts";
 import type { Member } from "./namespace.ts";
 import type { InstalledOperation } from "./operations.ts";
 import { typeKey } from "./relationships.ts";
@@ -36,6 +38,8 @@ export type InstalledType = Readonly<{
   // The operation that carries out each write of this type, where one is
   // registered on it or on its nearest ancestor that registers one.
   writes: Readonly<Partial<Record<WriteAction, string>>>;
+  // What derives each computed property, inherited ones included.
+  computed: ReadonlyMap<string, ComputeProperty>;
   // Whether only the service makes resources of this type.
   serviceOwned: boolean;
 }>;
@@ -120,7 +124,7 @@ export function describe(
       ...packages.values(),
       ...members.flatMap((member): ReadonlyArray<Descriptor> => {
         const id = operationId(member.space.name, member.path);
-        const { $metadata } = member.declaration;
+        const { metadata } = describedBy(member.declaration);
         if (member.kind === "schema") return [];
         if (member.kind === "operation")
           return [
@@ -128,7 +132,7 @@ export function describe(
               id,
               type: modelMember.operation,
               body: requireDefined(operations.get(id), id).body,
-              metadata: $metadata,
+              metadata,
             }),
           ];
         const type = requireDefined(
@@ -142,7 +146,7 @@ export function describe(
             id,
             type: modelMember.beadType,
             body: typeBody(type, member.declaration),
-            metadata: registeredMetadata($metadata, type),
+            metadata: registeredMetadata(metadata, type),
           }),
         ];
       }),
@@ -152,10 +156,11 @@ export function describe(
 
 function typeBody(type: InstalledType, declaration: Declaration): BeadTypeBody {
   const [refines] = type.supertypes;
+  const { about } = describedBy(declaration);
   return {
     packageAuthority: requireDefined(type.type.authority, "A type's authority"),
     memberName: type.type.type,
-    ...(declaration.about === undefined ? {} : { about: declaration.about }),
+    ...(about === undefined ? {} : { about }),
     ...(refines === undefined ? {} : { refines }),
     ...(declaration.abstract === undefined ?
       {}

@@ -4,8 +4,8 @@ import { z } from "zod";
 
 import {
   type Fault,
-  isLive,
   type JsonValue,
+  type LiveResource,
   type Metadata,
 } from "../contracts.ts";
 import type { CallRequest } from "../contracts/calls.ts";
@@ -22,8 +22,9 @@ import {
   type WriteAction,
 } from "../domain/packages/descriptors.ts";
 import type { InstalledOperation } from "../domain/packages/operations.ts";
+import { typeKey } from "../domain/packages/relationships.ts";
 import { valueProblem } from "../domain/packages/value.ts";
-import { relationshipSchemas, withComputed } from "../domain/references.ts";
+import { relationshipSchemas } from "../domain/references.ts";
 import { AppError } from "../errors.ts";
 import {
   assertNever,
@@ -41,6 +42,7 @@ import {
 import { graphProblem } from "./graph-policy.ts";
 import {
   faulted,
+  type Implementation,
   type OperationContext,
   type Run,
   settle,
@@ -263,15 +265,17 @@ function contextOf(
   const { catalog } = installation;
   return {
     catalog,
-    resources: async () =>
-      (await workspace.live()).map((resource) =>
-        withComputed(catalog, resource),
-      ),
+    at: workspace.facts.at,
+    provenance: workspace.facts.provenance,
+    resources: async () => {
+      const shown: LiveResource[] = [];
+      for (const resource of await workspace.live())
+        shown.push(await workspace.present(resource));
+      return shown;
+    },
     read: async (id) => {
       const resource = await workspace.head(id);
-      return resource === undefined || !isLive(resource) ?
-          resource
-        : withComputed(catalog, resource);
+      return resource === undefined ? undefined : workspace.present(resource);
     },
     create: (args) => runWrite(session, { action: "create", args }),
     update: (args) => runWrite(session, { action: "update", args }),
@@ -302,10 +306,14 @@ async function runWrite(
       code: "invalid-parameter",
       detail: `${named} does not carry out this type's ${action}`,
     });
-  const selected = registeredWrite(session, plan, plan.action);
-  if (selected === undefined) return settle(await plan.proceed(plan.arguments));
   const { catalog, implementations } = installation;
-  const implementation = implementations.get(selected);
+  const selected = registeredWrite(session, plan, plan.action);
+  const implementation =
+    selected === undefined ?
+      hostedWrite(session, plan)
+    : implementations.get(selected);
+  if (selected === undefined && implementation === undefined)
+    return settle(await plan.proceed(plan.arguments));
   if (implementation === undefined)
     return faulted({
       code: "temporarily-unavailable",
@@ -313,6 +321,21 @@ async function runWrite(
     });
   const run = implementation.prepare({ arguments: plan.arguments, catalog });
   return run.ok ? run.value(contextOf(session, plan)) : faulted(run.error);
+}
+
+// What the host carries out a type's write with where the type registers no
+// operation for it. The nearest type that has one answers.
+function hostedWrite(
+  { installation }: Session,
+  { definition, action }: PlannedWrite,
+): Implementation | undefined {
+  if (definition.kind !== "installed") return undefined;
+  const { type, supertypes } = definition.type;
+  for (const item of [type, ...supertypes]) {
+    const found = installation.writes.get(typeKey(item))?.[action];
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 // The operation a type registers for an action, or nothing where Core's own

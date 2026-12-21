@@ -23,6 +23,7 @@ import {
   appendFrame,
   type Correlation,
   everyLive,
+  originsOf,
   readHead,
   referrersOf,
 } from "./log.ts";
@@ -175,6 +176,7 @@ async function dispatch(
           (item) => item.id.id === id,
         ) ?? (await readHead(tx, id)),
       referrers: (id) => referrersOf(tx, id),
+      origins: () => originsOf(tx),
       live: async () => [
         ...(await everyLive(tx)),
         ...catalog.descriptors,

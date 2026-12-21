@@ -16,6 +16,7 @@ import { decodeCursor, encodeCursor } from "./cursor.ts";
 import {
   appendCommits,
   everyLive,
+  originsOf,
   readHead,
   readRevision,
   referrersOf,
@@ -135,6 +136,7 @@ export async function runImport(
             head: (id) => readHead(tx, id),
             referrers: (id) => referrersOf(tx, id),
             live: () => everyLive(tx),
+            origins: () => originsOf(tx),
           },
         }),
       revision: (id, rev) => readRevision(tx, { id, rev }),

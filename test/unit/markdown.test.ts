@@ -161,7 +161,7 @@ describe("the Markdown view of a body", () => {
     const value = [
       {
         id: { id: "t" },
-        type: "Task",
+        type: "Ticket",
         authority: trackerPackage().distribution.authority,
         body: { title: "T", state: "open" },
       },

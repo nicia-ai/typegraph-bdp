@@ -21,6 +21,8 @@ const storeSources = [
   "src/domain/resource-lifecycle.ts",
   "src/engine/call.ts",
   "src/engine/core-writes.ts",
+  "src/engine/guards.ts",
+  "src/engine/presenting.ts",
   "src/engine/workspace.ts",
   "src/graph.ts",
   "src/parsing.ts",

@@ -1,0 +1,54 @@
+import type { Fault, LiveResource, Resource } from "../contracts.ts";
+import {
+  type ComputedView,
+  isComputed,
+  openView,
+  type Origin,
+  withComputed,
+} from "../domain/computed.ts";
+import type { Catalog } from "../domain/packages/catalog.ts";
+import { withLinkSources } from "../domain/references.ts";
+import { ok, type Result } from "../result.ts";
+
+// Shows stored resources as one read serves them. The store around them is
+// loaded once, and only when a resource declares something to compute from it.
+
+export type SnapshotReader = Readonly<{
+  live: () => Promise<ReadonlyArray<LiveResource>>;
+  origins: () => Promise<ReadonlyMap<string, Origin>>;
+}>;
+
+export type Presenter = <R extends Resource>(
+  resource: R,
+) => Promise<Result<R, Fault>>;
+
+export function presenterOf(
+  input: Readonly<{ catalog: Catalog; now: string; reader: SnapshotReader }>,
+): Presenter {
+  const { catalog, now, reader } = input;
+  let view: ComputedView | undefined;
+  return async (resource) => {
+    if (!isComputed(catalog, resource))
+      return ok(withLinkSources(catalog, resource));
+    view ??= openView({
+      catalog,
+      now,
+      resources: await reader.live(),
+      origins: await reader.origins(),
+    });
+    return withComputed(view, resource);
+  };
+}
+
+export async function presentEach<R extends Resource>(
+  present: Presenter,
+  resources: ReadonlyArray<R>,
+): Promise<Result<ReadonlyArray<R>, Fault>> {
+  const shown: R[] = [];
+  for (const resource of resources) {
+    const presented = await present(resource);
+    if (!presented.ok) return presented;
+    shown.push(presented.value);
+  }
+  return ok(shown);
+}

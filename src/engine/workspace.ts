@@ -11,17 +11,19 @@ import { isLive } from "../contracts.ts";
 import { canonicalJson, toJson } from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import { byId } from "../domain/sort.ts";
+import { AppError } from "../errors.ts";
+import { presenterOf, type SnapshotReader } from "./presenting.ts";
 
 // What one transaction has read and staged. Nothing here reaches storage until
 // the whole transaction is accepted, so a refusal simply drops it.
 
-export type ScopeReader = Readonly<{
-  // The head revision, a tombstone included.
-  head: (id: string) => Promise<Resource | undefined>;
-  // The owners whose stored bodies reference an identity.
-  referrers: (id: string) => Promise<ReadonlyArray<string>>;
-  live: () => Promise<ReadonlyArray<LiveResource>>;
-}>;
+export type ScopeReader = SnapshotReader &
+  Readonly<{
+    // The head revision, a tombstone included.
+    head: (id: string) => Promise<Resource | undefined>;
+    // The owners whose stored bodies reference an identity.
+    referrers: (id: string) => Promise<ReadonlyArray<string>>;
+  }>;
 
 export type StagedChange = Readonly<{
   change: "created" | "updated" | "deleted";
@@ -41,6 +43,9 @@ export type Workspace = Readonly<{
   referrers: (id: string) => Promise<ReadonlyArray<string>>;
   // Current resources in ID order, with what is staged in place.
   live: () => Promise<ReadonlyArray<LiveResource>>;
+  // A resource as a read of this transaction shows it, computed properties
+  // included.
+  present: <R extends Resource>(resource: R) => Promise<R>;
   stage: (resource: Resource) => Promise<void>;
   staged: () => ReadonlyArray<StagedChange>;
 }>;
@@ -59,21 +64,50 @@ export function openWorkspace(
     if (!priors.has(id)) priors.set(id, await reader.head(id));
     return priors.get(id);
   };
+  // What storage holds cannot change under the transaction, so one read serves.
+  let stored: ReadonlyArray<LiveResource> | undefined;
+  const live = async (): Promise<ReadonlyArray<LiveResource>> => {
+    stored ??= await reader.live();
+    return [
+      ...stored.filter(({ id }) => !staged.has(id.id)),
+      ...[...staged.values()].filter(isLive),
+    ].toSorted(byId);
+  };
+  // Identities this transaction creates follow every stored one.
+  const origins: SnapshotReader["origins"] = async () => {
+    const known = new Map(await reader.origins());
+    const last = Number.MAX_SAFE_INTEGER - staged.size;
+    for (const [index, [id, { provenance }]] of [...staged].entries())
+      if (!known.has(id))
+        known.set(id, {
+          order: last + index,
+          provenance: () => provenance,
+        });
+    return known;
+  };
+  const presenter = () =>
+    presenterOf({ catalog, now: facts.at, reader: { live, origins } });
+  let present = presenter();
   return {
     catalog,
     facts,
+    present: async (resource) => {
+      const shown = await present(resource);
+      if (shown.ok) return shown.value;
+      throw new AppError(
+        "internal",
+        `${resource.id.id} cannot be computed: ${shown.error.detail ?? shown.error.code}`,
+      );
+    },
     head: async (id) => staged.get(id) ?? (await prior(id)),
     referrers: async (id) => [
       ...new Set([...(await reader.referrers(id)), ...staged.keys()]),
     ],
-    live: async () =>
-      [
-        ...(await reader.live()).filter(({ id }) => !staged.has(id.id)),
-        ...[...staged.values()].filter(isLive),
-      ].toSorted(byId),
+    live,
     stage: async (resource) => {
       await prior(resource.id.id);
       staged.set(resource.id.id, resource);
+      present = presenter();
     },
     staged: () =>
       [...staged].flatMap(([id, resource]): ReadonlyArray<StagedChange> => {

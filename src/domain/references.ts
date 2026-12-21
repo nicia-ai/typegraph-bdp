@@ -16,7 +16,12 @@ import {
 } from "./json.ts";
 import type { Catalog } from "./packages/catalog.ts";
 import type { InstalledType } from "./packages/descriptors.ts";
-import { type Relationship, typeKey } from "./packages/relationships.ts";
+import { RELATIONSHIP_TAG } from "./packages/extension.ts";
+import {
+  type Relationship,
+  typeKey,
+  valueSchemaOf,
+} from "./packages/relationships.ts";
 import { valueProblem } from "./packages/value.ts";
 
 // The references a body stores at the places its type declares. A
@@ -43,21 +48,40 @@ type Place = Readonly<{
   path: ReadonlyArray<string>;
 }>;
 
+// A computed inverse repeats references other owners store, so it adds none.
+const storedProperties = ({
+  properties,
+}: RecordSchema): RecordSchema["properties"] =>
+  properties.filter(({ access }) => access !== "computed");
+
 export const relationshipSchemas =
   (catalog: Catalog) =>
-  (type: TypeRef): RecordSchema =>
-    relationshipOf(catalog, type)?.schema ?? {
-      kind: "record",
-      properties: [],
-      open: false,
-    };
+  (type: TypeRef): RecordSchema => {
+    const relationship = relationshipOf(catalog, type);
+    return relationship === undefined ?
+        { kind: "record", properties: [], open: false }
+      : valueSchemaOf(relationship);
+  };
 
 const relationshipOf = (
   catalog: Catalog,
   type: TypeRef,
 ): Relationship | undefined => catalog.relationships.get(typeKey(type));
 
-const installedTypeOf = (
+// The concrete relationship a stored link belongs to. One of an abstract family
+// says so in its tag, and one that does not stays abstract.
+function occurringAs(
+  catalog: Catalog,
+  type: TypeRef,
+  link: JsonValue,
+): Relationship | undefined {
+  const declared = relationshipOf(catalog, type);
+  const tag = memberOf(link, RELATIONSHIP_TAG);
+  const tagged = typeof tag === "string" ? declared?.tags?.get(tag) : undefined;
+  return tagged === undefined ? declared : relationshipOf(catalog, tagged);
+}
+
+export const installedTypeOf = (
   catalog: Catalog,
   { type, authority }: Pick<Resource, "type" | "authority">,
 ): InstalledType | undefined =>
@@ -106,7 +130,7 @@ function occurrencesAt(
     record: RecordSchema,
     skip: ReadonlyArray<string> = [],
   ): ReadonlyArray<Occurrence> =>
-    record.properties.flatMap(({ name, type }) => {
+    storedProperties(record).flatMap(({ name, type }) => {
       const member = skip.includes(name) ? undefined : memberOf(value, name);
       return member === undefined ?
           []
@@ -121,7 +145,7 @@ function occurrencesAt(
     case "ref":
       return found(value, at, schema.to === undefined ? {} : { to: schema.to });
     case "link": {
-      const relationship = relationshipOf(catalog, schema.relationship);
+      const relationship = occurringAs(catalog, schema.relationship, value);
       if (relationship === undefined) return [];
       return schema.compact ?
           found(value, at, { relationship })
@@ -195,7 +219,7 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
       record: RecordSchema,
       inside: ReadonlySet<string>,
     ): ReadonlyArray<string> =>
-      record.properties.flatMap(({ name, type }) =>
+      storedProperties(record).flatMap(({ name, type }) =>
         name === SOURCE || name === TARGET ?
           inside === within ?
             walk(type, [...path, name], inside)
@@ -249,8 +273,8 @@ export const localTarget = ({ scope, id }: ResourceRef): string | undefined =>
 
 type LinkEdit = (link: JsonValue) => JsonValue;
 
-// The resource as a read shows it: every stored link names its owner.
-export function withComputed<R extends Resource>(
+// Every stored link names its owner on a read.
+export function withLinkSources<R extends Resource>(
   catalog: Catalog,
   resource: R,
 ): R {
@@ -264,8 +288,8 @@ export function withComputed<R extends Resource>(
   );
 }
 
-// The resource as it is stored, without anything a read computes.
-export function withoutComputed<R extends Resource>(
+// The links as they are stored, without the owner a read adds.
+export function withoutLinkSources<R extends Resource>(
   catalog: Catalog,
   resource: R,
 ): R {

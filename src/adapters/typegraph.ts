@@ -10,13 +10,18 @@ import {
   type Resource,
 } from "../contracts.ts";
 import { compareCodePoints } from "../domain/compare.ts";
-import { withComputed } from "../domain/references.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { byId } from "../domain/sort.ts";
 import type { HostPackage } from "../engine/implementation.ts";
 import { install, type Installation } from "../engine/installation.ts";
+import {
+  presentEach,
+  type Presenter,
+  presenterOf,
+} from "../engine/presenting.ts";
 import { AppError } from "../errors.ts";
 import type { graph, GraphTransaction } from "../graph.ts";
+import { BUILT_IN_PACKAGES } from "../packages/index.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
 import type { BdpStore, RevisionPage } from "../store.ts";
 import {
@@ -28,7 +33,9 @@ import {
 import { decodeCursor, encodeCursor } from "./typegraph/cursor.ts";
 import {
   eventsAfter,
+  everyLive,
   liveAfter,
+  originsOf,
   readHead,
   readRevision,
   revisionRows,
@@ -76,7 +83,7 @@ export function singleWriterTransactions(
 
 export type TypeGraphStoreOptions = Readonly<{
   backend: TypeGraphBackend;
-  // Packages this scope installs beside Set 1.
+  // Packages this scope installs beside Set 1 and the built-in ones.
   packages?: ReadonlyArray<HostPackage>;
   // The time a commit records; the system clock when absent.
   clock?: () => Date;
@@ -118,7 +125,10 @@ export async function createTypeGraphStore(
   const transaction: TypeGraphBackend["transaction"] = (run, mode) =>
     backend.call("transaction", () => backend.transaction(run, mode));
   try {
-    const installation = install({ capabilities: CAPABILITIES, packages });
+    const installation = install({
+      capabilities: CAPABILITIES,
+      packages: [...BUILT_IN_PACKAGES, ...packages],
+    });
     await materializeIndexes(backend);
     const { scope } = await transaction(
       (tx) => openScope(tx, installation),
@@ -148,6 +158,16 @@ function assemble(
 ): TypeGraphStore {
   const { installation, scope, transaction, hooks, close } = input;
   const { catalog, capabilities } = installation;
+  // Shows what one read transaction found, computed from its own snapshot.
+  const presenting = (tx: GraphTransaction): Reading => ({
+    tx,
+    installation,
+    present: presenterOf({
+      catalog,
+      now: hooks.clock().toISOString(),
+      reader: { live: () => everyLive(tx), origins: () => originsOf(tx) },
+    }),
+  });
   const read = <T>(run: (tx: GraphTransaction) => Promise<T>): Promise<T> =>
     transaction(run, "read_only");
   const follow = followCommits(close);
@@ -164,10 +184,10 @@ function assemble(
     descriptors: catalog.descriptors,
     scope,
     revisionModel: "versioned",
-    get: (request) => read((tx) => readResource(tx, installation, request)),
-    list: (request) => read((tx) => listAfter(tx, installation, request)),
+    get: (request) => read((tx) => readResource(presenting(tx), request)),
+    list: (request) => read((tx) => listAfter(presenting(tx), request)),
     revisions: (request) =>
-      read((tx) => revisionsPage(tx, installation, request)),
+      read((tx) => revisionsPage(presenting(tx), request)),
     changes: {
       read: ({ after, limit, through }) =>
         read(async (tx) => {
@@ -196,11 +216,16 @@ function assemble(
   };
 }
 
+type Reading = Readonly<{
+  tx: GraphTransaction;
+  installation: Installation;
+  present: Presenter;
+}>;
+
 // An installed ID reads its descriptor, and one whose package is gone is
 // retired. Every other ID reads the revision log.
 async function readResource(
-  tx: GraphTransaction,
-  { catalog, capabilities }: Installation,
+  { tx, installation: { catalog, capabilities }, present }: Reading,
   { id, revision }: Parameters<BdpStore["get"]>[0],
 ): Promise<Result<Resource, Fault>> {
   if (isReservedId(id)) {
@@ -224,32 +249,33 @@ async function readResource(
   if (found === undefined) return err({ code: "resource-not-found" });
   return revision === undefined && !isLive(found) ?
       err({ code: "resource-erased" })
-    : ok(withComputed(catalog, found));
+    : present(found);
 }
 
 async function listAfter(
-  tx: GraphTransaction,
-  { catalog, capabilities }: Installation,
+  { tx, installation: { catalog, capabilities }, present }: Reading,
   input: Parameters<BdpStore["list"] & object>[0],
 ): Promise<ReadonlyArray<LiveResource>> {
   const { after = "", limit } = input;
   const installed = [...catalog.descriptors, capabilities].filter(
     ({ id }) => compareCodePoints(id.id, after) > 0,
   );
-  const stored = await liveAfter(tx, { after, limit });
-  return [
-    ...stored.map((resource) => withComputed(catalog, resource)),
-    ...installed,
-  ]
-    .toSorted(byId)
-    .slice(0, limit);
+  const shown = await presentEach(
+    present,
+    await liveAfter(tx, { after, limit }),
+  );
+  if (!shown.ok)
+    throw new AppError(
+      "internal",
+      `A current resource cannot be computed: ${shown.error.detail ?? shown.error.code}`,
+    );
+  return [...shown.value, ...installed].toSorted(byId).slice(0, limit);
 }
 
 // History oldest first, through the cut its first window read at. An installed
 // descriptor's history is the revisions this scope has served it at.
 async function revisionsPage(
-  tx: GraphTransaction,
-  { catalog }: Installation,
+  { tx, present }: Reading,
   input: Parameters<BdpStore["revisions"] & object>[0],
 ): Promise<Result<RevisionPage, Fault>> {
   const { id, limit, after: token } = input;
@@ -287,7 +313,12 @@ async function revisionsPage(
         .filter(({ position }) => position > after && position <= cut);
   if (rows.length === 0) return err({ code: "resource-not-found" });
   const kept = rows.slice(0, limit);
-  const items = kept.map(({ resource }) => withComputed(catalog, resource));
+  const shown = await presentEach(
+    present,
+    kept.map(({ resource }) => resource),
+  );
+  if (!shown.ok) return shown;
+  const items = shown.value;
   if (rows.length <= limit) return ok({ items });
   const last = requireDefined(kept.at(-1), "A window has no last revision");
   return ok({

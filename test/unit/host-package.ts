@@ -113,14 +113,14 @@ export const TRACKER_DEFINITION = {
     Blocks: {
       refines: "Depends",
       properties: {
-        ...endpoints("Task", "Item"),
+        ...endpoints("Ticket", "Item"),
         reason: { type: "string", optional: true },
       },
       $metadata: { "extern.bdp.unique": true },
     },
     Within: {
       refines: "model.Relationship",
-      properties: endpoints("Task", "Epic"),
+      properties: endpoints("Ticket", "Saga"),
     },
   },
   beadTypes: {
@@ -134,8 +134,8 @@ export const TRACKER_DEFINITION = {
         notes: { type: "string", optional: true },
       },
     },
-    Epic: { refines: "Item", properties: {} },
-    Task: {
+    Saga: { refines: "Item", properties: {} },
+    Ticket: {
       refines: "Item",
       list: ["title", "state"],
       properties: {
@@ -151,7 +151,7 @@ export const TRACKER_DEFINITION = {
           optional: true,
           $metadata: { "extern.bdp.relationship": "Within" },
         },
-        seeAlso: { ...refTo("Epic"), optional: true },
+        seeAlso: { ...refTo("Saga"), optional: true },
       },
       $metadata: { "bdp.update": "updateTask" },
     },

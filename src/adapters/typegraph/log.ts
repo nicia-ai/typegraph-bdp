@@ -8,6 +8,7 @@ import {
   type ChangeEvent,
   changeEventSchema,
 } from "../../contracts/transfer.ts";
+import type { Origin } from "../../domain/computed.ts";
 import { toJson } from "../../domain/json.ts";
 import type { Catalog } from "../../domain/packages/catalog.ts";
 import { localTarget, occurrencesOf } from "../../domain/references.ts";
@@ -116,6 +117,32 @@ export async function everyLive(
     found.push(...batch);
     if (batch.length < SCAN_BATCH) return found;
   }
+}
+
+// The first revision of every identity, in the order they were created. Its
+// provenance is parsed only for a reader that asks.
+export async function originsOf(
+  tx: GraphTransaction,
+): Promise<ReadonlyMap<string, Origin>> {
+  const rows = await tx
+    .query()
+    .from("BdpRevision", "v")
+    .whereNode("v", (v) => v.change.eq("created"))
+    .orderBy("v", "ordinal", "asc")
+    .select(({ v }) => ({
+      id: v.resourceId,
+      ordinal: v.ordinal,
+      representation: v.representation,
+    }))
+    .execute();
+  const origins = new Map<string, Origin>();
+  for (const { id, ordinal, representation } of rows)
+    if (!origins.has(id))
+      origins.set(id, {
+        order: ordinal,
+        provenance: () => parseStored(representation).provenance,
+      });
+  return origins;
 }
 
 // What ties an event to the Call behind it.

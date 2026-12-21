@@ -56,12 +56,12 @@ describe.each(storageEngines)("importing into $name", (engine) => {
           args: object,
         ) => valueOf(await core(source, member, { ...args }));
         await write("create", {
-          type: "Epic",
+          type: "Saga",
           body: { title: "e" },
           requestedId: { kind: "exact", value: "e" },
         });
         await write("create", {
-          type: "Task",
+          type: "Ticket",
           body: {
             title: "t",
             epic: { id: "e" },
@@ -179,9 +179,9 @@ describe.each(storageEngines)("importing into $name", (engine) => {
       const report = await load(
         store,
         [
-          typed("Epic", "e", {}),
-          typed("Task", "t", { state: "open", epic: { id: "e" } }),
-          typed("Epic", "kept", {}),
+          typed("Saga", "e", {}),
+          typed("Ticket", "t", { state: "open", epic: { id: "e" } }),
+          typed("Saga", "kept", {}),
         ],
         { conflict: "skip" },
       );

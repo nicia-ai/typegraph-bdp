@@ -4,7 +4,8 @@ import type {
   TypeRef,
 } from "../../contracts/model.ts";
 import { assertNever } from "../../result.ts";
-import { canonicalJson } from "../json.ts";
+import { canonicalJson, toJson } from "../json.ts";
+import { RELATIONSHIP_TAG, type ResolvedTags } from "./extension.ts";
 import {
   type Instance,
   instantiate,
@@ -36,6 +37,8 @@ export type Relationship = Readonly<{
   // family whose own policy covers this one's occurrences.
   families: ReadonlyArray<TypeRef>;
   schema: RecordSchema;
+  // How a stored link of an abstract family names its concrete relationship.
+  tags?: ResolvedTags;
   source: TypeRef;
   target: TypeRef;
   policy: RelationshipPolicy;
@@ -182,6 +185,68 @@ export function installRelationship(
     target: targetType,
     policy: policy ?? DEFAULT_POLICY,
   };
+}
+
+// What a link of this relationship holds, with the tag an abstract one needs.
+export function valueSchemaOf({ schema, tags }: Relationship): RecordSchema {
+  if (tags === undefined) return schema;
+  return {
+    ...schema,
+    properties: [
+      {
+        name: RELATIONSHIP_TAG,
+        required: true,
+        type: {
+          kind: "union",
+          options: [...tags.keys()].map((value) => ({
+            kind: "literal",
+            value,
+          })),
+        },
+      },
+      ...schema.properties,
+    ],
+  };
+}
+
+// Binds each spelling of a tagged family to the concrete relationship it
+// selects. They share one payload, so the family's schema checks every value.
+export function resolveTags(
+  input: Readonly<{
+    family: Relationship;
+    spellings: Readonly<Record<string, string>>;
+    relationships: ReadonlyMap<string, Relationship>;
+  }>,
+): ResolvedTags {
+  const { family, spellings, relationships } = input;
+  const refuse = (detail: string): Error =>
+    invalidPackage(family.type.type, detail);
+  if (!family.abstract) throw refuse("only an abstract relationship is tagged");
+  if (family.schema.properties.some(({ name }) => name === RELATIONSHIP_TAG))
+    throw refuse(`a tagged relationship leaves ${RELATIONSHIP_TAG} to the tag`);
+  return new Map(
+    Object.entries(spellings).map(([tag, member]) => {
+      const { authority } = family.type;
+      const chosen = relationships.get(
+        typeKey({
+          type: member,
+          ...(authority === undefined ? {} : { authority }),
+        }),
+      );
+      if (
+        chosen === undefined ||
+        chosen.abstract ||
+        !chosen.families.some((item) => typeKey(item) === typeKey(family.type))
+      )
+        throw refuse(`${tag} names no concrete ${family.type.type}`);
+      if (
+        canonicalJson(toJson(chosen.schema) ?? null) !==
+        canonicalJson(toJson(family.schema) ?? null)
+      )
+        throw refuse(`${member} does not share the payload of its family`);
+      return [tag, chosen.type] as const;
+    }),
+  );
 }
 
 export const typeKey = ({ authority, type }: TypeRef): string =>

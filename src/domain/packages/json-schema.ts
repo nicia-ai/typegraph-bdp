@@ -1,5 +1,6 @@
 import type { JsonValue, Metadata } from "../../contracts.ts";
 import { assertNever } from "../../result.ts";
+import { canonicalJson } from "../json.ts";
 import {
   ARRAY_FACETS,
   type Declaration,
@@ -7,10 +8,12 @@ import {
 } from "./distribution.ts";
 import {
   type BuiltIn,
+  concreteTypesOf,
   dereference,
   type EffectiveRecord,
   effectiveRecord,
   type Instance,
+  representedType,
   type Scoped,
   targetOf,
   within,
@@ -41,17 +44,25 @@ const REFERENCE: Metadata = {
 
 export function createSchemaEmitter(): SchemaEmitter {
   const definitions = new Map<string, Metadata>();
-  const pending: Instance[] = [];
-  const refer = (instance: Instance): Metadata => {
-    if (!definitions.has(instance.name)) {
-      definitions.set(instance.name, {});
-      pending.push(instance);
+  const pending: Readonly<{ name: string; emit: () => Metadata }>[] = [];
+  const refer = (instance: Instance, form: Form = "stored"): Metadata => {
+    const name =
+      form === "stored" ? instance.name : `${instance.name}${READ_SUFFIX}`;
+    if (!definitions.has(name)) {
+      definitions.set(name, {});
+      pending.push({
+        name,
+        emit: () =>
+          form === "stored" ?
+            emit(instance.scoped, refer)
+          : emitRepresented(instance, refer),
+      });
     }
-    return { $ref: `#/$defs/${instance.name}` };
+    return { $ref: `#/$defs/${name}` };
   };
   const settle = (): void => {
     for (let next = pending.shift(); next !== undefined; next = pending.shift())
-      definitions.set(next.name, emit(next.scoped, refer));
+      definitions.set(next.name, next.emit());
   };
   return {
     schemaOf: (scoped) => emit(scoped, refer),
@@ -72,10 +83,32 @@ export function standaloneSchema(scoped: Scoped): Metadata {
     : { ...schema, $defs: definitions };
 }
 
-type Refer = (instance: Instance) => Metadata;
+// A bead type has two forms: its stored state, and the state a read serves,
+// which adds the computed properties.
+type Form = "stored" | "read";
+const READ_SUFFIX = "__read";
+
+type Refer = (instance: Instance, form?: Form) => Metadata;
+
+function emitRepresented(instance: Instance, refer: Refer): Metadata {
+  const bodies = concreteTypesOf(instance).map(({ scoped }) =>
+    emitRecord(effectiveRecord(scoped), refer, { form: "read" }),
+  );
+  if (bodies.length === 0)
+    return { type: "object", properties: {}, additionalProperties: {} };
+  return {
+    anyOf: [
+      ...new Map(
+        bodies.map((body) => [canonicalJson(body), body] as const),
+      ).values(),
+    ],
+  };
+}
 
 function emit(source: Scoped, refer: Refer): Metadata {
   const scoped = dereference(source);
+  const represented = representedType(source);
+  if (represented !== undefined) return refer(represented, "read");
   const { declaration } = scoped;
   if (declaration.const !== undefined) return { const: declaration.const };
   if (declaration.anyOf !== undefined)
@@ -87,7 +120,7 @@ function emit(source: Scoped, refer: Refer): Metadata {
   if (declaration.arms !== undefined)
     return {
       oneOf: Object.entries(declaration.arms).map(([tag, arm]) =>
-        emitRecord(effectiveRecord(within(scoped, arm)), refer, tag),
+        emitRecord(effectiveRecord(within(scoped, arm)), refer, { tag }),
       ),
     };
   const { type } = declaration;
@@ -132,10 +165,9 @@ function emitBuiltIn(
     case "ref":
       return REFERENCE;
     case "array":
-      return { type: "array", items: element() };
     case "sequence":
     case "stream":
-      return { type: "array", items: element(), "x-bdp-sequence": true };
+      return { type: "array", items: element() };
     case "set":
       return { type: "array", items: element(), uniqueItems: true };
     default:
@@ -143,21 +175,44 @@ function emitBuiltIn(
   }
 }
 
+// A collection names its element in `items`, or as its one type argument when
+// it is written as an application such as `set<T>`.
 export function elementOf(scoped: Scoped): Declaration {
-  const { items, type } = scoped.declaration;
-  if (items === undefined)
-    throw invalidPackage(scoped.space.name, `${type ?? "array"} needs items`);
-  return items;
+  const {
+    items,
+    arguments: supplied = [],
+    type = "array",
+  } = scoped.declaration;
+  const [argument, ...rest] = supplied;
+  if (items !== undefined && argument !== undefined)
+    throw invalidPackage(
+      scoped.space.name,
+      `${type} names its element twice, in items and as an argument`,
+    );
+  if (rest.length > 0)
+    throw invalidPackage(scoped.space.name, `${type} takes one type argument`);
+  const element = items ?? argument;
+  if (element === undefined)
+    throw invalidPackage(scoped.space.name, `${type} needs items`);
+  return element;
 }
 
 function emitRecord(
   record: EffectiveRecord,
   refer: Refer,
-  tag?: string,
+  options: Readonly<{ tag?: string; form?: Form }> = {},
 ): Metadata {
-  const entries = [...record.properties];
+  const { tag, form = "stored" } = options;
+  const isComputed = ({ declaration }: Scoped): boolean =>
+    declaration.access === "computed";
+  const entries = [...record.properties].filter(
+    ([, property]) => form === "read" || !isComputed(property),
+  );
   const required = entries
-    .filter(([, property]) => property.declaration.optional !== true)
+    .filter(
+      ([, property]) =>
+        property.declaration.optional !== true && !isComputed(property),
+    )
     .map(([name]) => name);
   const properties = new Map<string, Metadata>(
     entries.map(([name, property]) => {

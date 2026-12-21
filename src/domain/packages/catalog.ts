@@ -16,6 +16,7 @@ import {
   type WriteAction,
 } from "./descriptors.ts";
 import type { Declaration, Distribution } from "./distribution.ts";
+import type { ComputeProperty, PackageExtension } from "./extension.ts";
 import { instantiate, parentOf, type Scoped } from "./instances.ts";
 import { bodyRecord, defaultsOf, recordSchema, typeRefOf } from "./lowering.ts";
 import {
@@ -39,7 +40,9 @@ import {
   installRelationship,
   linksIn,
   type Relationship,
+  resolveTags,
   typeKey,
+  valueSchemaOf,
 } from "./relationships.ts";
 
 // The installed packages of one scope: what every type name means, which
@@ -70,10 +73,12 @@ export function installPackages(
   input: Readonly<{
     distributions: ReadonlyArray<Distribution>;
     bindingOf: BindingOf;
+    // What the host supplies beside each distribution, by its authority.
+    extensions?: ReadonlyMap<string, PackageExtension>;
     digest: Digest;
   }>,
 ): Catalog {
-  const { distributions, bindingOf, digest } = input;
+  const { distributions, bindingOf, digest, extensions = new Map() } = input;
   const spaces = new Map<string, Namespace>();
   const names = new Set<string>();
   for (const distribution of distributions) {
@@ -88,8 +93,8 @@ export function installPackages(
   const members = [...spaces.values()].flatMap((space) => [
     ...space.members.values(),
   ]);
-  const types = installTypes(members);
-  const relationships = new Map(
+  const types = installTypes(members, extensions);
+  const declared = new Map(
     members.flatMap((member) => {
       const relationship =
         member.kind === "schema" ?
@@ -102,6 +107,7 @@ export function installPackages(
         : [[typeKey(relationship.type), relationship] as const];
     }),
   );
+  const relationships = tagRelationships(declared, extensions);
   const relationshipOf = (type: TypeRef): Relationship => {
     const relationship = relationships.get(typeKey(type));
     if (relationship === undefined)
@@ -127,7 +133,7 @@ export function installPackages(
           module,
           bindings: new Map(),
         }),
-        relationships: (type) => relationshipOf(type).schema,
+        relationships: (type) => valueSchemaOf(relationshipOf(type)),
       });
       return [[id, operation] as const];
     }),
@@ -161,6 +167,23 @@ export function installPackages(
   };
 }
 
+function tagRelationships(
+  relationships: ReadonlyMap<string, Relationship>,
+  extensions: ReadonlyMap<string, PackageExtension>,
+): ReadonlyMap<string, Relationship> {
+  const tagged = new Map(relationships);
+  for (const [authority, { relationshipTags = {} }] of extensions)
+    for (const [member, spellings] of Object.entries(relationshipTags)) {
+      const key = typeKey({ authority, type: member });
+      const family = relationships.get(key);
+      if (family === undefined)
+        throw invalidPackage(member, "is tagged but is no relationship");
+      const tags = resolveTags({ family, spellings, relationships });
+      tagged.set(key, { ...family, tags });
+    }
+  return tagged;
+}
+
 export function isSubtype(
   input: Readonly<{
     types: ReadonlyMap<string, InstalledType>;
@@ -187,8 +210,55 @@ const SERVICE_OWNED: ReadonlySet<string> = new Set([
   typeKey({ authority: CORE, type: coreMember.capabilities }),
 ]);
 
+// Pairs each computed property with what derives it, the nearest type's first,
+// and refuses code for a property that is not computed.
+function computedOf(
+  input: Readonly<{
+    lineage: ReadonlyArray<TypeRef>;
+    schema: RecordSchema;
+    extensions: ReadonlyMap<string, PackageExtension>;
+  }>,
+): ReadonlyMap<string, ComputeProperty> {
+  const { lineage, schema, extensions } = input;
+  const supplied = new Map(
+    lineage
+      .toReversed()
+      .flatMap(({ authority, type }) =>
+        Object.entries(extensions.get(authority ?? "")?.computed?.[type] ?? {}),
+      ),
+  );
+  const computed = new Set(
+    schema.properties
+      .filter(({ access }) => access === "computed")
+      .map(({ name }) => name),
+  );
+  const stray = [...supplied.keys()].find((name) => !computed.has(name));
+  if (stray !== undefined)
+    throw invalidPackage(
+      lineage[0]?.type ?? "",
+      `${stray} is supplied as computed but not declared so`,
+    );
+  return supplied;
+}
+
 function installTypes(
   members: ReadonlyArray<Member>,
+  extensions: ReadonlyMap<string, PackageExtension>,
+): ReadonlyMap<string, InstalledType> {
+  const installed = installMembers(members, extensions);
+  for (const [authority, { computed = {} }] of extensions) {
+    const unknown = Object.keys(computed).find(
+      (type) => !installed.has(typeKey({ authority, type })),
+    );
+    if (unknown !== undefined)
+      throw invalidPackage(unknown, "is computed but is no bead type");
+  }
+  return installed;
+}
+
+function installMembers(
+  members: ReadonlyArray<Member>,
+  extensions: ReadonlyMap<string, PackageExtension>,
 ): ReadonlyMap<string, InstalledType> {
   return new Map(
     members.flatMap((member) => {
@@ -212,6 +282,7 @@ function installTypes(
       }
       const type = typeRefOf(instance);
       const record = bodyRecord(instance.scoped);
+      const schema = recordSchema(record);
       return [
         [
           typeKey(type),
@@ -220,9 +291,14 @@ function installTypes(
             id: operationId(space.name, path),
             abstract: declaration.abstract === true,
             supertypes,
-            schema: recordSchema(record),
+            schema,
             defaults: defaultsOf(record),
             writes: {},
+            computed: computedOf({
+              lineage: [type, ...supertypes],
+              schema,
+              extensions,
+            }),
             serviceOwned: [type, ...supertypes].some((item) =>
               SERVICE_OWNED.has(typeKey(item)),
             ),
@@ -255,12 +331,17 @@ function checkType(
   if (admitsSequence(type.schema))
     throw refuse("a bead cannot hold a sequence");
   const computed = type.schema.properties.find(
-    ({ access }) => access === "computed",
+    ({ name: property, access }) =>
+      access === "computed" && !type.computed.has(property),
   );
   if (computed !== undefined && !type.serviceOwned)
     throw refuse(`nothing computes ${computed.name}`);
   for (const { compact, relationship } of linksIn(type.schema)) {
     const family = relationshipOf(relationship);
+    if (family.abstract && family.tags === undefined)
+      throw refuse(
+        `${family.type.type} is abstract, and nothing tags the concrete relationship a value belongs to`,
+      );
     if (
       !type.abstract &&
       !isSubtype({ types, type: type.type, ancestor: family.source })

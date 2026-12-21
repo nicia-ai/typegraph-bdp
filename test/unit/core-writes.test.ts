@@ -56,14 +56,14 @@ const opened = (): Promise<Store> =>
 describe("a write of an installed type", () => {
   it("fills creation defaults, names the authority and stores no computed member", async () => {
     await withStore(opened(), async (store) => {
-      const epic = resourceOf(await create(store, "Epic", "e"));
+      const epic = resourceOf(await create(store, "Saga", "e"));
       expect(epic).toMatchObject({
-        type: "Epic",
+        type: "Saga",
         authority: acmeAuthority("1.0.0"),
         body: { title: "e" },
       });
       const task = resourceOf(
-        await create(store, "Task", "t", { blocks: [to("e")] }),
+        await create(store, "Ticket", "t", { blocks: [to("e")] }),
       );
       expect(task.body).toStrictEqual({
         state: "open",
@@ -74,14 +74,14 @@ describe("a write of an installed type", () => {
   });
 
   it.each([
-    ["a missing property", "Epic", { title: undefined }],
-    ["an undeclared property", "Epic", { extra: 1 }],
-    ["a value outside its alternatives", "Task", { state: "later" }],
-    ["a constraint", "Epic", { title: "" }],
-    ["a member only the service writes", "Task", { closedAt: "now" }],
+    ["a missing property", "Saga", { title: undefined }],
+    ["an undeclared property", "Saga", { extra: 1 }],
+    ["a value outside its alternatives", "Ticket", { state: "later" }],
+    ["a constraint", "Saga", { title: "" }],
+    ["a member only the service writes", "Ticket", { closedAt: "now" }],
     [
       "a computed source",
-      "Task",
+      "Ticket",
       { blocks: [{ source: { id: "x" }, ...to("x") }] },
     ],
     ["an abstract type", "Item", {}],
@@ -103,7 +103,7 @@ describe("a write of an installed type", () => {
     await withStore(opened(), async (store) => {
       const at = (requestedId: object) =>
         core(store, "create", { type: "note", body: {}, requestedId });
-      for (const id of ["sys", "sys/x", "sys/packages/acme/Task"])
+      for (const id of ["sys", "sys/x", "sys/packages/acme/Ticket"])
         expect(problemCode(await at(exact(id)))).toBe("invalid-parameter");
       const prefixed = resourceOf(await at({ kind: "prefix", value: "a/b" }));
       expect(prefixed.id.id).toMatch(/^a\/b\/[^/]+$/u);
@@ -117,7 +117,7 @@ describe("a write of an installed type", () => {
 
   it("mints no revision for a state equal to the current one", async () => {
     await withStore(opened(), async (store) => {
-      const before = resourceOf(await create(store, "Epic", "e"));
+      const before = resourceOf(await create(store, "Saga", "e"));
       const reply = success(await merge(store, "e", { title: "e" }));
       expect(reply.transaction).toBeUndefined();
       expect(resourceOf(ok(reply))).toStrictEqual(before);
@@ -150,28 +150,30 @@ describe("a managed relationship", () => {
   ])("refuses %s", async (_name, body, code) => {
     await withStore(opened(), async (store) => {
       for (const [type, id] of [
-        ["Epic", "e"],
-        ["Task", "t2"],
+        ["Saga", "e"],
+        ["Ticket", "t2"],
       ] as const)
         valueOf(await create(store, type, id));
-      expect(problemCode(await create(store, "Task", "t", body))).toBe(code);
+      expect(problemCode(await create(store, "Ticket", "t", body))).toBe(code);
     });
   });
 
   it("lets an ordinary reference dangle, though not point at another type", async () => {
     await withStore(opened(), async (store) => {
-      valueOf(await create(store, "Task", "t", { seeAlso: { id: "later" } }));
-      expect(problemCode(await create(store, "Task", "later"))).toBe(undefined);
-      valueOf(await create(store, "Epic", "e"));
-      valueOf(await create(store, "Task", "u", { seeAlso: { id: "e" } }));
+      valueOf(await create(store, "Ticket", "t", { seeAlso: { id: "later" } }));
+      expect(problemCode(await create(store, "Ticket", "later"))).toBe(
+        undefined,
+      );
+      valueOf(await create(store, "Saga", "e"));
+      valueOf(await create(store, "Ticket", "u", { seeAlso: { id: "e" } }));
     });
   });
 
   it("finds a cycle through every descendant of an acyclic family", async () => {
     await withStore(opened(), async (store) => {
-      valueOf(await create(store, "Task", "a"));
-      valueOf(await create(store, "Task", "b", { blocks: [to("a")] }));
-      valueOf(await create(store, "Task", "c", { depends: [to("b")] }));
+      valueOf(await create(store, "Ticket", "a"));
+      valueOf(await create(store, "Ticket", "b", { blocks: [to("a")] }));
+      valueOf(await create(store, "Ticket", "c", { depends: [to("b")] }));
       expect(problemCode(await merge(store, "a", { blocks: [to("c")] }))).toBe(
         "referential-integrity",
       );
@@ -182,8 +184,8 @@ describe("a managed relationship", () => {
 
   it("restricts retirement while an incoming link survives, and previews the same answer", async () => {
     await withStore(opened(), async (store) => {
-      valueOf(await create(store, "Epic", "e"));
-      valueOf(await create(store, "Task", "t", { epic: { id: "e" } }));
+      valueOf(await create(store, "Saga", "e"));
+      valueOf(await create(store, "Ticket", "t", { epic: { id: "e" } }));
       for (const dryRun of [true, false])
         expect(problemCode(await remove(store, "e", { dryRun }))).toBe(
           "referential-integrity",
@@ -199,8 +201,8 @@ describe("a managed relationship", () => {
 
   it("refuses to retype a resource that links still require", async () => {
     await withStore(opened(), async (store) => {
-      valueOf(await create(store, "Epic", "e"));
-      valueOf(await create(store, "Task", "t", { epic: { id: "e" } }));
+      valueOf(await create(store, "Saga", "e"));
+      valueOf(await create(store, "Ticket", "t", { epic: { id: "e" } }));
       const retyped = await core(store, "update", {
         target: { id: "e" },
         type: "my/note",
@@ -223,7 +225,7 @@ describe("a managed relationship", () => {
           body: { target },
           requestedId: exact(id),
         });
-      valueOf(await create(store, "Epic", "e"));
+      valueOf(await create(store, "Saga", "e"));
       valueOf(await alias("one", { id: "e" }));
       for (const target of [
         { id: "one" },
@@ -241,7 +243,7 @@ describe("a registered write", () => {
   it("runs for its own type and its refinements, wherever the update came from", async () => {
     await withStore(opened(), async (store) => {
       for (const id of ["by-core", "by-name"])
-        valueOf(await create(store, "Task", id));
+        valueOf(await create(store, "Ticket", id));
       const closes = (id: string) => ({
         target: { id },
         body: { kind: "merge", value: { state: "closed" } },
@@ -255,7 +257,7 @@ describe("a registered write", () => {
         resourceOf(await send(store, named, { arguments: closes("by-name") }))
           .body,
       ).toMatchObject(closed);
-      valueOf(await create(store, "Epic", "e"));
+      valueOf(await create(store, "Saga", "e"));
       expect(
         problemCode(
           await send(store, named, {
@@ -271,7 +273,7 @@ describe("a registered write", () => {
 
   it("checks what the caller wrote before the operation completes it", async () => {
     await withStore(opened(), async (store) => {
-      valueOf(await create(store, "Task", "t"));
+      valueOf(await create(store, "Ticket", "t"));
       expect(
         problemCode(
           await merge(store, "t", { state: "closed", closedAt: "forged" }),
@@ -322,7 +324,7 @@ describe("a host operation", () => {
                   for (const title of listed) {
                     const made = inner(
                       await context.create({
-                        type: "Epic",
+                        type: "Saga",
                         body: { title },
                         requestedId: exact(`split/${title}`),
                       }),
@@ -337,7 +339,7 @@ describe("a host operation", () => {
               prepare: () =>
                 ok(async (context) => {
                   await context.create({
-                    type: "Epic",
+                    type: "Saga",
                     body: { title: "never" },
                     requestedId: exact("never"),
                   });
@@ -348,7 +350,7 @@ describe("a host operation", () => {
               prepare: () =>
                 ok(async (context) => {
                   await context.create({
-                    type: "Epic",
+                    type: "Saga",
                     body: { title: "never" },
                     requestedId: exact("never"),
                   });

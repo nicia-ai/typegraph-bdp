@@ -49,8 +49,8 @@ beforeAll(async () => {
   for (const id of ["a", "b/-/c", "d"])
     valueOf(
       await core(store, "create", {
-        type: "Epic",
-        body: { title: `Epic ${id}`, notes: "Some *notes*." },
+        type: "Saga",
+        body: { title: `Saga ${id}`, notes: "Some *notes*." },
         requestedId: { kind: "exact", value: id },
       }),
     );
@@ -243,7 +243,9 @@ describe("discovery", () => {
     const { send } = open();
     const types = await (await send("-/types")).text();
     expect(types).toMatch(/^# Types\n\n/u);
-    expect(types).toContain(`- [Task](${SCOPE_URL}sys/packages/acme/Task) — `);
+    expect(types).toContain(
+      `- [Ticket](${SCOPE_URL}sys/packages/acme/Ticket) — `,
+    );
     const operations = await bodyOf(
       await send("-/operations", accepting(JSON_TYPE)),
       rows,
@@ -283,13 +285,13 @@ describe("reading", () => {
       type: MARKDOWN_TYPE,
       link: `<${SCOPE_URL}>; rel="service"`,
       vary: "Accept",
-      text: "---\ntitle: Epic a\n---\n# Epic a\n\nSome *notes*.\n",
+      text: "---\ntitle: Saga a\n---\n# Saga a\n\nSome *notes*.\n",
     });
     const json = await bodyOf(
       await send("a", accepting(JSON_TYPE)),
       resourceSchema,
     );
-    expect(json).toMatchObject({ id: { id: "a" }, type: "Epic" });
+    expect(json).toMatchObject({ id: { id: "a" }, type: "Saga" });
   });
 
   it("validates a document by its exact bytes", async () => {
@@ -325,8 +327,8 @@ describe("reading", () => {
       ).json(),
     ).toStrictEqual({
       id: { id: "a", rev: ANY_STRING },
-      type: "Epic",
-      body: { title: "Epic a" },
+      type: "Saga",
+      body: { title: "Saga a" },
     });
     for (const selector of ['{"expand":["owner"]}', "[", '{"include":["x"]}'])
       await expectProblem(
@@ -347,7 +349,7 @@ describe("reading", () => {
     expect(nextOf(second)).toBeUndefined();
     const [renamed] = await bodyOf(second, rows);
     expect([created?.body, renamed?.body]).toMatchObject([
-      { title: "Epic d" },
+      { title: "Saga d" },
       { title: "Renamed" },
     ]);
     const pinned = await bodyOf(
@@ -575,7 +577,7 @@ describe("calling an operation", () => {
         headers: { "content-type": JSON_TYPE, accept },
         body: JSON.stringify({
           arguments: {
-            where: [{ kind: "is-type", type: { type: "Epic" } }],
+            where: [{ kind: "is-type", type: { type: "Saga" } }],
             limit: 2,
           },
         }),
@@ -583,7 +585,7 @@ describe("calling an operation", () => {
     const markdown = await list("text/markdown");
     expect(markdown.headers.get("content-type")).toBe(MARKDOWN_TYPE);
     expect(await markdown.text()).toBe(
-      `- [Epic a](${SCOPE_URL}a)\n- [Epic b\\/\\-\\/c](${SCOPE_URL}b/%2D/c)\n`,
+      `- [Saga a](${SCOPE_URL}a)\n- [Saga b\\/\\-\\/c](${SCOPE_URL}b/%2D/c)\n`,
     );
     const jsonl = (await (await list(JSONL_TYPE)).text()).split("\n");
     expect(jsonl).toHaveLength(4);

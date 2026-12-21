@@ -1,4 +1,5 @@
 import type {
+  CallerProvenance,
   Fault,
   JsonValue,
   LiveResource,
@@ -6,7 +7,9 @@ import type {
   Resource,
 } from "../contracts.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
+import type { WriteAction } from "../domain/packages/descriptors.ts";
 import type { Distribution } from "../domain/packages/distribution.ts";
+import type { PackageExtension } from "../domain/packages/extension.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
 
 // What carries out an installed operation. Every implementation runs inside
@@ -22,6 +25,9 @@ export type Settlement =
 
 export type OperationContext = Readonly<{
   catalog: Catalog;
+  // The time this Call commits at, and what its caller asserts about itself.
+  at: string;
+  provenance: CallerProvenance | undefined;
   // Every current resource, installed descriptors included, as a read shows it.
   resources: () => Promise<ReadonlyArray<LiveResource>>;
   // One resource or tombstone as it now stands.
@@ -45,12 +51,21 @@ export type Implementation = Readonly<{
   ) => Result<Run, Fault>;
 }>;
 
+// Code that carries out a type's Core writes where the type registers no
+// operation for them. It runs like a registered one and ends in `proceed`.
+export type TypeWrites = Readonly<
+  Record<string, Readonly<Partial<Record<WriteAction, Implementation>>>>
+>;
+
 // A package a scope installs beside Set 1, with what carries out each of its
-// operations by member name.
-export type HostPackage = Readonly<{
-  distribution: Distribution;
-  operations: Readonly<Record<string, Implementation>>;
-}>;
+// operations by member name, what computes its computed properties, and what
+// completes the generic writes of its types.
+export type HostPackage = PackageExtension &
+  Readonly<{
+    distribution: Distribution;
+    operations: Readonly<Record<string, Implementation>>;
+    writes?: TypeWrites;
+  }>;
 
 export const succeed = (value: JsonValue): Settlement => ({
   kind: "success",

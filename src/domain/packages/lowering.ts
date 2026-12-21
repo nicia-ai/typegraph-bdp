@@ -8,7 +8,8 @@ import type {
   TypeRef,
 } from "../../contracts/model.ts";
 import { assertNever } from "../../result.ts";
-import { canonicalJson } from "../json.ts";
+import { canonicalJson, toJson } from "../json.ts";
+import { describedBy } from "./annotations.ts";
 import { MODEL, modelMember } from "./authorities.ts";
 import {
   ARRAY_FACETS,
@@ -17,12 +18,14 @@ import {
 } from "./distribution.ts";
 import {
   type BuiltIn,
+  concreteTypesOf,
   dereference,
   type EffectiveRecord,
   effectiveRecord,
   type Instance,
   instantiate,
   parentOf,
+  representedType,
   type Scoped,
   targetOf,
   within,
@@ -98,6 +101,13 @@ function aliasesItself(instance: Instance): boolean {
   return reaches(instance.scoped);
 }
 
+const COLLECTIONS: ReadonlySet<BuiltIn> = new Set([
+  "array",
+  "set",
+  "sequence",
+  "stream",
+]);
+
 type Child =
   | Readonly<{ kind: "inline"; scoped: Scoped }>
   | Readonly<{ kind: "named"; instance: Instance }>;
@@ -109,11 +119,15 @@ function childrenOf(source: Scoped): ReadonlyArray<Child> {
   const target = type === undefined ? undefined : targetOf(scoped, type);
   // A reference names a resource and embeds nothing of its type.
   if (target?.kind === "built-in" && target.name === "ref") return [];
+  const element =
+    target?.kind === "built-in" && COLLECTIONS.has(target.name) ?
+      [elementOf(scoped)]
+    : [];
   const inline = [
     ...(declaration.anyOf ?? []),
     ...Object.values(declaration.arms ?? {}),
     ...Object.values(declaration.properties ?? {}),
-    ...(declaration.items === undefined ? [] : [declaration.items]),
+    ...element,
     ...(declaration.additionalProperties === undefined ?
       []
     : [declaration.additionalProperties]),
@@ -140,6 +154,8 @@ const opaque = (scoped: Scoped): BeadSchema => ({
 
 export function lower(source: Scoped): BeadSchema {
   const scoped = dereference(source);
+  const represented = representedType(source);
+  if (represented !== undefined) return lowerRepresented(represented);
   const { declaration, space } = scoped;
   if (declaration.const !== undefined)
     return { kind: "literal", value: declaration.const };
@@ -167,18 +183,14 @@ function lowerNamed(scoped: Scoped, instance: Instance): BeadSchema {
       scoped.space.name,
       "Relationship itself cannot be instantiated",
     );
-  if (isRelationship(instance)) {
-    if (instance.scoped.declaration.abstract === true)
-      throw invalidPackage(
-        scoped.space.name,
-        `${instance.name} is abstract, and Model defines no tag that names the concrete relationship a value belongs to`,
-      );
+  // An abstract family types the link; a stored value must still name a
+  // concrete descendant, which the write path checks.
+  if (isRelationship(instance))
     return {
       kind: "link",
       relationship: typeRefOf(instance),
       compact: false,
     };
-  }
   if (instance.member.kind === "type")
     throw invalidPackage(
       scoped.space.name,
@@ -197,6 +209,36 @@ function lowerNamed(scoped: Scoped, instance: Instance): BeadSchema {
   const named = lower(instance.scoped);
   return constrain(scoped, named);
 }
+
+// The body of a representation is that of one concrete type. Types that read
+// alike share an option, and a type nothing concrete refines reads as anything.
+function lowerRepresented(instance: Instance): BeadSchema {
+  const bodies = concreteTypesOf(instance).map(({ scoped }): RecordSchema => {
+    const { properties, open } = recordSchema(bodyRecord(scoped));
+    return {
+      kind: "record",
+      properties: properties.map(({ name, type, required, access }) => ({
+        name,
+        type,
+        required: required && access !== "computed",
+        ...(access === undefined ? {} : { access }),
+      })),
+      open,
+    };
+  });
+  const options = distinct(bodies);
+  const [only] = options;
+  if (only === undefined) return { kind: "record", properties: [], open: true };
+  return options.length === 1 ? only : { kind: "union", options };
+}
+
+const distinct = (
+  bodies: ReadonlyArray<RecordSchema>,
+): ReadonlyArray<RecordSchema> => [
+  ...new Map(
+    bodies.map((body) => [canonicalJson(toJson(body) ?? null), body] as const),
+  ).values(),
+];
 
 // What a declaration says about a value, without its place in a record.
 function withoutPlacement(declaration: Declaration): Declaration {
@@ -256,14 +298,13 @@ export function bodyRecord(scoped: Scoped): EffectiveRecord {
 export function recordSchema(record: EffectiveRecord): RecordSchema {
   const properties = [...record.properties].map(
     ([name, property]): PropertySchema => {
-      const { access, about, optional, $metadata } = property.declaration;
+      const { access, optional } = property.declaration;
       return {
         name,
         type: lowerProperty(property),
         required: optional !== true,
         ...(access === undefined ? {} : { access }),
-        ...(about === undefined ? {} : { about }),
-        ...($metadata === undefined ? {} : { metadata: $metadata }),
+        ...describedBy(property.declaration),
       };
     },
   );
@@ -339,11 +380,7 @@ function lowerBuiltIn(scoped: Scoped, name: BuiltIn): BeadSchema {
       const member = element();
       if (on === undefined) return { kind: "set", element: member };
       const keys = new Set(
-        member.kind === "record" ?
-          member.properties
-            .filter(({ required }) => required)
-            .map((property) => property.name)
-        : [],
+        storedKeys(within(scoped, elementOf(scoped)), member),
       );
       const stray = on.find((key) => !keys.has(key));
       if (stray !== undefined)
@@ -356,6 +393,27 @@ function lowerBuiltIn(scoped: Scoped, name: BuiltIn): BeadSchema {
     default:
       return assertNever(name);
   }
+}
+
+// The required stored members of a set element, which may key the set. A
+// record link keys on its relationship's members.
+function storedKeys(scoped: Scoped, member: BeadSchema): ReadonlyArray<string> {
+  if (member.kind === "record")
+    return member.properties
+      .filter(({ required, access }) => required && access !== "computed")
+      .map(({ name }) => name);
+  if (member.kind !== "link" || member.compact) return [];
+  const { type } = dereference(scoped).declaration;
+  const target =
+    type === undefined ? undefined : targetOf(dereference(scoped), type);
+  if (target?.kind !== "instance") return [];
+  return [...bodyRecord(target.instance.scoped).properties]
+    .filter(
+      ([, property]) =>
+        property.declaration.optional !== true &&
+        property.declaration.access !== "computed",
+    )
+    .map(([name]) => name);
 }
 
 const NUMERIC_FACETS: ReadonlySet<string> = new Set([
@@ -415,9 +473,6 @@ function tighten(
   const numeric = schema.of === "number" || schema.of === "integer";
   if (schema.of === "bool" || NUMERIC_FACETS.has(name) !== numeric)
     throw invalidPackage(space.name, `${name} does not apply to ${schema.of}`);
-  // Model's integer is a number in multiples of one, which the scalar says.
-  if (name === "multipleOf" && declaration.multipleOf === 1)
-    return { ...schema, of: "integer" };
   const { constraints = {} } = schema;
   const value = declaration[name];
   const prior = constraints[name];
@@ -426,7 +481,13 @@ function tighten(
     throw invalidPackage(space.name, `two values of ${name} do not combine`);
   if (isInverted(combined))
     throw invalidPackage(space.name, "a scalar bound is inverted");
-  return { ...schema, constraints: combined };
+  // Model's integer is a number in multiples of one.
+  const isWhole = name === "multipleOf" && declaration.multipleOf === 1;
+  return {
+    ...schema,
+    of: isWhole ? "integer" : schema.of,
+    constraints: combined,
+  };
 }
 
 function combine(

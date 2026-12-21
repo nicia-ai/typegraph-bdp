@@ -8,6 +8,12 @@ import {
   type Metadata,
   metadataSchema,
 } from "../../contracts.ts";
+import { err, ok, type Result } from "../../result.ts";
+import {
+  isTypeApplication,
+  parseTypeApplication,
+  type TypeApplication,
+} from "./type-expression.ts";
 
 // The assembled front matter of a package, as its publisher distributes it.
 
@@ -104,8 +110,42 @@ const declarationSchema: z.ZodType<Declaration> = z.lazy(() =>
       $metadata: metadataSchema.optional(),
       ...FACETS,
     })
-    .readonly(),
+    .readonly()
+    .transform((declaration, context): Declaration => {
+      const expanded = expandApplication(declaration);
+      if (expanded.ok) return expanded.value;
+      context.issues.push({
+        code: "custom",
+        message: expanded.error,
+        input: declaration.type,
+      });
+      return z.NEVER;
+    }),
 );
+
+const asDeclaration = ({
+  type,
+  arguments: supplied,
+}: TypeApplication): Declaration => ({
+  type,
+  ...(supplied === undefined ? {} : { arguments: supplied.map(asDeclaration) }),
+});
+
+// Expands a type written as an application into `type` and `arguments`.
+function expandApplication(
+  declaration: Declaration,
+): Result<Declaration, string> {
+  const { type } = declaration;
+  if (type === undefined || !isTypeApplication(type)) return ok(declaration);
+  const parsed = parseTypeApplication(type);
+  if (!parsed.ok) return parsed;
+  if (
+    parsed.value.arguments !== undefined &&
+    declaration.arguments !== undefined
+  )
+    return err(`The type ${type} also lists arguments`);
+  return ok({ ...declaration, ...asDeclaration(parsed.value) });
+}
 
 const operationDeclarationSchema = z
   .strictObject({

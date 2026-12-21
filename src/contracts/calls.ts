@@ -11,7 +11,12 @@ import {
   revisionSchema,
   selectorSchema,
 } from "../contracts.ts";
-import { filterSchema, queryExprSchema, sortKeySchema } from "./conditions.ts";
+import {
+  fieldPathSchema,
+  filterSchema,
+  queryExprSchema,
+  sortKeySchema,
+} from "./conditions.ts";
 
 // The records a Call carries, and the arguments of the operations every
 // versioned scope installs.
@@ -178,6 +183,10 @@ export const queryArgumentsSchema = z
 
 export const countArgumentsSchema = z
   .strictObject({ where: queryExprSchema.optional() })
+  .readonly();
+
+export const groupCountArgumentsSchema = z
+  .strictObject({ by: fieldPathSchema, where: queryExprSchema.optional() })
   .readonly();
 
 const SEARCH_MODES = ["lexical", "semantic", "hybrid"] as const;

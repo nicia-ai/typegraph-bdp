@@ -69,13 +69,13 @@ describe("installing a package", () => {
     );
     expect([...ours.keys()].toSorted()).toStrictEqual([
       "sys/packages/acme",
-      "sys/packages/acme/Epic",
       "sys/packages/acme/Item",
-      "sys/packages/acme/Task",
+      "sys/packages/acme/Saga",
+      "sys/packages/acme/Ticket",
       "sys/packages/acme/updateTask",
     ]);
     const task = beadTypeBodySchema.parse(
-      ours.get("sys/packages/acme/Task")?.body,
+      ours.get("sys/packages/acme/Ticket")?.body,
     );
     expect(task.refines).toStrictEqual(acme("Item"));
     const update = operationBodySchema.parse(
@@ -88,7 +88,7 @@ describe("installing a package", () => {
     ]);
     expect(ours.get("sys/packages/acme")?.body).toMatchObject({
       name: "acme",
-      members: { Task: { id: "sys/packages/acme/Task" } },
+      members: { Ticket: { id: "sys/packages/acme/Ticket" } },
       imports: { model: { id: "sys/packages/model" } },
     });
   });
@@ -96,13 +96,13 @@ describe("installing a package", () => {
   it("gives one installation one digest, and any change another", () => {
     const { digest } = catalogOf(trackerPackage());
     expect(catalogOf(trackerPackage()).digest).toBe(digest);
-    const { Epic } = TRACKER_DEFINITION.beadTypes;
+    const { Saga } = TRACKER_DEFINITION.beadTypes;
     const changed = catalogOf(
       trackerPackage({
         definition: {
           beadTypes: {
             ...TRACKER_DEFINITION.beadTypes,
-            Epic: { ...Epic, about: "A larger piece of work." },
+            Saga: { ...Saga, about: "A larger piece of work." },
           },
         },
       }),
@@ -443,14 +443,14 @@ describe("resolving a type name", () => {
         { kind: resolved.value.kind, ...typeOf(resolved.value) }
       : resolved.error.code;
   };
-  const task = { kind: "installed", ...acme("Task") };
+  const task = { kind: "installed", ...acme("Ticket") };
 
   it.each([
-    ["a shorthand", "Task", undefined, task],
-    ["a prefixed name", "acme/Task", undefined, task],
-    ["an installed address", "/sys/packages/acme/Task", undefined, task],
-    ["an authority", "Task", authority, task],
-    ["a null authority", "Task", null, { kind: "informal", type: "Task" }],
+    ["a shorthand", "Ticket", undefined, task],
+    ["a prefixed name", "acme/Ticket", undefined, task],
+    ["an installed address", "/sys/packages/acme/Ticket", undefined, task],
+    ["an authority", "Ticket", authority, task],
+    ["a null authority", "Ticket", null, { kind: "informal", type: "Ticket" }],
     [
       "a free name",
       "my/note",
@@ -474,7 +474,7 @@ describe("resolving a type name", () => {
       undefined,
       "validation-failed",
     ],
-    ["another authority", "Task", "urn:other", "validation-failed"],
+    ["another authority", "Ticket", "urn:other", "validation-failed"],
     ["an empty name", "", undefined, "validation-failed"],
   ] as const)("reads %s", (_name, type, named, expected) => {
     expect(written(type, named)).toStrictEqual(expected);
@@ -516,22 +516,22 @@ describe("resolving a type name", () => {
         test: success(resolveTypeTest(catalog, { type: test })),
         match,
       });
-    expect(passes(acme("Task"), "Item")).toBe(true);
-    expect(passes(acme("Task"), "Item", "exact")).toBe(false);
-    expect(passes(acme("Task"), "Task", "exact")).toBe(true);
-    expect(passes(acme("Item"), "Task")).toBe(false);
-    expect(passes({ type: "Task" }, "Item")).toBe(false);
+    expect(passes(acme("Ticket"), "Item")).toBe(true);
+    expect(passes(acme("Ticket"), "Item", "exact")).toBe(false);
+    expect(passes(acme("Ticket"), "Ticket", "exact")).toBe(true);
+    expect(passes(acme("Item"), "Ticket")).toBe(false);
+    expect(passes({ type: "Ticket" }, "Item")).toBe(false);
     expect(passes({ type: "note/child" }, "note")).toBe(false);
     expect(passes({ type: "note" }, "note")).toBe(true);
     expect(
       isSubtype({
         types: catalog.types,
-        type: acme("Task"),
+        type: acme("Ticket"),
         ancestor: { authority: SET1_IMPORTS.model.authority, type: "Bead" },
       }),
     ).toBe(true);
     expect(
-      definitionOf(catalog, { authority: "urn:gone", type: "Task" }).kind,
+      definitionOf(catalog, { authority: "urn:gone", type: "Ticket" }).kind,
     ).toBe("missing");
   });
 });

@@ -13,12 +13,18 @@ import {
   countArgumentsSchema,
   type GraphArguments,
   graphArgumentsSchema,
+  groupCountArgumentsSchema,
   listArgumentsSchema,
   queryArgumentsSchema,
   searchArgumentsSchema,
 } from "../contracts/calls.ts";
 import type { QueryExpr, SortKey } from "../contracts/conditions.ts";
-import { toJson, toJsonObject } from "../domain/json.ts";
+import {
+  canonicalJson,
+  toJson,
+  toJsonObject,
+  valueAt,
+} from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import {
   compileFilter,
@@ -206,6 +212,38 @@ export const count: Implementation = {
           .length,
       ),
     );
+  },
+};
+
+// One bucket per distinct scalar at the path; a missing value counts as null.
+export const groupCount: Implementation = {
+  limits: {},
+  prepare: ({ arguments: args, catalog }) => {
+    const parsed = parseWith(groupCountArgumentsSchema, args);
+    if (!parsed.ok) return invalid(parsed.error);
+    const { by, where } = parsed.value;
+    const test = compileWhere(catalog, where);
+    if (!test.ok) return test;
+    return ok(async ({ resources }) => {
+      const buckets = new Map<string, { key: JsonValue; count: number }>();
+      const matches = matching({
+        catalog,
+        resources: await resources(),
+        test: test.value,
+      });
+      for (const resource of matches) {
+        const key = valueAt(toJson(resource), by) ?? null;
+        if (typeof key === "object" && key !== null)
+          return faulted({
+            code: "invalid-parameter",
+            detail: `${resource.id.id} holds no scalar at ${by.join("/")}`,
+          });
+        const bucket = canonicalJson(key);
+        const counted = buckets.get(bucket)?.count ?? 0;
+        buckets.set(bucket, { key, count: counted + 1 });
+      }
+      return succeed([...buckets.values()]);
+    });
   },
 };
 

@@ -52,7 +52,7 @@ const resources = [
   live("a", { n: 1, s: "Alpha", tags: ["x", "y"], deep: { v: [1] } }),
   live("b", { n: "1", s: "beta", tags: [] }),
   live("c", { n: 2, s: "Gamma.txt", flag: null }),
-  live("d", { title: "t", state: "open" }, "Task", authority),
+  live("d", { title: "t", state: "open" }, "Ticket", authority),
 ];
 const matching = (where: ReadonlyArray<Condition>) => {
   const test = success(compileFilter(catalog, where));
@@ -189,9 +189,9 @@ describe("a filter", () => {
 });
 
 describe("a query", () => {
-  const owner = { authority, type: "Task" };
+  const owner = { authority, type: "Ticket" };
   const tasks = [
-    live("e", { title: "e" }, "Epic", authority),
+    live("e", { title: "e" }, "Saga", authority),
     live(
       "t1",
       { title: "t1", state: "open", epic: { id: "e" } },

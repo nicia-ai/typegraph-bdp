@@ -26,6 +26,8 @@ export type Namespace = Readonly<{
   authority: string;
   members: ReadonlyMap<string, Member>;
   imports: ReadonlyMap<string, Namespace>;
+  // Every package opened beside this one, itself and later ones included.
+  installed: ReadonlyMap<string, Namespace>;
 }>;
 
 export function invalidPackage(name: string, detail: string): ValidationError {
@@ -57,6 +59,7 @@ export function openNamespace(
     authority: distribution.authority,
     members,
     imports,
+    installed,
   };
   const add = (path: string, member: Member): void => {
     if (members.has(path))

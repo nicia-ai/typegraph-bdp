@@ -12,7 +12,7 @@ const MATCH_MODES = ["substring", "glob", "regex"] as const;
 type MatchMode = (typeof MATCH_MODES)[number];
 
 // Each segment names a member, starting at the resource envelope.
-const fieldPathSchema = z.array(z.string()).min(1).readonly();
+export const fieldPathSchema = z.array(z.string()).min(1).readonly();
 type FieldPath = z.infer<typeof fieldPathSchema>;
 
 const COMPARE_OPERATORS = ["eq", "ne", "lt", "le", "gt", "ge", "in"] as const;

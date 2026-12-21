@@ -32,11 +32,17 @@ import {
   type Distribution,
   distributionSchema,
 } from "../domain/packages/distribution.ts";
+import { invalidPackage } from "../domain/packages/namespace.ts";
+import { typeKey } from "../domain/packages/relationships.ts";
 import set1 from "../packages/set1.json" with { type: "json" };
 import { parseWith } from "../parsing.ts";
 import { err, ok } from "../result.ts";
-import type { HostPackage, Implementation } from "./implementation.ts";
-import { count, graph, list, query, search } from "./reads.ts";
+import type {
+  HostPackage,
+  Implementation,
+  TypeWrites,
+} from "./implementation.ts";
+import { count, graph, groupCount, list, query, search } from "./reads.ts";
 
 // What a versioned scope installs: the three packages of Set 1, then the
 // host's own, each operation paired with the code that carries it out.
@@ -86,6 +92,7 @@ const STDLIB_OPERATIONS: Readonly<Record<string, Implementation>> = {
   search,
   graph,
   count,
+  groupCount,
 };
 
 const sha256 = (text: string): string =>
@@ -164,7 +171,28 @@ export type Installation = Readonly<{
   catalog: Catalog;
   capabilities: Descriptor;
   implementations: ReadonlyMap<string, Implementation>;
+  // The writes hosts carry out, by the type they belong to.
+  writes: ReadonlyMap<string, TypeWrites[string]>;
 }>;
+
+function hostedWrites(
+  packages: ReadonlyArray<HostPackage>,
+  { types }: Catalog,
+): Installation["writes"] {
+  return new Map(
+    packages.flatMap(({ distribution, writes = {} }) =>
+      Object.entries(writes).map(([type, actions]) => {
+        const key = typeKey({ authority: distribution.authority, type });
+        if (!types.has(key))
+          throw invalidPackage(
+            distribution.package,
+            `${type} has writes but is no bead type`,
+          );
+        return [key, actions] as const;
+      }),
+    ),
+  );
+}
 
 export function install(
   input: Readonly<{
@@ -202,10 +230,18 @@ export function install(
     ...SET1,
     ...packages.map(({ distribution }) => distribution),
   ];
-  const catalog = installPackages({ distributions, bindingOf, digest: sha256 });
+  const catalog = installPackages({
+    distributions,
+    bindingOf,
+    extensions: new Map(
+      packages.map((item) => [item.distribution.authority, item] as const),
+    ),
+    digest: sha256,
+  });
   return {
     catalog,
     capabilities: describeCapabilities(capabilities),
+    writes: hostedWrites(packages, catalog),
     implementations: new Map(
       distributions.flatMap(({ authority, package: name }) =>
         Object.keys(operations.get(authority) ?? {}).flatMap((member) => {

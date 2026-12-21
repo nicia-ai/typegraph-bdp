@@ -9,30 +9,24 @@
       },
       "basis": {
         "show": {},
-        "list": {
-          "maxLimit": 200
-        },
-        "revisions": {
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": true,
-          "tracing": true
-        },
+        "list": { "maxLimit": 200 },
+        "revisions": { "maxLimit": 200 },
+        "changes": { "sse": true, "tracing": true },
         "types": {},
         "operations": {},
-        "export": {
-          "history": true,
-          "continuation": true
-        },
-        "import": {
-          "history": true,
-          "atomic": true
-        },
+        "export": { "history": true, "continuation": true },
+        "import": { "history": true, "atomic": true },
         "call": {}
       }
     },
     "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
       "core/create",
       "core/delete",
       "core/export",
@@ -40,8 +34,49 @@
       "core/list",
       "core/show",
       "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -57,30 +92,24 @@
       },
       "basis": {
         "show": {},
-        "list": {
-          "maxLimit": 200
-        },
-        "revisions": {
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": true,
-          "tracing": true
-        },
+        "list": { "maxLimit": 200 },
+        "revisions": { "maxLimit": 200 },
+        "changes": { "sse": true, "tracing": true },
         "types": {},
         "operations": {},
-        "export": {
-          "history": true,
-          "continuation": true
-        },
-        "import": {
-          "history": true,
-          "atomic": true
-        },
+        "export": { "history": true, "continuation": true },
+        "import": { "history": true, "atomic": true },
         "call": {}
       }
     },
     "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
       "core/create",
       "core/delete",
       "core/export",
@@ -88,8 +117,49 @@
       "core/list",
       "core/show",
       "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -107,30 +177,24 @@
       },
       "basis": {
         "show": {},
-        "list": {
-          "maxLimit": 200
-        },
-        "revisions": {
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": true,
-          "tracing": true
-        },
+        "list": { "maxLimit": 200 },
+        "revisions": { "maxLimit": 200 },
+        "changes": { "sse": true, "tracing": true },
         "types": {},
         "operations": {},
-        "export": {
-          "history": true,
-          "continuation": true
-        },
-        "import": {
-          "history": true,
-          "atomic": true
-        },
+        "export": { "history": true, "continuation": true },
+        "import": { "history": true, "atomic": true },
         "call": {}
       }
     },
     "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
       "core/create",
       "core/delete",
       "core/export",
@@ -138,8 +202,49 @@
       "core/list",
       "core/show",
       "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -156,30 +261,24 @@
       },
       "basis": {
         "show": {},
-        "list": {
-          "maxLimit": 200
-        },
-        "revisions": {
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": true,
-          "tracing": true
-        },
+        "list": { "maxLimit": 200 },
+        "revisions": { "maxLimit": 200 },
+        "changes": { "sse": true, "tracing": true },
         "types": {},
         "operations": {},
-        "export": {
-          "history": true,
-          "continuation": true
-        },
-        "import": {
-          "history": true,
-          "atomic": true
-        },
+        "export": { "history": true, "continuation": true },
+        "import": { "history": true, "atomic": true },
         "call": {}
       }
     },
     "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
       "core/create",
       "core/delete",
       "core/export",
@@ -187,8 +286,49 @@
       "core/list",
       "core/show",
       "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -205,11 +345,7 @@
         "revisionModel": "unversioned",
         "idModel": "reusable"
       },
-      "basis": {
-        "show": {},
-        "types": {},
-        "operations": {}
-      }
+      "basis": { "show": {}, "types": {}, "operations": {} }
     },
     "operations": ["core/show"],
     "limits": {}
@@ -224,9 +360,7 @@
       },
       "basis": {
         "show": {},
-        "list": {
-          "maxLimit": 200
-        },
+        "list": { "maxLimit": 200 },
         "types": {},
         "operations": {}
       }

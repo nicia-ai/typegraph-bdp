@@ -9,6 +9,7 @@ import type {
 } from "../../contracts/model.ts";
 import { assertNever } from "../../result.ts";
 import { canonicalJson, toJson } from "../json.ts";
+import { describedBy } from "./annotations.ts";
 import type { Declaration } from "./distribution.ts";
 import type { Scoped } from "./instances.ts";
 import { lower } from "./lowering.ts";
@@ -137,10 +138,7 @@ export function installOperation(
         type,
         required: parameter.optional !== true,
         ...(fallback === undefined ? {} : { default: fallback }),
-        ...(parameter.about === undefined ? {} : { about: parameter.about }),
-        ...(parameter.$metadata === undefined ?
-          {}
-        : { metadata: parameter.$metadata }),
+        ...describedBy(parameter),
       };
     },
   );
@@ -173,21 +171,13 @@ export function installOperation(
     parameters,
     ...(success === undefined ? {} : { success }),
     ...(failure === undefined ? {} : { failure }),
-    ...(returns === undefined ?
-      {}
-    : {
-        returns: {
-          ...(returns.about === undefined ? {} : { about: returns.about }),
-          ...(returns.$metadata === undefined ?
-            {}
-          : { metadata: returns.$metadata }),
-        },
-      }),
+    ...(returns === undefined ? {} : { returns: describedBy(returns) }),
     ...(declaration.creates === undefined ?
       {}
     : { creates: declaration.creates }),
   };
   const isSafe = safe ?? pure;
+  const { about } = describedBy(declaration);
   return {
     id,
     authority: space.authority,
@@ -201,7 +191,7 @@ export function installOperation(
     body: {
       packageAuthority: space.authority,
       memberName: path,
-      ...(declaration.about === undefined ? {} : { about: declaration.about }),
+      ...(about === undefined ? {} : { about }),
       signature,
       ...limitsOf({ declaration, binding, scopeOf, refuse, relationships }),
       ...(pure === undefined ? {} : { pure }),
