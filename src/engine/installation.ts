@@ -170,6 +170,14 @@ function hostedWrites(
             distribution.package,
             `${type} has writes but is no bead type`,
           );
+        if (
+          actions.delete !== undefined &&
+          types.get(key)?.retiresWith.length !== 0
+        )
+          throw invalidPackage(
+            distribution.package,
+            `${type} retires with its target, which runs no hosted delete`,
+          );
         return [key, actions] as const;
       }),
     ),

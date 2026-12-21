@@ -14,15 +14,13 @@ import {
 import {
   type CreateArguments,
   createArgumentsSchema,
-  type DeleteArguments,
-  deleteArgumentsSchema,
   type Edit,
   type UpdateArguments,
   updateArgumentsSchema,
 } from "../contracts/calls.ts";
 import type { BeadSchema } from "../contracts/model.ts";
-import { applyEdit } from "../domain/edits.ts";
-import { isJsonObject, toJson, toJsonObject } from "../domain/json.ts";
+import { applyEdit, type Author } from "../domain/edits.ts";
+import { isJsonObject, toJsonObject } from "../domain/json.ts";
 import type { WriteAction } from "../domain/packages/descriptors.ts";
 import {
   type Definition,
@@ -41,7 +39,6 @@ import { isReservedId } from "../domain/resource-id.ts";
 import { planTransition } from "../domain/resource-lifecycle.ts";
 import { NESTING_DEPTH_ERROR, nestsTooDeep, parseWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
-import { retirementFault } from "./graph-policy.ts";
 import { graphProblem } from "./graph-policy.ts";
 import { compileGuards } from "./guards.ts";
 import { nextRevision, stateKey, type Workspace } from "./workspace.ts";
@@ -55,16 +52,28 @@ import { nextRevision, stateKey, type Workspace } from "./workspace.ts";
 export type PlannedWrite = Readonly<{
   action: WriteAction;
   definition: Definition;
-  proceed: (args: Metadata) => Promise<Result<JsonValue, Fault>>;
+  proceed: (
+    args: Metadata,
+    writing?: Writing,
+  ) => Promise<Result<JsonValue, Fault>>;
+  // The live resource an update edits, and the body the write would leave.
+  current?: LiveResource;
+  body?: JsonValue | undefined;
   // The arguments the selected implementation receives.
   arguments: Metadata;
 }>;
 
-// Whose edit it is, which decides the members it may set.
-type Origin = "caller" | "service";
+// Who completed a write, and what joins the provenance of the revision it
+// mints.
+type Writing = Readonly<{
+  author: Exclude<Author, "caller">;
+  recorded?: Metadata | undefined;
+}>;
 
-const refuse = (code: Fault["code"], detail: string): Result<never, Fault> =>
-  err({ code, detail });
+export const refuse = (
+  code: Fault["code"],
+  detail: string,
+): Result<never, Fault> => err({ code, detail });
 
 const OPEN: BeadSchema = { kind: "any" };
 const METADATA: BeadSchema = { kind: "record", properties: [], open: true };
@@ -89,10 +98,10 @@ async function present(
   return err(problem?.fault ?? shown.error);
 }
 
-const invalid = (detail: string): Result<never, Fault> =>
+export const invalid = (detail: string): Result<never, Fault> =>
   refuse("invalid-parameter", detail);
 
-function checkWritable(id: string): Result<string, Fault> {
+export function checkWritable(id: string): Result<string, Fault> {
   return isReservedId(id) ?
       invalid(`${id} is reserved for the service`)
     : ok(id);
@@ -138,6 +147,7 @@ export async function planCreate(
     action: "create",
     definition: definition.value,
     arguments: args,
+    body: withDefaults(definition.value, parsed.value.body),
     proceed: (final) =>
       createResource(workspace, {
         id: id.value,
@@ -270,7 +280,7 @@ export function completeState(
 export async function planUpdate(
   workspace: Workspace,
   args: Metadata,
-  origin: Origin = "caller",
+  author: Author = "caller",
 ): Promise<Result<PlannedWrite, Fault>> {
   const parsed = parseWith(updateArgumentsSchema, args);
   if (!parsed.ok) return invalid(parsed.error);
@@ -309,19 +319,22 @@ export async function planUpdate(
     update,
     current,
     definition: definition.value,
-    origin,
+    author,
   });
   if (!checked.ok) return checked;
   return ok({
     action: "update",
     definition: definition.value,
     arguments: args,
-    proceed: async (final) => {
+    current,
+    body: checked.value.body,
+    proceed: async (final, writing = { author: "implementation" }) => {
       const supplied = parseWith(updateArgumentsSchema, final);
       if (!supplied.ok) return invalid(supplied.error);
       return updateResource(workspace, {
         update: supplied.value,
         id: id.value,
+        writing,
       });
     },
   });
@@ -365,6 +378,7 @@ function planUpsert(
     action: "create",
     definition: definition.value,
     arguments: args,
+    body: withDefaults(definition.value, body.value),
     proceed: (final) => createResource(workspace, { id, args: final, retired }),
   });
 }
@@ -413,13 +427,13 @@ function editedState(
     update: UpdateArguments;
     current: LiveResource;
     definition: ResolvedDefinition;
-    origin: Origin;
+    author: Author;
   }>,
 ): Result<
   Readonly<{ body: JsonValue; metadata: Metadata | undefined }>,
   Fault
 > {
-  const { update, current, definition, origin } = input;
+  const { update, current, definition, author } = input;
   const links = linksOf(workspace);
   const body =
     update.body === undefined ?
@@ -430,7 +444,7 @@ function editedState(
         absentMerges: false,
         schema: schemaOf(definition),
         links,
-        origin,
+        author,
       });
   if (!body.ok) return body;
   if (update.metadata === undefined)
@@ -441,7 +455,7 @@ function editedState(
     absentMerges: true,
     schema: METADATA,
     links,
-    origin,
+    author,
   });
   if (!metadata.ok) return metadata;
   const record = metadataSchema.safeParse(metadata.value);
@@ -454,9 +468,14 @@ function editedState(
 // mints no revision.
 async function updateResource(
   workspace: Workspace,
-  input: Readonly<{ update: UpdateArguments; id: string }>,
+  input: Readonly<{
+    update: UpdateArguments;
+    id: string;
+    writing: Writing;
+  }>,
 ): Promise<Result<JsonValue, Fault>> {
-  const { update, id } = input;
+  const { update, id, writing } = input;
+  const { author, recorded } = writing;
   const current = await workspace.head(id);
   if (current === undefined || !isLive(current))
     return err({ code: "resource-not-found" });
@@ -466,7 +485,7 @@ async function updateResource(
     update,
     current,
     definition: definition.value,
-    origin: "service",
+    author,
   });
   if (!edited.ok) return edited;
   const state = completeState(workspace, {
@@ -481,68 +500,8 @@ async function updateResource(
     prior: current,
     state: state.value,
     facts: workspace.facts,
+    ...(recorded === undefined ? {} : { metadata: recorded }),
   });
   await workspace.stage(resource);
   return present(workspace, resource);
-}
-
-export async function planDelete(
-  workspace: Workspace,
-  args: Metadata,
-): Promise<Result<PlannedWrite, Fault>> {
-  const parsed = parseWith(deleteArgumentsSchema, args);
-  if (!parsed.ok) return invalid(parsed.error);
-  const id = checkWritable(parsed.value.target.id);
-  if (!id.ok) return id;
-  const head = await workspace.head(id.value);
-  const guards = await compileGuards(workspace, {
-    args: parsed.value,
-    current: head,
-  });
-  if (!guards.ok) return guards;
-  const transition = planTransition(head, {
-    kind: "delete",
-    guards: guards.value,
-  });
-  if (!transition.ok) return transition;
-  if (transition.value.kind !== "retire")
-    return invalid("A deletion needs a live resource");
-  const { current } = transition.value;
-  return ok({
-    action: "delete",
-    definition: definitionOf(workspace.catalog, current),
-    arguments: args,
-    proceed: (final) => {
-      const supplied = parseWith(deleteArgumentsSchema, final);
-      return supplied.ok ?
-          retireResource(workspace, { current, args: supplied.value })
-        : Promise.resolve(invalid(supplied.error));
-    },
-  });
-}
-
-// No installed package declares dependents, so a deletion affects its target
-// alone and never needs consent to cascade.
-async function retireResource(
-  workspace: Workspace,
-  input: Readonly<{ current: LiveResource; args: DeleteArguments }>,
-): Promise<Result<JsonValue, Fault>> {
-  const { current, args } = input;
-  const { id } = current.id;
-  const fault = await retirementFault(workspace, id);
-  if (fault !== undefined) return err(fault);
-  const dryRun = args.dryRun === true;
-  if (dryRun) return ok({ affected: [{ id }], cascadeRequired: false, dryRun });
-  const tombstone = nextRevision({
-    id,
-    prior: current,
-    state: "retired",
-    facts: workspace.facts,
-  });
-  await workspace.stage(tombstone);
-  return ok({
-    affected: [toJson(tombstone.id) ?? null],
-    cascadeRequired: false,
-    dryRun,
-  });
 }

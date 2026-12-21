@@ -1,14 +1,15 @@
-import { type Fault, isLive, type LiveResource } from "../contracts.ts";
+import { type Fault, isLive, LIMITS, type LiveResource } from "../contracts.ts";
 import type { TypeRef } from "../contracts/model.ts";
 import { CORE, coreMember } from "../domain/packages/authorities.ts";
 import { isSubtype } from "../domain/packages/catalog.ts";
 import { typeKey } from "../domain/packages/relationships.ts";
 import {
+  installedTypeOf,
   localTarget,
   type Occurrence,
   occurrencesOf,
 } from "../domain/references.ts";
-import { requireDefined } from "../result.ts";
+import { err, ok, requireDefined, type Result } from "../result.ts";
 import type { Workspace } from "./workspace.ts";
 
 // Checks the complete graph a transaction would leave, for every owner and
@@ -31,7 +32,8 @@ export async function graphProblem(
     const { id } = resource.id;
     const found =
       (isLive(resource) ?
-        await ownerProblem(workspace, resource)
+        ((await ownerProblem(workspace, resource)) ??
+        (await invariantProblem(workspace, resource)))
       : undefined) ?? (await targetProblem(workspace, id));
     if (found !== undefined) return found;
   }
@@ -49,6 +51,19 @@ async function ownerProblem(
       (await endpointFault(workspace, owner, occurrence)) ??
       (await familyFault(workspace, { owner, occurrence, occurrences }));
     if (fault !== undefined) return { id, fault };
+  }
+  return undefined;
+}
+
+async function invariantProblem(
+  workspace: Workspace,
+  resource: LiveResource,
+): Promise<GraphProblem | undefined> {
+  const { invariants = [] } =
+    installedTypeOf(workspace.catalog, resource) ?? {};
+  for (const invariant of invariants) {
+    const fault = invariant(resource, await workspace.view());
+    if (fault !== undefined) return { id: resource.id.id, fault };
   }
   return undefined;
 }
@@ -176,43 +191,96 @@ async function targetProblem(
   workspace: Workspace,
   id: string,
 ): Promise<GraphProblem | undefined> {
-  for (const owner of await workspace.referrers(id)) {
-    const resource = owner === id ? undefined : await workspace.head(owner);
-    if (resource === undefined || !isLive(resource)) continue;
-    for (const occurrence of occurrencesOf(workspace.catalog, resource)) {
-      if (localTarget(occurrence.target) !== id) continue;
-      const fault = await endpointFault(workspace, resource, occurrence);
+  for (const owner of await owners(workspace, id))
+    for (const occurrence of linksTo(workspace, owner, id)) {
+      const fault = await endpointFault(workspace, owner, occurrence);
       if (fault !== undefined)
         return {
           id,
           fault: {
             code: "referential-integrity",
-            detail: `${owner} still links to ${id}`,
+            detail: `${owner.id.id} still links to ${id}`,
           },
         };
     }
-  }
   return undefined;
 }
 
-// Whether retiring a resource would leave a managed link naming it. The
-// resource's own links go with it.
-export async function retirementFault(
+// The live resources that hold a reference to an identity, their own aside.
+async function owners(
   workspace: Workspace,
   id: string,
-): Promise<Fault | undefined> {
+): Promise<ReadonlyArray<LiveResource>> {
+  const found: LiveResource[] = [];
   for (const owner of await workspace.referrers(id)) {
     const resource = owner === id ? undefined : await workspace.head(owner);
-    if (resource === undefined || !isLive(resource)) continue;
-    const link = occurrencesOf(workspace.catalog, resource).find(
-      ({ target, relationship }) =>
-        relationship !== undefined && localTarget(target) === id,
-    );
-    if (link !== undefined)
-      return {
-        code: "referential-integrity",
-        detail: `${owner} still links to ${id} at body${link.pointer}`,
-      };
+    if (resource !== undefined && isLive(resource)) found.push(resource);
   }
+  return found;
+}
+
+const linksTo = (
+  { catalog }: Workspace,
+  owner: LiveResource,
+  id: string,
+): ReadonlyArray<Occurrence> =>
+  occurrencesOf(catalog, owner).filter(
+    ({ target }) => localTarget(target) === id,
+  );
+
+// A resource and everything that retires with it, each once and the resource
+// first.
+export async function retirementSet(
+  workspace: Workspace,
+  root: LiveResource,
+): Promise<Result<ReadonlyArray<LiveResource>, Fault>> {
+  const { catalog } = workspace;
+  const affected = new Map([[root.id.id, root]]);
+  for (const { id } of affected.values())
+    for (const owner of await owners(workspace, id.id)) {
+      const { retiresWith = [], writes } =
+        installedTypeOf(catalog, owner) ?? {};
+      const follows = linksTo(workspace, owner, id.id).some(({ path }) =>
+        retiresWith.includes(path),
+      );
+      if (!follows || affected.has(owner.id.id)) continue;
+      const registered = writes?.delete;
+      if (
+        registered !== undefined &&
+        catalog.operations.get(registered)?.authority !== CORE
+      )
+        return err({
+          code: "capability-not-supported",
+          detail: `${owner.id.id} is deleted by ${registered}, which a cascade does not run`,
+        });
+      affected.set(owner.id.id, owner);
+      if (affected.size > LIMITS.resultMaximum)
+        return err({
+          code: "limit-exceeded",
+          detail: `More than ${LIMITS.resultMaximum} resources would be retired`,
+        });
+    }
+  return ok([...affected.values()]);
+}
+
+// Whether retiring a whole set would leave a managed link naming one of them.
+// The links they hold go with them.
+export async function retirementFault(
+  workspace: Workspace,
+  affected: ReadonlyArray<LiveResource>,
+): Promise<Fault | undefined> {
+  const retired = new Set(affected.map(({ id }) => id.id));
+  for (const id of retired)
+    for (const owner of await owners(workspace, id)) {
+      if (retired.has(owner.id.id)) continue;
+      const link = linksTo(workspace, owner, id).find(
+        ({ relationship }) => relationship !== undefined,
+      );
+      if (link !== undefined)
+        return {
+          code: "referential-integrity",
+          detail: `${owner.id.id} still links to ${id} at body${link.pointer}`,
+        };
+    }
   return undefined;
 }

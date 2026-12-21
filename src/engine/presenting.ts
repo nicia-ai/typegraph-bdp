@@ -23,23 +23,30 @@ export type Presenter = <R extends Resource>(
   resource: R,
 ) => Promise<Result<R, Fault>>;
 
-export function presenterOf(
+export type Viewer = () => Promise<ComputedView>;
+
+export function viewerOf(
   input: Readonly<{ catalog: Catalog; now: string; reader: SnapshotReader }>,
-): Presenter {
+): Viewer {
   const { catalog, now, reader } = input;
   let view: ComputedView | undefined;
-  return async (resource) => {
-    if (!isComputed(catalog, resource))
-      return ok(withLinkSources(catalog, resource));
+  return async () => {
     view ??= openView({
       catalog,
       now,
       resources: await reader.live(),
       origins: await reader.origins(),
     });
-    return withComputed(view, resource);
+    return view;
   };
 }
+
+export const presenterOf =
+  (catalog: Catalog, viewer: Viewer): Presenter =>
+  async (resource) =>
+    isComputed(catalog, resource) ?
+      withComputed(await viewer(), resource)
+    : ok(withLinkSources(catalog, resource));
 
 // A resource of a store whose graph was checked when it was written, where
 // nothing a computed property needs can be missing.

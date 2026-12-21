@@ -1,5 +1,6 @@
 import type { JsonValue, LiveResource } from "../../contracts.ts";
 import { type ComputedView, inverseOf, refsTo } from "../../domain/computed.ts";
+import { ISSUE_STATUS } from "../../domain/issue-lifecycle.ts";
 import { memberOf } from "../../domain/json.ts";
 import type {
   ComputedProperties,
@@ -39,13 +40,12 @@ function isDeferred(
   issue: LiveResource | undefined,
 ): boolean {
   const until = memberOf(issue?.body, "deferUntil");
+  if (memberOf(issue?.body, "status") === ISSUE_STATUS.deferred) return true;
   return typeof until === "string" && Date.parse(until) > Date.parse(view.now);
 }
 
-const OPEN = "open";
-
-const isReady = (view: ComputedView, issue: LiveResource): boolean =>
-  memberOf(issue.body, "status") === OPEN &&
+export const isReady = (view: ComputedView, issue: LiveResource): boolean =>
+  memberOf(issue.body, "status") === ISSUE_STATUS.open &&
   !isClosed(issue) &&
   !isBlocked(view, issue) &&
   !isDeferred(view, issue) &&

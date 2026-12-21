@@ -1,10 +1,10 @@
-import type { TypeRef } from "../../contracts/model.ts";
 import { distributionSchema } from "../../domain/packages/distribution.ts";
+import type { OwnType } from "../operation.ts";
 import distribution from "./distribution.json" with { type: "json" };
 
 export const MEMORY_PACKAGE = distributionSchema.parse(distribution);
 
-const typeRef = (type: string): TypeRef => ({
+const typeRef = (type: string): OwnType => ({
   authority: MEMORY_PACKAGE.authority,
   type,
 });

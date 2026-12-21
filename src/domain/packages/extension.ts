@@ -27,8 +27,20 @@ export type RelationshipTags = Readonly<
 >;
 export const RELATIONSHIP_TAG = "kind";
 
+// A rule every stored resource of a type keeps, whatever path wrote it. It is
+// checked over the store a transaction or an import would leave.
+export type Invariant = (
+  resource: LiveResource,
+  view: ComputedView,
+) => Fault | undefined;
+
 export type PackageExtension = Readonly<{
   computed?: ComputedProperties;
+  // By bead type. A refinement keeps its ancestors' invariants as well.
+  invariants?: Readonly<Record<string, Invariant>>;
+  // The property of a bead type whose target takes the resource with it when
+  // it is retired.
+  retiresWith?: Readonly<Record<string, string>>;
   relationshipTags?: RelationshipTags;
 }>;
 

@@ -52,6 +52,12 @@ export function toJsonObject(value: object): Metadata {
   return isJsonObject(json) ? json : {};
 }
 
+// An object with some members set and others, given as undefined, gone.
+export const withMembers = (
+  value: Metadata,
+  members: Readonly<Record<string, JsonValue | undefined>>,
+): Metadata => toJsonObject({ ...value, ...members });
+
 export function entry(key: string, value: JsonValue): [string, JsonValue] {
   return [key, value];
 }

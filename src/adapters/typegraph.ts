@@ -19,6 +19,7 @@ import {
   presentEach,
   type Presenter,
   presenterOf,
+  viewerOf,
 } from "../engine/presenting.ts";
 import { AppError } from "../errors.ts";
 import type { graph, GraphTransaction } from "../graph.ts";
@@ -163,11 +164,14 @@ function assemble(
   const presenting = (tx: GraphTransaction): Reading => ({
     tx,
     installation,
-    present: presenterOf({
+    present: presenterOf(
       catalog,
-      now: hooks.clock().toISOString(),
-      reader: { live: () => everyLive(tx), origins: () => originsOf(tx) },
-    }),
+      viewerOf({
+        catalog,
+        now: hooks.clock().toISOString(),
+        reader: { live: () => everyLive(tx), origins: () => originsOf(tx) },
+      }),
+    ),
   });
   const read = <T>(run: (tx: GraphTransaction) => Promise<T>): Promise<T> =>
     transaction(run, "read_only");

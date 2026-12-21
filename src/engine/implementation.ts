@@ -6,6 +6,7 @@ import type {
   Metadata,
   Resource,
 } from "../contracts.ts";
+import type { ComputedView } from "../domain/computed.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import type { WriteAction } from "../domain/packages/descriptors.ts";
 import type { Distribution } from "../domain/packages/distribution.ts";
@@ -28,6 +29,9 @@ export type OperationContext = Readonly<{
   // The time this Call commits at, and what its caller asserts about itself.
   at: string;
   provenance: CallerProvenance | undefined;
+  // The store as stored: current resources, what refers to them and when each
+  // was created. A write stages a new one, so an operation asks again after it.
+  view: () => Promise<ComputedView>;
   // Every current resource, installed descriptors included, as a read shows it.
   resources: () => Promise<ReadonlyArray<LiveResource>>;
   // One resource or tombstone as it now stands.
@@ -39,10 +43,25 @@ export type OperationContext = Readonly<{
   // Core's update of a resource whose type, or an ancestor of it, belongs to
   // the package of the code that runs. It may set members only the service
   // writes, and runs no registered write: the caller enforces that type's rules.
-  maintain: (args: Metadata) => Promise<Settlement>;
+  // A replacement is the whole body, so a member left out is gone. `recorded`
+  // joins the provenance of the revision it mints.
+  maintain: (args: Metadata, recorded?: Metadata) => Promise<Settlement>;
   // For an operation registered as a type's write: the generic write it stands
   // in for. It may set members only the service writes.
   proceed: (args: Metadata) => Promise<Settlement>;
+  // The same write leaving exactly this body, for the package that owns the
+  // type. A member left out is gone, even one only the service writes.
+  complete: (body: Metadata) => Promise<Settlement>;
+  // For such an operation: the write as it stands before anything completes it.
+  planned: Planned | undefined;
+}>;
+
+export type Planned = Readonly<{
+  arguments: Metadata;
+  // The live resource an update edits.
+  current: LiveResource | undefined;
+  // The body the write would leave.
+  body: JsonValue | undefined;
 }>;
 
 export type Run = (context: OperationContext) => Promise<Settlement>;

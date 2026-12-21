@@ -39,6 +39,8 @@ export type ComputedView = Readonly<{
   catalog: Catalog;
   // The time the whole read is evaluated at.
   now: string;
+  // Every current resource, in the order their identities were created.
+  resources: ReadonlyArray<LiveResource>;
   resource: (id: string) => LiveResource | undefined;
   origin: (id: string) => Origin | undefined;
   // Every stored reference to an identity, in the order its owners were created.
@@ -60,9 +62,10 @@ export function openView(
   const orderOf = ({ id }: LiveResource): number =>
     origins.get(id.id)?.order ?? 0;
   const incoming = new Map<string, Referral[]>();
-  for (const owner of resources.toSorted(
+  const created = resources.toSorted(
     (left, right) => orderOf(left) - orderOf(right),
-  ))
+  );
+  for (const owner of created)
     for (const occurrence of occurrencesOf(catalog, owner)) {
       const target = localTarget(occurrence.target);
       if (target === undefined) continue;
@@ -73,6 +76,7 @@ export function openView(
   return {
     catalog,
     now,
+    resources: created,
     resource: (id) => byId.get(id),
     origin: (id) => origins.get(id),
     referrals: (id) => incoming.get(id) ?? [],
@@ -109,8 +113,8 @@ export function withComputed<R extends Resource>(
 }
 
 export const isInstance = (
-  { catalog }: ComputedView,
-  { type, authority }: LiveResource,
+  { catalog }: Pick<ComputedView, "catalog">,
+  { type, authority }: Pick<Resource, "type" | "authority">,
   ancestor: TypeRef,
 ): boolean =>
   authority !== undefined &&

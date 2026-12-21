@@ -14,6 +14,11 @@ import {
 // One transformation of a body or of metadata, against the value it edits. A
 // target with no live state has no value, so only a fresh one can be supplied.
 
+// Whose edit it is. A caller can neither set nor drop what only the service
+// writes. An implementation may set it on a caller's behalf, and the package
+// that owns the type says the whole of what it leaves.
+export type Author = "caller" | "implementation" | "owner";
+
 const refuse = (detail: string): Result<never, Fault> =>
   err({ code: "validation-failed", detail });
 
@@ -25,43 +30,33 @@ export function applyEdit(
     absentMerges: boolean;
     schema: BeadSchema;
     links: LinkSchemas;
-    // Only the service may assign members the schema keeps from callers.
-    origin: "caller" | "service";
+    author: Author;
   }>,
 ): Result<JsonValue, Fault> {
-  const { edit, current, absentMerges, schema, links, origin } = input;
+  const { edit, current, absentMerges, schema, links, author } = input;
+  const settled = (candidate: JsonValue): Result<JsonValue, Fault> =>
+    author === "owner" || current === undefined ?
+      ok(candidate)
+    : restoreMembers({ schema, links, stored: current, candidate });
   if (edit.kind === "jsonpatch") {
     if (current === undefined)
       return refuse("A JSON Patch needs an existing value");
     const checked =
-      origin === "service" ?
-        ok(edit.operations)
-      : checkPatch({ schema, links, stored: current, patch: edit.operations });
+      author === "caller" ?
+        checkPatch({ schema, links, stored: current, patch: edit.operations })
+      : ok(edit.operations);
     if (!checked.ok) return checked;
     const patched = applyPatch(current, checked.value);
-    return patched.ok ?
-        restoreMembers({
-          schema,
-          links,
-          stored: current,
-          candidate: patched.value,
-        })
-      : patched;
+    return patched.ok ? settled(patched.value) : patched;
   }
   const assigned =
-    origin === "service" ? undefined : (
+    author === "caller" ?
       assignedMember({ schema, links, value: edit.value, stored: current })
-    );
+    : undefined;
   if (assigned !== undefined)
     return refuse(`${assigned} is written only by the service`);
   const candidate = merged({ edit, current, absentMerges });
-  if (!candidate.ok || current === undefined) return candidate;
-  return restoreMembers({
-    schema,
-    links,
-    stored: current,
-    candidate: candidate.value,
-  });
+  return candidate.ok ? settled(candidate.value) : candidate;
 }
 
 function merged(

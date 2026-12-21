@@ -1,14 +1,14 @@
 import { z } from "zod";
 
-import type { TypeRef } from "../../contracts/model.ts";
 import { distributionSchema } from "../../domain/packages/distribution.ts";
 import type { RelationshipTags } from "../../domain/packages/extension.ts";
 import { requireDefined } from "../../result.ts";
+import type { OwnType } from "../operation.ts";
 import distribution from "./distribution.json" with { type: "json" };
 
 export const ISSUE_PACKAGE = distributionSchema.parse(distribution);
 
-const typeRef = (type: string): TypeRef => ({
+const typeRef = (type: string): OwnType => ({
   authority: ISSUE_PACKAGE.authority,
   type,
 });
@@ -28,7 +28,8 @@ const spellings = requireDefined(
   "The Issue package names its dependency types",
 ).map((option) => z.string().parse(option.const));
 
-const dependencyTags = Object.fromEntries(
-  spellings.map((spelling) => [spelling, relationshipNamed(spelling)]),
-);
+export const dependencyTags: Readonly<Record<string, string>> =
+  Object.fromEntries(
+    spellings.map((spelling) => [spelling, relationshipNamed(spelling)]),
+  );
 export const issueTags: RelationshipTags = { Dependency: dependencyTags };

@@ -27,17 +27,21 @@ type Check = Readonly<{
   value: JsonValue;
   at: string;
   relationships: RelationshipSchemas;
+  from: "caller" | "service";
 }>;
 
+// A value the service produced may carry computed properties, which no caller
+// can supply.
 export function valueProblem(
   input: Readonly<{
     schema: BeadSchema;
     value: JsonValue;
     relationships: RelationshipSchemas;
     at?: string;
+    from?: Check["from"];
   }>,
 ): string | undefined {
-  return check({ ...input, at: input.at ?? "" });
+  return check({ from: "caller", at: "", ...input });
 }
 
 const problem = (at: string, expected: string): string =>
@@ -122,7 +126,7 @@ function checkReference(value: JsonValue, at: string): string | undefined {
 function checkRecord(
   input: Omit<Check, "schema"> & Readonly<{ schema: RecordSchema }>,
 ): string | undefined {
-  const { schema, value, at } = input;
+  const { schema, value, at, from } = input;
   if (!isJsonObject(value)) return problem(at, "an object");
   const declared = new Set(schema.properties.map(({ name }) => name));
   const unknown =
@@ -134,12 +138,12 @@ function checkRecord(
     const { name, type, required, access } = property;
     const present = Object.hasOwn(value, name) ? value[name] : undefined;
     const path = `${at}/${name}`;
-    if (access === "computed")
-      return present === undefined ? undefined : (
-          `${path} is computed and cannot be supplied`
-        );
+    if (access === "computed" && present !== undefined && from === "caller")
+      return `${path} is computed and cannot be supplied`;
     if (present === undefined)
-      return required ? `${path} is required` : undefined;
+      return required && access !== "computed" ?
+          `${path} is required`
+        : undefined;
     return check({ ...input, schema: type, value: present, at: path });
   });
 }

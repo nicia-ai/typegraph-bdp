@@ -16,7 +16,7 @@ import { canonicalJson, toJson } from "../json.ts";
 import { describedBy } from "./annotations.ts";
 import { MODEL, modelMember } from "./authorities.ts";
 import type { Declaration, Distribution } from "./distribution.ts";
-import type { ComputeProperty } from "./extension.ts";
+import type { ComputeProperty, Invariant } from "./extension.ts";
 import type { Member } from "./namespace.ts";
 import type { InstalledOperation } from "./operations.ts";
 import { typeKey } from "./relationships.ts";
@@ -40,6 +40,10 @@ export type InstalledType = Readonly<{
   writes: Readonly<Partial<Record<WriteAction, string>>>;
   // What derives each computed property, inherited ones included.
   computed: ReadonlyMap<string, ComputeProperty>;
+  // What every stored resource of this type keeps true, ancestors' included.
+  invariants: ReadonlyArray<Invariant>;
+  // The properties whose target takes a resource of this type with it.
+  retiresWith: ReadonlyArray<string>;
   // Whether only the service makes resources of this type.
   serviceOwned: boolean;
 }>;

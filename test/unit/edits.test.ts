@@ -6,7 +6,7 @@ import {
   type BeadSchema,
   beadSchemaSchema,
 } from "../../src/contracts/model.ts";
-import { applyEdit } from "../../src/domain/edits.ts";
+import { applyEdit, type Author } from "../../src/domain/edits.ts";
 import {
   decodePointer,
   encodePointer,
@@ -170,7 +170,7 @@ describe("an edit", () => {
   };
   const edit = (
     change: Parameters<typeof applyEdit>[0]["edit"],
-    origin: "caller" | "service" = "caller",
+    author: Author = "caller",
   ) =>
     applyEdit({
       edit: change,
@@ -178,7 +178,7 @@ describe("an edit", () => {
       absentMerges: false,
       schema,
       links,
-      origin,
+      author,
     });
   const protectedMember = {
     ok: false,
@@ -193,7 +193,7 @@ describe("an edit", () => {
         absentMerges: false,
         schema: OPEN,
         links,
-        origin: "caller",
+        author: "caller",
       }),
     ).toStrictEqual({ ok: true, value: { a: { z: 1 }, b: null, c: 3 } });
     expect(
@@ -203,7 +203,7 @@ describe("an edit", () => {
         absentMerges: true,
         schema: OPEN,
         links,
-        origin: "caller",
+        author: "caller",
       }),
     ).toMatchObject({ ok: false, error: { code: "validation-failed" } });
   });
@@ -216,7 +216,7 @@ describe("an edit", () => {
         absentMerges,
         schema: OPEN,
         links,
-        origin: "caller",
+        author: "caller",
       });
     expect(absent(true)).toStrictEqual({ ok: true, value: { a: 1 } });
     expect(absent(false)).toMatchObject({ ok: false });
@@ -304,7 +304,18 @@ describe("an edit", () => {
       protectedMember.error.detail,
     );
     // The service makes the same change freely.
-    expect(edit(change, "service")).toMatchObject({ ok: true });
+    expect(edit(change, "implementation")).toMatchObject({ ok: true });
+  });
+
+  it("takes the owner's replacement as the whole value", () => {
+    const value = { title: "New", nested: { note: "x" } };
+    expect(edit({ kind: "replace", value }, "owner")).toStrictEqual({
+      ok: true,
+      value,
+    });
+    expect(edit({ kind: "replace", value }, "implementation")).toMatchObject({
+      value: { closedAt: "2026-12-20" },
+    });
   });
 
   it("accepts a collection that carries a stored link along unchanged", () => {

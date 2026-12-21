@@ -20,6 +20,7 @@ const storeSources = [
   "src/domain/resource-id.ts",
   "src/domain/resource-lifecycle.ts",
   "src/engine/call.ts",
+  "src/engine/core-delete.ts",
   "src/engine/core-writes.ts",
   "src/engine/guards.ts",
   "src/engine/presenting.ts",

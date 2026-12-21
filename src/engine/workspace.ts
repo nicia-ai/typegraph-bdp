@@ -15,6 +15,8 @@ import {
   type Presenter,
   presenterOf,
   type SnapshotReader,
+  type Viewer,
+  viewerOf,
 } from "./presenting.ts";
 
 // What one transaction has read and staged. Nothing here reaches storage until
@@ -49,6 +51,8 @@ export type Workspace = Readonly<{
   // A resource as a read of this transaction shows it, computed properties
   // included. What is staged has had no graph check, which can fault it.
   present: Presenter;
+  // Current resources and what refers to them, with what is staged in place.
+  view: Viewer;
   stage: (resource: Resource) => Promise<void>;
   staged: () => ReadonlyArray<StagedChange>;
 }>;
@@ -88,13 +92,14 @@ export function openWorkspace(
         });
     return known;
   };
-  const presenter = () =>
-    presenterOf({ catalog, now: facts.at, reader: { live, origins } });
-  let present = presenter();
+  const viewer = () =>
+    viewerOf({ catalog, now: facts.at, reader: { live, origins } });
+  let view = viewer();
   return {
     catalog,
     facts,
-    present: (resource) => present(resource),
+    present: presenterOf(catalog, () => view()),
+    view: () => view(),
     head: async (id) => staged.get(id) ?? (await prior(id)),
     referrers: async (id) => [
       ...new Set([...(await reader.referrers(id)), ...staged.keys()]),
@@ -103,7 +108,7 @@ export function openWorkspace(
     stage: async (resource) => {
       await prior(resource.id.id);
       staged.set(resource.id.id, resource);
-      present = presenter();
+      view = viewer();
     },
     staged: () =>
       [...staged].flatMap(([id, resource]): ReadonlyArray<StagedChange> => {

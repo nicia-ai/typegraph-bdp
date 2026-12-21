@@ -82,7 +82,7 @@ export const absoluteUriSchema = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/u, "Expected an absolute URI")
   .refine((value) => URL.canParse(value), "Expected an absolute URI");
-const timestampSchema = z.iso.datetime({ offset: true });
+export const timestampSchema = z.iso.datetime({ offset: true });
 
 export const resourceIdSchema = z
   .string()

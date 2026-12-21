@@ -18,7 +18,7 @@ import {
   occurrencesOf,
   relationshipSchemas,
 } from "../../src/domain/references.ts";
-import type { HostPackage } from "../../src/engine/implementation.ts";
+import { type HostPackage, succeed } from "../../src/engine/implementation.ts";
 import { err, ok, requireDefined } from "../../src/result.ts";
 import {
   acmeAuthority,
@@ -97,7 +97,7 @@ describe("a package's computed properties", () => {
         Parent: { score: answering("p"), rank: answering("p") },
         Stranger: { score: answering("p") },
       },
-      /is computed but is no bead type/u,
+      /is extended but is no bead type/u,
     ],
   ])("refuse %s", (_name, computed, reason) => {
     expect(hosting(SCORED, { computed })).toThrow(reason);
@@ -113,6 +113,19 @@ it("refuses writes for a type the package does not declare", () => {
   ).toThrow(/Stranger has writes but is no bead type/u);
 });
 
+it("refuses a hosted delete of a type that retires with its target", () => {
+  expect(
+    hosting(
+      { beadTypes: { A: { properties: { target: { type: "string" } } } } },
+      {
+        retiresWith: { A: "target" },
+        writes: { A: { delete: { prepare: () => ok(() => settled) } } },
+      },
+    ),
+  ).toThrow(/A retires with its target, which runs no hosted delete/u);
+});
+
+const settled = Promise.resolve(succeed(null));
 const refTo = (type: string) => ({ type: "core.ref", arguments: [{ type }] });
 const LINKED = {
   beadSchemas: {

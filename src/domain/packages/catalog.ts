@@ -241,17 +241,41 @@ function computedOf(
   return supplied;
 }
 
+// What a type and its ancestors each declare in one part of their packages'
+// extensions, the nearest type's first.
+const declaredBy =
+  (
+    extensions: ReadonlyMap<string, PackageExtension>,
+    lineage: ReadonlyArray<TypeRef>,
+  ) =>
+  <T>(
+    part: (
+      extension: PackageExtension,
+    ) => Readonly<Record<string, T>> | undefined,
+  ): ReadonlyArray<T> =>
+    lineage.flatMap(({ authority, type }) => {
+      const declared = part(extensions.get(authority ?? "") ?? {});
+      const found =
+        declared !== undefined && Object.hasOwn(declared, type) ?
+          declared[type]
+        : undefined;
+      return found === undefined ? [] : [found];
+    });
+
 function installTypes(
   members: ReadonlyArray<Member>,
   extensions: ReadonlyMap<string, PackageExtension>,
 ): ReadonlyMap<string, InstalledType> {
   const installed = installMembers(members, extensions);
-  for (const [authority, { computed = {} }] of extensions) {
-    const unknown = Object.keys(computed).find(
-      (type) => !installed.has(typeKey({ authority, type })),
-    );
+  for (const [authority, extension] of extensions) {
+    const { computed, invariants, retiresWith } = extension;
+    const unknown = Object.keys({
+      ...computed,
+      ...invariants,
+      ...retiresWith,
+    }).find((type) => !installed.has(typeKey({ authority, type })));
     if (unknown !== undefined)
-      throw invalidPackage(unknown, "is computed but is no bead type");
+      throw invalidPackage(unknown, "is extended but is no bead type");
   }
   return installed;
 }
@@ -299,6 +323,12 @@ function installMembers(
               schema,
               extensions,
             }),
+            invariants: declaredBy(extensions, [type, ...supertypes])(
+              ({ invariants }) => invariants,
+            ),
+            retiresWith: declaredBy(extensions, [type, ...supertypes])(
+              ({ retiresWith }) => retiresWith,
+            ),
             serviceOwned: [type, ...supertypes].some((item) =>
               SERVICE_OWNED.has(typeKey(item)),
             ),

@@ -22,12 +22,8 @@ import { valueProblem } from "../domain/packages/value.ts";
 import { relationshipSchemas } from "../domain/references.ts";
 import { AppError } from "../errors.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
-import {
-  planCreate,
-  planDelete,
-  type PlannedWrite,
-  planUpdate,
-} from "./core-writes.ts";
+import { planDelete } from "./core-delete.ts";
+import { planCreate, type PlannedWrite, planUpdate } from "./core-writes.ts";
 import { graphProblem } from "./graph-policy.ts";
 import {
   faulted,
@@ -213,6 +209,7 @@ function checkSettled(
       valueProblem({
         schema,
         value,
+        from: "service",
         relationships: relationshipSchemas(catalog),
       })
     );
@@ -234,6 +231,11 @@ function registeredAction(
   );
 }
 
+const UNREGISTERED = faulted({
+  code: "capability-not-supported",
+  detail: "Only a registered write can proceed to Core's",
+});
+
 function contextOf(
   session: Session,
   running: Readonly<{ authority: string | undefined; plan?: PlannedWrite }>,
@@ -245,6 +247,7 @@ function contextOf(
     catalog,
     at: workspace.facts.at,
     provenance: workspace.facts.provenance,
+    view: () => workspace.view(),
     resources: async () => {
       const shown: LiveResource[] = [];
       for (const resource of await workspace.live())
@@ -260,14 +263,29 @@ function contextOf(
     create: (args) => runWrite(session, { action: "create", args }),
     update: (args) => runWrite(session, { action: "update", args }),
     delete: (args) => runWrite(session, { action: "delete", args }),
-    maintain: (args) => maintain(workspace, { args, authority }),
+    maintain: (args, recorded) =>
+      maintain(workspace, { args, authority, recorded }),
+    planned:
+      plan === undefined ? undefined : (
+        { arguments: plan.arguments, current: plan.current, body: plan.body }
+      ),
     proceed: async (args) =>
-      plan === undefined ?
-        faulted({
-          code: "capability-not-supported",
-          detail: "Only a registered write can proceed to Core's",
-        })
-      : settle(await plan.proceed(args)),
+      plan === undefined ? UNREGISTERED : settle(await plan.proceed(args)),
+    complete: async (body) =>
+      plan === undefined ? UNREGISTERED : (
+        settle(
+          await plan.proceed(
+            {
+              ...plan.arguments,
+              body:
+                plan.current === undefined ?
+                  body
+                : { kind: "replace", value: body },
+            },
+            { author: "owner" },
+          ),
+        )
+      ),
   };
 }
 
@@ -275,10 +293,14 @@ function contextOf(
 // that type's members.
 async function maintain(
   workspace: Workspace,
-  input: Readonly<{ args: Metadata; authority: string | undefined }>,
+  input: Readonly<{
+    args: Metadata;
+    authority: string | undefined;
+    recorded: Metadata | undefined;
+  }>,
 ): Promise<Settlement> {
-  const { args, authority } = input;
-  const planned = await planUpdate(workspace, args, "service");
+  const { args, authority, recorded } = input;
+  const planned = await planUpdate(workspace, args, "owner");
   if (!planned.ok) return faulted(planned.error);
   const { action, definition, proceed } = planned.value;
   const owned =
@@ -291,7 +313,7 @@ async function maintain(
       "internal",
       "An operation may maintain only live resources of its own package's types",
     );
-  return settle(await proceed(args));
+  return settle(await proceed(args, { author: "owner", recorded }));
 }
 
 // Plans a write and hands it to the operation its resulting type registers.
