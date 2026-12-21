@@ -68,11 +68,10 @@ export function createGraphScope(
   const { store, package: identity, engine, kinds } = options;
   const { authority } = identity;
   const exposure = exposureOf(store.graph, kinds);
-  const { catalog, capabilities, descriptors } = reflect({
-    capabilities: CAPABILITIES,
+  const { catalog, descriptors } = reflect({
     packages: [packageOf(identity, exposure)],
   });
-  const reflected = [...descriptors, capabilities];
+  const reflected = descriptors;
 
   // The sections under each ID prefix, in the byte order of those prefixes.
   const groups: ReadonlyArray<
@@ -165,7 +164,7 @@ export function createGraphScope(
 
   return {
     catalog,
-    capabilities,
+    capabilities: CAPABILITIES,
     descriptors,
     revisionModel: "unversioned",
     async get({ id }) {

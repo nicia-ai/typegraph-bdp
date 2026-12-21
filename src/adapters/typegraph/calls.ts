@@ -85,6 +85,20 @@ export async function callContract(
   return resolved.ok ? ok(contractOf(resolved.value)) : resolved;
 }
 
+// The reply an earlier Call earned, for a reader still paging through it.
+export async function savedReply(
+  tx: GraphTransaction,
+  { key, fingerprint }: Parameters<CallEngine["saved"]>[0],
+): Promise<Result<Omit<CallResult, "format">, Fault>> {
+  const saved = await savedCall(tx, key);
+  if (saved?.fingerprint !== fingerprint)
+    return err({ code: "cursor-expired" });
+  const reply = await saved.reply();
+  return reply.ok ?
+      ok({ reply: reply.value, contract: saved.contract })
+    : reply;
+}
+
 // Whether a Call can write anything: effects, frames or a replay record.
 export const isReadOnly = (
   { catalog }: Installation,
@@ -165,21 +179,16 @@ async function dispatch(
     if (!current.ok) return current;
   }
   const at = clock().toISOString();
-  const { catalog, capabilities } = installation;
+  const { catalog } = installation;
   const workspace = openWorkspace({
     catalog,
     facts: { at, provenance: request.provenance, mint },
     reader: {
       head: async (id) =>
-        [...catalog.descriptors, capabilities].find(
-          (item) => item.id.id === id,
-        ) ?? (await readHead(tx, id)),
+        catalog.descriptors.find((item) => item.id.id === id) ??
+        (await readHead(tx, id)),
       referrers: (id) => referrersOf(tx, id),
-      live: async () => [
-        ...(await everyLive(tx)),
-        ...catalog.descriptors,
-        capabilities,
-      ],
+      live: async () => [...(await everyLive(tx)), ...catalog.descriptors],
     },
   });
   const settlement = await executeCall({ installation, workspace }, prepared);

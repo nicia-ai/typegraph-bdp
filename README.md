@@ -1,12 +1,12 @@
 # Beads Protocol on TypeGraph
 
-An independent TypeScript implementation of the Beads Protocol (BDP) 0.2.3 RC7, pinned at
-[`b90946c4`](https://github.com/gastownhall/bdp/tree/b90946c40ce6e007353b3f1c3415de1852d59c9d) (profile
+An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.7.0`, pinned at
+[`43475b41`](https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20) (profile
 `rc7-model-experiment`). It serves a single HTTP scope per process.
 
 | Mode | Scope | Offers |
 | --- | --- | --- |
-| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count), plus any host package's types and operations |
+| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount), plus any host package's types and operations |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same, from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
 | `nicia` | Unversioned, reusable IDs | Show of a Brain record by point read, with a Nicia Brain receipt on each read |
 | Graph scope (package only) | Unversioned, reusable IDs | Show and List over an existing TypeGraph graph, with each node and edge kind installed as a bead type |
@@ -36,15 +36,16 @@ pnpm start sqlite
 ```
 
 In a second terminal in the checkout, create an issue with a Core create Call and read it back. The Call answers `200`
-with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The read returns the
-issue as Markdown by default; ask for `application/json` to get its representation.
+with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The first read returns
+the issue's representation, because curl accepts any type; the second asks for Markdown, which a reader that sends no
+`Accept` gets by default.
 
 ```bash
 base=http://127.0.0.1:8787/
 curl --fail-with-body "${base}sys/packages/core/create/-/call" \
   --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 curl --fail-with-body "${base}demo-1"
-curl --fail-with-body -H 'Accept: application/json' "${base}demo-1"
+curl --fail-with-body "${base}demo-1?format=markdown"
 ```
 
 To check persistence, stop the server with Ctrl-C and rerun `pnpm start sqlite` in the first terminal. Keep the same
@@ -53,6 +54,15 @@ scope URL and database path. Back in the second terminal, read the saved issue a
 ```bash
 curl --fail-with-body "${base}demo-1"
 node scripts/probe-bdp-core.mjs "$base" demo-1
+```
+
+A browser or a script that can't set `Accept` can name the format in the URL instead. List takes `type` and
+`body.{field}` predicates, and any list, index, history, change log or export can be read a page at a time. Each page
+is a document whose `next` is the URL of the page after it.
+
+```bash
+curl --fail-with-body "${base}demo-1?format=json"
+curl --fail-with-body "${base}-/list?type=issue&body.title=First%20issue&pageSize=20&format=json"
 ```
 
 Creating `demo-1` a second time answers `409` with a Reply whose outcome is the `identity-taken` fault, because the
@@ -148,6 +158,7 @@ The shared handler applies these limits on every runtime, so a Worker holds them
 | Resource ID | 256 UTF-16 code units, in a path or a requested ID, including the segment allocated under a prefix | `400 invalid-parameter` |
 | Resource type | 256 UTF-16 code units | `400 validation-failed` |
 | Window | 200 resources a List or revisions window | Clamped to 200 |
+| Page | 200 items a `pageSize` page, of any read | Clamped to 200 |
 | Stdlib result | 1000 resources or hits, as a `limit` or a whole result; graph walks to depth 32 | `400 invalid-parameter` for a `limit` or depth past it; a `limit-exceeded` fault for a whole result past it |
 
 The ID and type lengths keep every storage index entry under PostgreSQL's B-tree limit.

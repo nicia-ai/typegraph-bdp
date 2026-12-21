@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 
 import { expect } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { problemSchema } from "../../src/contracts/calls.ts";
 import type { FaultReport } from "../../src/errors.ts";
@@ -81,6 +81,10 @@ export const callPath = (member: string): string =>
 // The address a reply continues at, if another window remains.
 export const nextOf = (response: Response): string | undefined =>
   /<([^>]+)>; rel="next"/u.exec(response.headers.get("link") ?? "")?.[1];
+
+// The value a Markdown document carries in its front matter.
+export const frontMatterOf = (markdown: string): unknown =>
+  jsonOf(/^---\n(.*?)\n---\n/su.exec(markdown)?.[1] ?? "", z.unknown());
 
 export function jsonOf<S extends z.ZodType>(
   text: string,

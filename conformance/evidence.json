@@ -199,6 +199,11 @@
     "test": "transfer > buffers a limited segment behind a link to the rest",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
+  "http.continues-page-only-for-caller": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > continues a page only for the caller it was given to",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
   "http.delivers-json-lines-through-head": {
     "file": "test/unit/http.test.ts",
     "test": "the change log > delivers JSON Lines through its head, and events with IDs over SSE",
@@ -207,6 +212,11 @@
   "http.describes-scope-json-with-identity": {
     "file": "test/unit/http.test.ts",
     "test": "discovery > describes the scope as JSON, with its identity, changes and authentication",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.fails-stream-at-colliding-item": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > fails a stream at an item that would read as its terminal error",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
   "http.indexes-installed-types-operations-markdown": {
@@ -231,7 +241,7 @@
   },
   "http.presents-success-markdown-or-streams": {
     "file": "test/unit/http.test.ts",
-    "test": "calling an operation > presents a success as Markdown, or streams its items with a settling tail",
+    "test": "calling an operation > presents a success as Markdown, or streams its items alone",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
   "http.projects-selection-keeping-id-type": {
@@ -361,6 +371,42 @@
       "nicia"
     ]
   },
+  "markdown.gives-back-any-value-given": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > gives back any value it was given, whatever its names and body",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.keeps-envelope-around-body": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > keeps the envelope of a resource around its extracted body",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.leaves-every-selected-value-in": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > leaves every selected value in front matter that has no body to extract",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
   "markdown.lists-rows-by-their-list": {
     "file": "test/unit/markdown.test.ts",
     "test": "the Markdown view of a body > lists rows by their list fields, linking a representation's title",
@@ -373,9 +419,9 @@
       "nicia"
     ]
   },
-  "markdown.presents-sequence-representations-one-bullet": {
+  "markdown.moves-one-body-out-front": {
     "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > presents a sequence of representations as one bullet each",
+    "test": "the Markdown view of a body > moves the one body out of the front matter and writes it verbatim",
     "implementations": [
       "sqlite",
       "pglite",
@@ -385,9 +431,9 @@
       "nicia"
     ]
   },
-  "markdown.puts-title-first-body-after": {
+  "markdown.presents-sequence-representations-one-bullet": {
     "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > puts the title first and the body after its heading, never in front matter",
+    "test": "the Markdown view of a body > presents a sequence of representations as one bullet each",
     "implementations": [
       "sqlite",
       "pglite",
@@ -457,33 +503,21 @@
       "nicia"
     ]
   },
+  "markdown.refuses-value-that-reads-as-pointer": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > refuses a value whose own member would read as the pointer",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
   "markdown.renders-links-in-nested-collections": {
     "file": "test/unit/markdown.test.ts",
     "test": "the Markdown view of a body > renders links in nested collections and a link's own record",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
-  "markdown.selects-only-declared-fields-empty": {
-    "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > selects only the declared fields, and an empty selection leaves an empty mapping",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
-  "markdown.writes-front-matter-that-yaml": {
-    "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > writes front matter that YAML reads back as the same values",
     "implementations": [
       "sqlite",
       "pglite",
@@ -1314,7 +1348,7 @@
   },
   "selector.applies-omit-after-include-never": {
     "file": "test/unit/selector.test.ts",
-    "test": "resource projection > applies omit after include and never dr\u2026",
+    "test": "resource projection > applies omit after include and never dr…",
     "implementations": [
       "sqlite",
       "pglite",
@@ -1382,6 +1416,10 @@
     "case": "refuses a Call request it cannot read before anything runs",
     "requires": ["basis:call", "operation:core/create"]
   },
+  "suite.call-pages": {
+    "case": "pages the one settled result of a Call without running it again",
+    "requires": ["basis:call", "operation:core/list", "operation:core/create"]
+  },
   "suite.call-replay": {
     "case": "replays a keyed Call whole and refuses its key for other arguments",
     "requires": ["basis:call", "operation:core/create"]
@@ -1411,18 +1449,55 @@
     "case": "streams a whole backup and the same records in linked segments",
     "requires": ["basis:export.continuation", "basis:export.history"]
   },
+  "suite.export-pages": {
+    "case": "pages every record of a backup, its opening and closing included",
+    "requires": ["basis:export"]
+  },
+  "suite.format-control": {
+    "case": "chooses a representation by its format parameter over Accept",
+    "requires": []
+  },
+  "suite.group-count": {
+    "case": "counts matches by a scalar field, missing and null together",
+    "requires": [
+      "basis:call",
+      "operation:stdlib/groupCount",
+      "operation:core/create"
+    ]
+  },
   "suite.import": {
     "case": "imports its own backup by conflict policy and refuses a malformed one",
     "requires": ["basis:import"]
+  },
+  "suite.index-pages": {
+    "case": "pages its indexes through absolute links, in the format each page was read",
+    "requires": []
+  },
+  "suite.list-pages": {
+    "case": "pages a List up to its limit",
+    "requires": ["basis:list"]
+  },
+  "suite.list-predicates": {
+    "case": "narrows a List by type and body field before it is windowed",
+    "requires": ["basis:list"]
   },
   "suite.list-window": {
     "case": "lists its resources once each in ID order, a window at a time",
     "requires": ["basis:list"]
   },
+  "suite.log-pages": {
+    "case": "pages a resource history and the change log",
+    "requires": [
+      "basis:revisions",
+      "basis:changes",
+      "basis:call",
+      "operation:core/delete"
+    ]
+  },
   "suite.method-allow": {
     "case": "answers a method its route does not take with the methods it does",
     "requires": [],
-    "rule": "protocol.lumen.md:232"
+    "rule": "protocol.lumen.md:238"
   },
   "suite.operations-index": {
     "case": "indexes exactly the operations its profile records, as JSON and JSON Lines",
@@ -1431,7 +1506,7 @@
   "suite.preflight": {
     "case": "answers a CORS preflight before authorization",
     "requires": [],
-    "rule": "protocol.lumen.md:414"
+    "rule": "protocol.lumen.md:441"
   },
   "suite.problem-shape": {
     "case": "answers a missing resource with a problem document",

@@ -39,6 +39,7 @@ const storeActions = {
 } as const satisfies ActionsOf<keyof TypeGraphStore>;
 const callActions = {
   contract: ["Observe"],
+  saved: ["Observe"],
   call: ["Create", "Update", "Delete"],
 } as const satisfies ActionsOf<keyof CallEngine>;
 const changeLogActions = {

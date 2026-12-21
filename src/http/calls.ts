@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   type Fault,
   HTTP_STATUS,
@@ -10,29 +12,33 @@ import {
 import {
   type CallRequest,
   callRequestSchema,
+  idempotencyKeySchema,
   type Outcome,
   type Reply,
 } from "../contracts/calls.ts";
 import type { TransferFormat } from "../contracts/model.ts";
-import { withMember } from "../domain/json.ts";
+import { isJsonObject, withMember } from "../domain/json.ts";
 import { presentSuccess } from "../domain/presentation.ts";
 import {
   type CallContract,
-  splitSuccess,
+  fingerprintOf,
   successSchema,
 } from "../engine/call.ts";
 import { duplicateMember, parseJson, parseJsonWith } from "../parsing.ts";
+import { problemOf } from "../problems.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
 import type { CallEngine, CallResult } from "../store.ts";
 import { linesOf, readText } from "./body.ts";
 import type { Answer, Exchange } from "./exchange.ts";
 import { negotiate, requestFormat } from "./formats.ts";
-import { invalid, malformed, readQuery } from "./query.ts";
+import { PAGE_SIZE } from "./page-position.ts";
+import { PAGE_FORMATS, servePage } from "./pages.ts";
+import { invalid, malformed, readPageSize, readQuery } from "./query.ts";
 import { unsupported } from "./reads.ts";
 import { encodeJson, encodeLines, serveTransient } from "./responses.ts";
 
 // `POST /{operation}/-/call`: a Request in, and a Reply, a Markdown success or
-// a settled stream out.
+// the items of a successful sequence out.
 
 // Client output preferences travel in `Accept` alone.
 const OUTPUT_MODE = "outputmode";
@@ -44,10 +50,19 @@ export async function serveCall(
   const { scope, request, url } = exchange;
   const engine = scope.store.call;
   if (engine === undefined) return unsupported("call");
-  const query = readQuery(url, []);
+  const query = readQuery(url, [PAGE_SIZE]);
   if (!query.ok) return query;
+  const size = readPageSize(query.value.pageSize);
+  if (!size.ok) return size;
   const sent = await readRequest({ request, engine, operation });
   if (!sent.ok) return sent;
+  if (size.value !== undefined)
+    return servePagedCall(exchange, {
+      engine,
+      operation,
+      request: sent.value,
+      size: size.value,
+    });
   const called = await engine.call({
     operation,
     request: sent.value,
@@ -58,6 +73,45 @@ export async function serveCall(
   });
   if (!called.ok) return called;
   return ok(serveReply(exchange, called.value));
+}
+
+// Runs once under a key, its own if the caller sent none, so that every page
+// is read from the one reply that key saved.
+async function servePagedCall(
+  exchange: Exchange,
+  input: Readonly<{
+    engine: CallEngine;
+    operation: ResourceId;
+    request: CallRequest;
+    size: number;
+  }>,
+): Promise<Answer> {
+  const { engine, operation, size } = input;
+  const key =
+    input.request.idempotencyKey ??
+    idempotencyKeySchema.parse(`page-${crypto.randomUUID()}`);
+  const request: CallRequest = { ...input.request, idempotencyKey: key };
+  const called = await engine.call({
+    operation,
+    request,
+    negotiate: (formats) =>
+      formats.includes("jsonl") ?
+        negotiate(exchange.request, PAGE_FORMATS)
+      : invalid("pageSize applies only to an operation returning a sequence"),
+  });
+  if (!called.ok) return called;
+  if (called.value.reply.outcome.kind !== "success")
+    return ok(serveReply(exchange, called.value));
+  return servePage(exchange, {
+    position: {
+      read: "call",
+      key,
+      fingerprint: fingerprintOf({ operation, request }),
+      offset: 0,
+    },
+    size,
+    format: called.value.format === "markdown" ? "markdown" : "json",
+  });
 }
 
 async function readRequest(
@@ -150,60 +204,80 @@ function statusOf(outcome: Outcome): number {
 }
 
 // Only a success takes the negotiated format. Every other outcome is an
-// ordinary JSON Reply.
+// ordinary JSON Reply, sent before anything streams.
 function serveReply(
   { scope }: Exchange,
   { reply, contract, format }: CallResult,
 ): Response {
   const { outcome } = reply;
-  if (outcome.kind !== "success" || format === "json")
-    return serveTransient({
+  const json = (): Response =>
+    serveTransient({
       format: "json",
       text: encodeJson(reply),
       status: statusOf(outcome),
     });
-  if (format === "markdown")
-    return serveTransient({
-      format,
-      text: presentSuccess(
-        { catalog: scope.store.catalog, base: scope.base.href },
-        successSchema(contract),
-        outcome.value,
-      ),
-    });
+  if (outcome.kind !== "success" || format === "json") return json();
+  if (format === "markdown") {
+    const text = presentSuccess(
+      { catalog: scope.store.catalog, base: scope.base.href },
+      successSchema(contract),
+      outcome.value,
+    );
+    // Model: a value Markdown cannot hold whole is read as JSON.
+    return text === undefined ? json() : serveTransient({ format, text });
+  }
   return serveTransient({
     format,
-    text: settledStream({ reply, contract, value: outcome.value, format }),
+    text: streamOf({
+      reply,
+      items: z.array(z.json()).parse(outcome.value),
+      format,
+    }),
   });
 }
 
-// The opening carries everything but the items, and only the last record
-// settles the Call.
-function settledStream(
+const STREAM_ERROR = { $bdp: "urn:bdp:stream:error" } as const;
+
+const isStreamError = (item: JsonValue): boolean =>
+  isJsonObject(item) && item["$bdp"] === STREAM_ERROR.$bdp;
+
+// The items of a successful stream, ending cleanly. An item that would read as
+// the terminal error is never sent as data: delivery fails there instead.
+function streamOf(
   input: Readonly<{
     reply: Reply;
-    contract: CallContract;
-    value: JsonValue;
+    items: ReadonlyArray<JsonValue>;
     format: Extract<TransferFormat, "jsonl" | "sse">;
   }>,
 ): string {
-  const { reply, contract, value, format } = input;
-  const { opening, items } = splitSuccess(contract, value);
-  const { callId, cause } = reply;
-  const start = {
-    callId,
-    cause,
-    outcome: { kind: "success", value: opening },
-  };
-  const settlement = { ...reply, outcome: { kind: "success", value: null } };
+  const { reply, items, format } = input;
+  const collision = items.findIndex(isStreamError);
+  const delivered = collision < 0 ? items : items.slice(0, collision);
+  const failure =
+    collision < 0 ? undefined : (
+      {
+        ...STREAM_ERROR,
+        ...reply,
+        outcome: {
+          kind: "fault",
+          problem: problemOf({
+            code: "not-acceptable",
+            detail: `Item ${String(collision + 1)} cannot be streamed; read the result as JSON`,
+          }),
+        },
+      }
+    );
   switch (format) {
     case "jsonl":
-      return encodeLines([start, ...items]) + encodeJson(settlement);
+      return encodeLines(
+        failure === undefined ? delivered : [...delivered, failure],
+      );
     case "sse":
       return [
-        `event: start\ndata: ${encodeJson(start)}\n\n`,
-        ...items.map((item) => `data: ${encodeJson(item)}\n\n`),
-        `event: reply\ndata: ${encodeJson(settlement)}\n\n`,
+        ...delivered.map((item) => `data: ${encodeJson(item)}\n\n`),
+        ...(failure === undefined ?
+          []
+        : [`event: failure\ndata: ${encodeJson(failure)}\n\n`]),
       ].join("");
     default:
       return assertNever(format);

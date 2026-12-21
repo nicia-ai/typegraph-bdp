@@ -1,7 +1,7 @@
 // The packages every versioned scope installs, under the authorities their
 // pinned distributions name.
 const SET1 =
-  "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9";
+  "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab";
 export const MODEL = `${SET1}:model`;
 export const CORE = `${SET1}:core`;
 export const STDLIB = `${SET1}:stdlib`;

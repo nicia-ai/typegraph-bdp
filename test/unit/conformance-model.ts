@@ -34,7 +34,7 @@ type Limit = z.infer<typeof limitSchema>;
 // one of its features `basis:changes.sse`, or an operation listed in its index,
 // `operation:core/create`. Alternatives separated by `|` meet a requirement
 // together.
-const TERM = String.raw`scope\.[A-Za-z]+(?:=[A-Za-z0-9-]+)?|basis:[a-z]+(?:\.[A-Za-z]+)?|operation:[a-z]+\/[a-z]+`;
+const TERM = String.raw`scope\.[A-Za-z]+(?:=[A-Za-z0-9-]+)?|basis:[a-z]+(?:\.[A-Za-z]+)?|operation:[a-z]+\/[a-z][A-Za-z]*`;
 const requirementSchema = z
   .string()
   .regex(new RegExp(`^(?:${TERM})(?:\\|(?:${TERM}))*$`, "u"));
@@ -52,7 +52,9 @@ const profileSchema = z
           .readonly(),
       })
       .readonly(),
-    operations: z.array(z.string().regex(/^[a-z]+\/[a-z]+$/u)).readonly(),
+    operations: z
+      .array(z.string().regex(/^[a-z]+\/[a-z][A-Za-z]*$/u))
+      .readonly(),
     limits: z.partialRecord(limitSchema, nonblank).readonly(),
     // An environment variable without which this implementation's checks are not collected.
     gate: z

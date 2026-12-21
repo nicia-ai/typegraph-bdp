@@ -5,8 +5,16 @@ import type { BdpStore } from "../store.ts";
 import { serveCall } from "./calls.ts";
 import { serveChanges } from "./changes.ts";
 import { preflight, withReplyHeaders } from "./cors.ts";
-import { scopeBase, serveIndex, serveRoot } from "./discovery.ts";
+import {
+  scopeBase,
+  serveCapabilities,
+  serveIndex,
+  serveRoot,
+} from "./discovery.ts";
 import type { Answer, Authorize, Exchange, Scope } from "./exchange.ts";
+import { controlFormat } from "./formats.ts";
+import { asksForPages } from "./page-position.ts";
+import { continuePages, startPages } from "./pages.ts";
 import { invalid } from "./query.ts";
 import { serveList, serveResource, serveRevisions } from "./reads.ts";
 import { refusal, serverFailure, wrongMethod } from "./responses.ts";
@@ -77,7 +85,12 @@ async function respond(
     return wrongMethod(["OPTIONS", ...methods]);
   const metadata = refuseMetadata(request);
   if (!metadata.ok) return refusal(metadata.error);
-  const answer = await dispatch({ scope, request, url, cause }, route.value);
+  const control = controlFormat({ request, url });
+  if (!control.ok) return refusal(control.error);
+  const answer = await dispatch(
+    { scope, cause, ...control.value },
+    route.value,
+  );
   return answer.ok ? answer.value : refusal(answer.error);
 }
 
@@ -96,9 +109,14 @@ function refuseMetadata(request: Request): Result<undefined, Fault> {
 
 // HEAD runs as GET; `finishReply` drops the body.
 function dispatch(exchange: Exchange, route: Route): Answer | Promise<Answer> {
+  if (asksForPages(exchange, route)) return startPages(exchange, route);
   switch (route.kind) {
+    case "page":
+      return continuePages(exchange, route.token);
     case "root":
       return serveRoot(exchange);
+    case "capabilities":
+      return serveCapabilities(exchange);
     case "types":
     case "operations":
       return serveIndex(exchange, route.kind);

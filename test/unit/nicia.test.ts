@@ -28,7 +28,7 @@ const brainRead = {
 describe("the Nicia Brain adapter", () => {
   it("offers Show alone: a Brain key cannot walk every record", async () => {
     const store = await openNiciaStore({ ...options, fetch: brainFetch() });
-    expect(store.capabilities.body).toStrictEqual({
+    expect(store.capabilities).toStrictEqual({
       scope: {
         storageClasses: ["durable"],
         revisionModel: "unversioned",

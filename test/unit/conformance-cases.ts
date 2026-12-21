@@ -14,6 +14,7 @@ import {
   bodyOf,
   callPath,
   expectProblem,
+  frontMatterOf,
   JSON_TYPE,
   JSONL_TYPE,
   jsonOf,
@@ -108,8 +109,8 @@ const operationIds = (scope: ConformanceScope): ReadonlyArray<string> =>
 const rootDescriptor: Case = async (scope) => {
   const reply = await getJson(scope, "");
   const descriptor = await bodyOf(reply, descriptorSchema);
-  expect(descriptor.version).toBe("0.2.3");
-  expect(descriptor.links.serviceMeta).toBe(`${scope.base}sys/capabilities`);
+  expect(descriptor.version).toBe("0.2.3-rc.7.0");
+  expect(descriptor.links.serviceMeta).toBe(`${scope.base}-/capabilities`);
   expect(descriptor.links.changes).toBe(
     "changes" in scope.profile.capabilities.basis ?
       `${scope.base}-/changes`
@@ -118,7 +119,7 @@ const rootDescriptor: Case = async (scope) => {
 };
 
 const defaultMarkdown: Case = async (scope) => {
-  for (const path of ["", "sys/capabilities", "-/types", scope.sample.id]) {
+  for (const path of ["", "-/capabilities", "-/types", scope.sample.id]) {
     const reply = await scope.send(path);
     expect({ path, type: reply.headers.get("content-type") }).toStrictEqual({
       path,
@@ -139,22 +140,27 @@ const rootOverview: Case = async (scope) => {
   const overview = await scope.send("", asMarkdown);
   expect(overview.headers.get("content-type")).toBe(MARKDOWN_TYPE);
   const text = await overview.text();
-  expect(text).toContain(`(${scope.base}sys/capabilities)`);
+  expect(text).toContain(`(${scope.base}-/capabilities)`);
   expect(text).toContain(`(${scope.base}-/types)`);
   expect(text).toContain(`(${scope.base}-/operations)`);
 };
 
 const capabilitiesDocument: Case = async (scope) => {
-  const capabilities = await show(scope, "sys/capabilities");
-  expect(capabilities.type).toBe("Capabilities");
-  expect(capabilities.body).toStrictEqual(scope.profile.capabilities);
+  const reply = await getJson(scope, "-/capabilities");
+  expect(reply.headers.get("link")).toBe(`<${scope.base}>; rel="service"`);
+  expect(await reply.json()).toStrictEqual(scope.profile.capabilities);
+  await expectProblem(await scope.send("sys/capabilities"), {
+    status: 404,
+    code: "resource-not-found",
+  });
   const scopeTraits = scope.profile.capabilities.scope;
   if (scopeTraits["revisionModel"] === "versioned")
     expect(scopeTraits["idModel"]).toBe("permanent");
   const markdown = await (
-    await scope.send("sys/capabilities", asMarkdown)
+    await scope.send("-/capabilities", asMarkdown)
   ).text();
   expect(markdown).toMatch(/^# Capabilities\n/mu);
+  expect(frontMatterOf(markdown)).toStrictEqual(scope.profile.capabilities);
 };
 
 const operationsIndex: Case = async (scope) => {
@@ -426,16 +432,18 @@ const callFormats: Case = async (scope) => {
   expect(await markdown.text()).toContain(
     `](${new URL(scope.sample.id, scope.base).href})`,
   );
-  const lines = (await (await listing(JSONL_TYPE)).text()).split("\n");
-  expect(lines.length).toBeGreaterThanOrEqual(3);
-  const settlement = z.looseObject({ outcome: z.looseObject({}) });
-  expect(jsonOf(lines[0] ?? "", settlement)).toBeDefined();
-  expect(jsonOf(lines.at(-1) ?? "", settlement).outcome).toMatchObject({
-    kind: "success",
-  });
+  // A stream is its items alone, with no opening and no trailing Reply.
+  const items = successOf(await bodyOf(await listing(JSON_TYPE), replySchema));
+  expect(await linesOf(await listing(JSONL_TYPE), z.unknown())).toStrictEqual(
+    items,
+  );
   const sse = await (await listing("text/event-stream")).text();
-  expect(sse).toMatch(/^event: start\ndata: .+\n\n/u);
-  expect(sse).toMatch(/\nevent: reply\ndata: .+\n\n$/u);
+  expect(sse).toMatch(/^(?:data: .+\n\n)+$/u);
+  expect(
+    [...sse.matchAll(/^data: (.+)$/gmu)].map(([, data]) =>
+      jsonOf(data ?? "", z.unknown()),
+    ),
+  ).toStrictEqual(items);
   await expectProblem(await listing("text/csv"), {
     status: 406,
     code: "not-acceptable",
@@ -625,6 +633,27 @@ const importReport: Case = async (scope) => {
   expect((await show(scope, scope.sample.id)).body).toMatchObject({
     title: "Sample",
   });
+  // A replayed history covers every revision again and writes none.
+  const history = await (await scope.send("-/export?history=true")).text();
+  const covered = history
+    .trimEnd()
+    .split("\n")
+    .slice(1, -1)
+    .map((line) => jsonOf(line, resourceSchema));
+  const replayed = await scope
+    .send("-/import", {
+      method: "POST",
+      headers: { "content-type": JSONL_TYPE, accept: JSON_TYPE },
+      body: history,
+    })
+    .then((reply) => bodyOf(reply, importReportSchema));
+  expect(replayed).toStrictEqual({
+    imported: covered.length,
+    skipped: 0,
+    conflicts: [],
+    identities: new Set(covered.map(({ id }) => id.id)).size,
+    revisions: covered.length,
+  });
   await expectProblem(
     await scope.send("-/import", {
       method: "POST",
@@ -686,7 +715,244 @@ const stdlibQuery: Case = async (scope) => {
   );
 };
 
+const pageSchema = z.strictObject({
+  items: z.array(z.unknown()),
+  next: z.string().optional(),
+});
+
+// Every item of a paged read, following each `next` link as it is given.
+async function walk(
+  scope: ConformanceScope,
+  first: Response,
+  size: number,
+): Promise<ReadonlyArray<unknown>> {
+  const items: unknown[] = [];
+  let reply = first;
+  for (;;) {
+    const page = await bodyOf(reply, pageSchema);
+    expect(page.items.length).toBeLessThanOrEqual(size);
+    items.push(...page.items);
+    if (page.next === undefined) return items;
+    expect(page.next.startsWith(`${scope.base}-/pages/`)).toBe(true);
+    // Without a preference the next page keeps the format of this one.
+    const retried = await bodyOf(await scope.send(page.next), pageSchema);
+    reply = await scope.send(page.next);
+    expect(await reply.clone().json()).toStrictEqual(retried);
+  }
+}
+
+const formatControl: Case = async (scope) => {
+  for (const path of ["", "-/capabilities", scope.sample.id]) {
+    const chosen = await scope.send(`${path}?format=json`, asMarkdown);
+    expect(chosen.headers.get("content-type")).toBe(JSON_TYPE);
+    expect(await chosen.json()).toStrictEqual(
+      await (await getJson(scope, path)).json(),
+    );
+  }
+  for (const query of ["?format=", "?format=json&format=json"])
+    await expectProblem(
+      await scope.send(`${scope.sample.id}${query}`),
+      { status: 400, code: "invalid-parameter" },
+      query,
+    );
+  for (const query of ["?format=JSON", "?format=sse"])
+    await expectProblem(
+      await scope.send(`${scope.sample.id}${query}`),
+      { status: 406, code: "not-acceptable" },
+      query,
+    );
+};
+
+const indexPages: Case = async (scope) => {
+  for (const path of ["-/types", "-/operations"]) {
+    const whole = await bodyOf(await getJson(scope, path), rows);
+    expect(
+      await walk(scope, await getJson(scope, `${path}?pageSize=5`), 5),
+    ).toStrictEqual(whole);
+  }
+  const markdown = await scope.send("-/types?pageSize=1&format=markdown");
+  expect(markdown.headers.get("content-type")).toBe(MARKDOWN_TYPE);
+  const text = await markdown.text();
+  const { next } = pageSchema.parse(frontMatterOf(text));
+  expect(next).toMatch(/\?format=markdown$/u);
+  expect(text.endsWith(`[Next page](${next ?? ""})\n`)).toBe(true);
+  for (const path of [
+    "-/types?pageSize=0",
+    "-/types?pageSize=1&pageSize=1",
+    `${scope.sample.id}?pageSize=1`,
+  ])
+    await expectProblem(
+      await scope.send(path),
+      { status: 400, code: "invalid-parameter" },
+      path,
+    );
+  await expectProblem(await scope.send("-/types?pageSize=1&format=jsonl"), {
+    status: 406,
+    code: "not-acceptable",
+  });
+  await expectProblem(await scope.send("-/pages/bm90LWEtdG9rZW4"), {
+    status: 410,
+    code: "cursor-expired",
+  });
+};
+
+const listPages: Case = async (scope) => {
+  const whole = await bodyOf(await getJson(scope, "-/list"), rows);
+  const paged = await walk(
+    scope,
+    await getJson(scope, "-/list?pageSize=3&limit=7"),
+    3,
+  );
+  expect(paged).toStrictEqual(whole.slice(0, 7));
+};
+
+const listPredicates: Case = async (scope) => {
+  const { type } = scope.sample;
+  const whole = await bodyOf(await getJson(scope, "-/list"), rows);
+  const ofType = await bodyOf(
+    await getJson(scope, `-/list?type=${encodeURIComponent(type)}`),
+    rows,
+  );
+  expect(ofType).toStrictEqual(whole.filter((item) => item.type === type));
+  expect(
+    await walk(
+      scope,
+      await getJson(
+        scope,
+        `-/list?type=${encodeURIComponent(type)}&pageSize=1`,
+      ),
+      1,
+    ),
+  ).toStrictEqual(ofType);
+  expect(
+    await (
+      await getJson(
+        scope,
+        `-/list?type=${encodeURIComponent(type)}&body.absent=1`,
+      )
+    ).json(),
+  ).toStrictEqual([]);
+  for (const query of ["type=note&type=note", "body.=1", "title=x"])
+    await expectProblem(
+      await scope.send(`-/list?${query}`),
+      { status: 400, code: "invalid-parameter" },
+      query,
+    );
+};
+
+const logPages: Case = async (scope) => {
+  await createNote(scope, "paged");
+  successOf(await core(scope, "delete", { target: { id: "paged" } }));
+  for (const [path, schema] of [
+    ["paged/-/revisions", resourceSchema],
+    ["-/changes", changeEventSchema],
+  ] as const) {
+    const whole = await linesOf(
+      await scope.send(path, { headers: { accept: JSONL_TYPE } }),
+      schema,
+    );
+    expect(
+      await walk(scope, await getJson(scope, `${path}?pageSize=1`), 1),
+    ).toStrictEqual(whole);
+  }
+};
+
+const exportPages: Case = async (scope) => {
+  const whole = await linesOf(await scope.send("-/export"), z.unknown());
+  for (const size of [1, 2, 100])
+    expect(
+      await walk(
+        scope,
+        await getJson(scope, `-/export?pageSize=${String(size)}`),
+        size,
+      ),
+    ).toStrictEqual(whole);
+};
+
+const callPages: Case = async (scope) => {
+  await createNote(scope, "result/one");
+  await createNote(scope, "result/two");
+  const request = {
+    arguments: { where: [{ kind: "is-type", type: { type: "note" } }] },
+  };
+  const whole = z
+    .array(z.unknown())
+    .parse(successOf(await call(scope, callPath("list"), request)));
+  const paged = (accept: string) =>
+    postJson(scope, `${callPath("list")}?pageSize=1`, request, accept);
+  const first = await paged("*/*");
+  // What the Call settled is what its pages deliver, whatever happens since.
+  await createNote(scope, "result/a-later-one");
+  expect(await walk(scope, first, 1)).toStrictEqual(whole);
+  await expectProblem(await paged(JSONL_TYPE), {
+    status: 406,
+    code: "not-acceptable",
+  });
+  await expectProblem(
+    await postJson(scope, `${callPath("create")}?pageSize=1`, {
+      arguments: { type: "note", body: {} },
+    }),
+    { status: 400, code: "invalid-parameter" },
+  );
+};
+
+const groupCounts: Case = async (scope) => {
+  for (const [id, body] of [
+    ["grouped/a", { rank: 0 }],
+    ["grouped/b", { rank: 0 }],
+    ["grouped/c", { rank: "0" }],
+    ["grouped/d", { rank: null }],
+    ["grouped/e", { rank: "" }],
+    ["grouped/f", { rank: false }],
+    ["grouped/g", {}],
+  ] as const)
+    await createNote(scope, id, { ...body, group: "g" });
+  const where = {
+    kind: "cond",
+    condition: {
+      kind: "compare",
+      field: ["body", "group"],
+      op: "eq",
+      value: "g",
+    },
+  };
+  const buckets = z
+    .array(z.strictObject({ key: z.unknown(), count: z.int().positive() }))
+    .parse(
+      successOf(
+        await stdlib(scope, "groupCount", { by: ["body", "rank"], where }),
+      ),
+    );
+  expect(buckets).toHaveLength(5);
+  expect(buckets).toEqual(
+    expect.arrayContaining([
+      { key: 0, count: 2 },
+      { key: "0", count: 1 },
+      { key: null, count: 2 },
+      { key: "", count: 1 },
+      { key: false, count: 1 },
+    ]),
+  );
+  expect(
+    await stdlib(scope, "groupCount", { by: ["body"], where }),
+  ).toMatchObject({ outcome: { kind: "fault" } });
+  await expectProblem(
+    await postJson(scope, "sys/packages/stdlib/groupCount/-/call", {
+      arguments: { by: [] },
+    }),
+    { status: 400, code: "invalid-parameter" },
+  );
+};
+
 export const cases: Readonly<Record<string, Case>> = {
+  "suite.format-control": formatControl,
+  "suite.index-pages": indexPages,
+  "suite.list-pages": listPages,
+  "suite.list-predicates": listPredicates,
+  "suite.log-pages": logPages,
+  "suite.export-pages": exportPages,
+  "suite.call-pages": callPages,
+  "suite.group-count": groupCounts,
   "suite.root-descriptor": rootDescriptor,
   "suite.default-markdown": defaultMarkdown,
   "suite.root-overview": rootOverview,

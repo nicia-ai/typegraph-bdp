@@ -1,17 +1,14 @@
-# BDP feedback drafts · 20 December 2026
+# BDP feedback drafts · 21 December 2026
 
-Unsent drafts only, checked against upstream [`b90946c4`][main]. The status of every item is in
+Unsent drafts only, checked against upstream [`43475b41`][main]. The status of every item is in
 [upstream-feedback.md](./upstream-feedback.md#open-upstream-items).
-
-Two earlier drafts are now posted: [#1114][version] (RC6 and RC7 advertise the same version) and [#1115][yaml]
-(installable YAML for the domain packages).
 
 The 16 December drafts are withdrawn because the new contract answers them. Invocation tracing is optional, as the Slack
 draft asked, and `enumerate` is gone, which moots the `after` question.
 
 ## GitHub issue · Consent for a previewed delete
 
-Reopens our [#951 comment][preview], which got no reply before the merge. The Annotation draft now gives it a concrete
+Reopens our [#951 comment][preview], which got no reply before the merge. The Annotation package now gives it a concrete
 case and marks [additional consent][annotation] as still under review.
 
 > **Core delete: let a caller refuse a delete whose affected set grew after the preview**
@@ -37,8 +34,6 @@ Small, and not blocking. Until it is answered we will render front matter only.
 > type's presentation metadata". A resource with an informal type has no installed type. Should `GET /{id}` without
 > `Accept` return Markdown with every property in front matter, or is the resource outside the rule and served as JSON?
 
-[main]: https://github.com/gastownhall/bdp/tree/b90946c40ce6e007353b3f1c3415de1852d59c9d
+[main]: https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20
 [preview]: https://github.com/gastownhall/bdp/pull/951#discussion_r4934720550
-[annotation]: https://github.com/gastownhall/bdp/blob/b90946c4/specs/src/packages/annotation/rc7/annotation.lumen.md
-[version]: https://github.com/gastownhall/bdp/issues/1114
-[yaml]: https://github.com/gastownhall/bdp/issues/1115
+[annotation]: https://github.com/gastownhall/bdp/blob/43475b41/specs/src/packages/annotation/rc7/annotation.lumen.md

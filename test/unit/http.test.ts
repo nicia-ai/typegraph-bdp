@@ -20,6 +20,7 @@ import {
   bodyOf,
   callPath,
   expectProblem,
+  frontMatterOf,
   JSON_TYPE,
   JSONL_TYPE,
   jsonOf,
@@ -40,7 +41,6 @@ const rows = z.array(resourceSchema);
 // Matchers typed as what they match, so an expected object stays typed.
 const ANY_STRING: unknown = expect.any(String);
 const A_CAUSE: unknown = expect.stringMatching(/^[\da-f-]{36}$/u);
-const settlement = z.looseObject({ outcome: z.looseObject({}) });
 
 let store: TypeGraphStore;
 beforeAll(async () => {
@@ -205,10 +205,10 @@ describe("discovery", () => {
       .looseObject({})
       .parse(await (await open().send("", accepting(JSON_TYPE))).json());
     expect(descriptor).toStrictEqual({
-      version: "0.2.3",
+      version: "0.2.3-rc.7.0",
       scope: store.scope,
       links: {
-        serviceMeta: `${SCOPE_URL}sys/capabilities`,
+        serviceMeta: `${SCOPE_URL}-/capabilities`,
         changes: `${SCOPE_URL}-/changes`,
       },
     });
@@ -230,7 +230,7 @@ describe("discovery", () => {
     const anonymous = await guarded.send("");
     expect(anonymous.headers.get("content-type")).toBe(MARKDOWN_TYPE);
     const text = await anonymous.text();
-    expect(text).toContain(`[Capabilities](${SCOPE_URL}sys/capabilities)`);
+    expect(text).toContain(`[Capabilities](${SCOPE_URL}-/capabilities)`);
     expect(text).not.toContain("Types");
     const admitted = await (
       await guarded.send("", { headers: { authorization: `Bearer ${TOKEN}` } })
@@ -242,7 +242,7 @@ describe("discovery", () => {
   it("indexes the installed types and operations as Markdown, JSON or JSON Lines", async () => {
     const { send } = open();
     const types = await (await send("-/types")).text();
-    expect(types).toMatch(/^# Types\n\n/u);
+    expect(types).toMatch(/^# Types\n\n/mu);
     expect(types).toContain(`- [Task](${SCOPE_URL}sys/packages/acme/Task) — `);
     const operations = await bodyOf(
       await send("-/operations", accepting(JSON_TYPE)),
@@ -263,8 +263,8 @@ describe("discovery", () => {
   });
 
   it("renders the capabilities document for a reader", async () => {
-    const text = await (await open().send("sys/capabilities")).text();
-    expect(text).toMatch(/^# Capabilities\n/u);
+    const text = await (await open().send("-/capabilities")).text();
+    expect(text).toMatch(/^# Capabilities\n/mu);
     expect(text).toContain("- List (up to 200 per page)");
     expect(text).toContain("- Changes (SSE supported, tracing supported)");
   });
@@ -274,16 +274,21 @@ describe("reading", () => {
   it("shows a body as Markdown by default and the envelope as JSON", async () => {
     const { send } = open();
     const markdown = await send("a");
+    const text = await markdown.text();
+    expect(frontMatterOf(text)).toMatchObject({
+      "bdp.body-property": "/body/notes",
+      id: { id: "a" },
+      body: { title: "Epic a" },
+    });
+    expect(text.endsWith("\n---\nSome *notes*.")).toBe(true);
     expect({
       type: markdown.headers.get("content-type"),
       link: markdown.headers.get("link"),
       vary: markdown.headers.get("vary"),
-      text: await markdown.text(),
     }).toStrictEqual({
       type: MARKDOWN_TYPE,
       link: `<${SCOPE_URL}>; rel="service"`,
       vary: "Accept",
-      text: "---\ntitle: Epic a\n---\n# Epic a\n\nSome *notes*.\n",
     });
     const json = await bodyOf(
       await send("a", accepting(JSON_TYPE)),
@@ -567,7 +572,7 @@ describe("calling an operation", () => {
     );
   });
 
-  it("presents a success as Markdown, or streams its items with a settling tail", async () => {
+  it("presents a success as Markdown, or streams its items alone", async () => {
     const { send } = open();
     const list = (accept: string) =>
       send(callPath("list"), {
@@ -582,21 +587,123 @@ describe("calling an operation", () => {
       });
     const markdown = await list("text/markdown");
     expect(markdown.headers.get("content-type")).toBe(MARKDOWN_TYPE);
-    expect(await markdown.text()).toBe(
+    expect((await markdown.text()).split("\n---\n\n")[1]).toBe(
       `- [Epic a](${SCOPE_URL}a)\n- [Epic b\\/\\-\\/c](${SCOPE_URL}b/%2D/c)\n`,
     );
-    const jsonl = (await (await list(JSONL_TYPE)).text()).split("\n");
-    expect(jsonl).toHaveLength(4);
-    expect(jsonOf(jsonl[0] ?? "", settlement)).toMatchObject({
-      outcome: { kind: "success", value: null },
-    });
-    expect(jsonOf(jsonl[3] ?? "", settlement)).toMatchObject({
-      outcome: { kind: "success", value: null },
-    });
+    const jsonl = await linesOf(await list(JSONL_TYPE), resourceSchema);
+    expect(jsonl.map(({ id }) => id.id)).toStrictEqual(["a", "b/-/c"]);
     const sse = await (await list("text/event-stream")).text();
-    expect(sse).toMatch(
-      /^event: start\ndata: .+\n\ndata: .+\n\ndata: .+\n\nevent: reply\ndata: .+\n\n$/u,
+    expect(sse).toMatch(/^data: .+\n\ndata: .+\n\n$/u);
+  });
+
+  it("fails a stream at an item that would read as its terminal error", async () => {
+    const marked = { $bdp: "urn:bdp:stream:error" };
+    const [engine] = storageEngines;
+    const echoing = await (engine ?? never()).open({
+      packages: [
+        acmePackage({
+          definition: {
+            operations: {
+              emit: {
+                success: { type: "stream", items: { type: "any" } },
+                safe: true,
+              },
+            },
+          },
+          operations: {
+            emit: {
+              prepare: () =>
+                ok(() =>
+                  Promise.resolve(succeed([1, { nested: marked }, marked, 2])),
+                ),
+            },
+          },
+        }),
+      ],
+    });
+    try {
+      const { send } = serve({ store: echoing });
+      const emit = (accept: string) =>
+        send("sys/packages/acme/emit/-/call", {
+          method: "POST",
+          headers: { "content-type": JSON_TYPE, accept },
+          body: '{"arguments":{}}',
+        });
+      const failure = {
+        ...marked,
+        outcome: { kind: "fault", problem: { status: 406 } },
+      };
+      const lines = await linesOf(await emit(JSONL_TYPE), z.unknown());
+      expect(lines).toHaveLength(3);
+      expect(lines).toMatchObject([1, { nested: marked }, failure]);
+      const events = (await (await emit("text/event-stream")).text()).split(
+        "\n\n",
+      );
+      expect(events.at(-1)).toBe("");
+      const [name = "", data = ""] = (events.at(-2) ?? "").split("\ndata: ");
+      expect(name).toBe("event: failure");
+      expect(jsonOf(data, z.unknown())).toMatchObject(failure);
+      expect(events).toHaveLength(4);
+      // A stream may stay open, so only a page of it is ever a whole document.
+      await expectProblem(await emit(JSON_TYPE), {
+        status: 406,
+        code: "not-acceptable",
+      });
+    } finally {
+      await echoing.close();
+    }
+  });
+
+  it("finds a rare match on the first page however small the page", async () => {
+    const [engine] = storageEngines;
+    const sparse = await (engine ?? never()).open({});
+    try {
+      const { send } = serve({ store: sparse });
+      const createAs = async (id: string, type: string) =>
+        valueOf(
+          await core(sparse, "create", {
+            type,
+            body: {},
+            requestedId: { kind: "exact", value: id },
+          }),
+        );
+      for (let index = 0; index < 60; index++)
+        await createAs(`a/${String(index)}`, "note");
+      await createAs("b", "rare");
+      const page = await bodyOf(
+        await send("-/list?type=rare&pageSize=1", {
+          headers: { accept: JSON_TYPE },
+        }),
+        z.looseObject({ items: z.array(resourceSchema) }),
+      );
+      expect(page.items.map(({ id }) => id.id)).toStrictEqual(["b"]);
+    } finally {
+      await sparse.close();
+    }
+  });
+
+  it("continues a page only for the caller it was given to", async () => {
+    const other = bearerTokenSchema.parse(`${TOKEN}-other`);
+    const { send } = serve({
+      store,
+      authorize: (request) =>
+        authorizeBearer(TOKEN)(request) === undefined ?
+          undefined
+        : authorizeBearer(other)(request),
+    });
+    const as = (token: string) => ({
+      headers: { authorization: `Bearer ${token}`, accept: JSON_TYPE },
+    });
+    const first = await bodyOf(
+      await send("-/types?pageSize=1", as(TOKEN)),
+      z.looseObject({ next: z.string() }),
     );
+    expect((await send(first.next, as(TOKEN))).status).toBe(200);
+    await expectProblem(await send(first.next, as(other)), {
+      status: 403,
+      code: "forbidden",
+    });
+    expect((await send(first.next)).status).toBe(401);
   });
 
   it("binds the lines after the first to the one sequence parameter", async () => {

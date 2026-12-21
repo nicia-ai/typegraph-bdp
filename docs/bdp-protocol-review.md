@@ -2,11 +2,11 @@
 
 15 December 2026 · [Core 0.2.3 at 334454a4][core] · [TypeGraph provider][provider]
 
-> **Status, 20 December 2026.** Most of this review has been adopted. It is kept as the record of what we recommended at
+> **Status, 21 December 2026.** Most of this review has been adopted. It is kept as the record of what we recommended at
 > `334454a4`; section numbers and links refer to that pin. Current items are in
 > [upstream-feedback.md](./upstream-feedback.md#open-upstream-items).
 >
-> | Recommendation | Outcome at [`b90946c4`][rc7] |
+> | Recommendation | Outcome at [`43475b41`][rc7] |
 > | --- | --- |
 > | 1. Say what a paged read preserves | Adopted. `list` is a live walk, revisions keep the opening snapshot, and commits end with `lastInTransaction`. |
 > | 2. Separate revision from validator | Adopted. Protocol §3.7 says an ETag is neither a pin nor a write guard. The PUT status questions are moot. |
@@ -14,7 +14,7 @@
 > | 3. Revive a retired pair | Adopted through `upsert` with `ifAbsent`. In the RC7 drafts a relationship is a value inside its owner, with no ID of its own. |
 > | 3. Archive manifest and pins on restore | Adopted. |
 > | 4. Safe retry | Adopted, except deletes on reusable IDs: a delayed first delete can still remove an identical recreated resource. |
-> | 5. Distinct wire versions | **Open.** RC6 and RC7 both advertise `0.2.3`. |
+> | 5. Distinct wire versions | Adopted. The descriptor names the candidate, `0.2.3-rc.7.0`. |
 > | 5. Published schema | Adopted as the [public bundle][bundle], a release gate. |
 
 **Keep the common resource model. Give clients a small set of guarantees they can request and test independently.**
@@ -144,5 +144,5 @@ pages. A one-page fixture once hid a shape defect in this provider that local ty
 [issue]: https://github.com/gastownhall/bdp/blob/334454a4fbece71f7b3c6ec14532acecd91de4b7/specs/src/packages/issue/issue.lumen.md
 [put-http]: https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.4
 [conditional-http]: https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2
-[rc7]: https://github.com/gastownhall/bdp/tree/b90946c40ce6e007353b3f1c3415de1852d59c9d
-[bundle]: https://github.com/gastownhall/bdp/tree/b90946c4/specs/generated/set1
+[rc7]: https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20
+[bundle]: https://github.com/gastownhall/bdp/tree/43475b41/specs/generated/combined

@@ -70,6 +70,51 @@ export function negotiate(
     : ok(chosen.format);
 }
 
+const FORMAT_CONTROL = "format";
+
+export type FormatControl = Readonly<{
+  request: Request;
+  url: URL;
+  // The format the URL selected, which a continuation carries unchanged.
+  format?: TransferFormat;
+}>;
+
+// A GET can choose its representation by URL, for a browser that cannot set
+// `Accept`: the chosen format replaces whatever the request accepts.
+export function controlFormat(
+  input: Readonly<{ request: Request; url: URL }>,
+): Result<FormatControl, Fault> {
+  const { request, url } = input;
+  const named = url.searchParams.getAll(FORMAT_CONTROL);
+  if (named.length === 0) return ok(input);
+  if (request.method === "POST")
+    return invalidFormat("format selects only a GET representation");
+  const [name] = named;
+  if (named.length > 1 || name === undefined || name === "")
+    return invalidFormat("format must be named exactly once");
+  const format = Object.keys(MEDIA_TYPES).find(
+    (candidate): candidate is TransferFormat => candidate === name,
+  );
+  if (format === undefined)
+    return err({ code: "not-acceptable", detail: `Unknown format: ${name}` });
+  const stripped = new URL(url);
+  stripped.searchParams.delete(FORMAT_CONTROL);
+  const asked = new Headers(request.headers);
+  asked.set("accept", MEDIA_TYPES[format]);
+  return ok({
+    request: new Request(stripped, {
+      method: request.method,
+      headers: asked,
+      signal: request.signal,
+    }),
+    url: stripped,
+    format,
+  });
+}
+
+const invalidFormat = (detail: string): Result<never, Fault> =>
+  err({ code: "invalid-parameter", detail });
+
 // The format a request body declares, if it is one of those a route takes.
 export function requestFormat(
   request: Request,

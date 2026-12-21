@@ -24,6 +24,7 @@ import {
   type CallHooks,
   isReadOnly,
   runCall,
+  savedReply,
 } from "./typegraph/calls.ts";
 import { decodeCursor, encodeCursor } from "./typegraph/cursor.ts";
 import {
@@ -118,7 +119,7 @@ export async function createTypeGraphStore(
   const transaction: TypeGraphBackend["transaction"] = (run, mode) =>
     backend.call("transaction", () => backend.transaction(run, mode));
   try {
-    const installation = install({ capabilities: CAPABILITIES, packages });
+    const installation = install({ packages });
     await materializeIndexes(backend);
     const { scope } = await transaction(
       (tx) => openScope(tx, installation),
@@ -147,7 +148,7 @@ function assemble(
   }>,
 ): TypeGraphStore {
   const { installation, scope, transaction, hooks, close } = input;
-  const { catalog, capabilities } = installation;
+  const { catalog } = installation;
   const read = <T>(run: (tx: GraphTransaction) => Promise<T>): Promise<T> =>
     transaction(run, "read_only");
   const follow = followCommits(close);
@@ -160,7 +161,7 @@ function assemble(
   };
   return {
     catalog,
-    capabilities,
+    capabilities: CAPABILITIES,
     descriptors: catalog.descriptors,
     scope,
     revisionModel: "versioned",
@@ -185,6 +186,7 @@ function assemble(
           runCall(tx, { ...request, ...hooks, installation });
         return isReadOnly(installation, request) ? read(run) : committing(run);
       },
+      saved: (request) => read((tx) => savedReply(tx, request)),
     },
     export: (request) => openExport(read, request),
     import: (request) => {
@@ -200,14 +202,14 @@ function assemble(
 // retired. Every other ID reads the revision log.
 async function readResource(
   tx: GraphTransaction,
-  { catalog, capabilities }: Installation,
+  { catalog }: Installation,
   { id, revision }: Parameters<BdpStore["get"]>[0],
 ): Promise<Result<Resource, Fault>> {
   if (isReservedId(id)) {
     const archived = await archivedRevisions(tx, id);
     const wanted =
       revision === undefined ?
-        [...catalog.descriptors, capabilities].find((item) => item.id.id === id)
+        catalog.descriptors.find((item) => item.id.id === id)
       : archived.find((item) => item.id.rev === revision);
     if (wanted !== undefined) return ok(wanted);
     return err({
@@ -229,11 +231,11 @@ async function readResource(
 
 async function listAfter(
   tx: GraphTransaction,
-  { catalog, capabilities }: Installation,
+  { catalog }: Installation,
   input: Parameters<BdpStore["list"] & object>[0],
 ): Promise<ReadonlyArray<LiveResource>> {
   const { after = "", limit } = input;
-  const installed = [...catalog.descriptors, capabilities].filter(
+  const installed = catalog.descriptors.filter(
     ({ id }) => compareCodePoints(id.id, after) > 0,
   );
   const stored = await liveAfter(tx, { after, limit });

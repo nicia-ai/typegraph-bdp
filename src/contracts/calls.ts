@@ -18,7 +18,7 @@ import { filterSchema, queryExprSchema, sortKeySchema } from "./conditions.ts";
 
 const tokenSchema = z.string().min(1);
 
-const idempotencyKeySchema = z
+export const idempotencyKeySchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,256}$/u)
   .brand<"IdempotencyKey">();
@@ -178,6 +178,13 @@ export const queryArgumentsSchema = z
 
 export const countArgumentsSchema = z
   .strictObject({ where: queryExprSchema.optional() })
+  .readonly();
+
+export const groupCountArgumentsSchema = z
+  .strictObject({
+    by: z.array(z.string()).min(1).readonly(),
+    where: queryExprSchema.optional(),
+  })
   .readonly();
 
 const SEARCH_MODES = ["lexical", "semantic", "hybrid"] as const;

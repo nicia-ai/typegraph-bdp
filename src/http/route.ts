@@ -6,6 +6,7 @@ import { invalid } from "./query.ts";
 // The intrinsics behind the action fence: those of the scope, whose left side
 // is empty, and those of one resource.
 const SCOPE_ACTIONS = [
+  "capabilities",
   "list",
   "changes",
   "types",
@@ -19,12 +20,17 @@ type ResourceAction = (typeof RESOURCE_ACTIONS)[number];
 
 export type Route =
   | Readonly<{ kind: "root" }>
+  | Readonly<{ kind: "page"; token: string }>
   | Readonly<{ kind: ScopeAction }>
   | Readonly<{ kind: ResourceAction; id: ResourceId }>
   | Readonly<{ kind: "show"; id: ResourceId }>;
 
 export const scopeActionUrl = (base: URL, action: ScopeAction): string =>
   new URL(`-/${action}`, base).href;
+
+const PAGES = "pages/";
+export const pageUrl = (base: URL, token: string): URL =>
+  new URL(`-/${PAGES}${token}`, base);
 
 const missing = err<Fault>({ code: "resource-not-found" });
 
@@ -66,6 +72,9 @@ export function parseRoute(
   }
   const name = path.slice(fence + 3);
   if (fence === 0) {
+    const token = name.startsWith(PAGES) ? name.slice(PAGES.length) : "";
+    if (token !== "" && !token.includes("/"))
+      return ok({ kind: "page", token });
     const action = SCOPE_ACTIONS.find((candidate) => candidate === name);
     return action === undefined ? missing : ok({ kind: action });
   }

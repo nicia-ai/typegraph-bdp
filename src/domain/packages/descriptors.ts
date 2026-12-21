@@ -178,7 +178,7 @@ function registeredMetadata(
     : { ...declared, ...Object.fromEntries(writes) };
 }
 
-export function sealDescriptor(
+function sealDescriptor(
   input: Readonly<{
     id: string;
     type: string;

@@ -49,15 +49,15 @@ describe("standalone Worker", () => {
       // The descriptor answers without credentials, and names how to bring one.
       const root = await anonymous(SERVICE_URL, JSON_ACCEPT);
       expect(await root.json()).toMatchObject({
-        version: "0.2.3",
+        version: "0.2.3-rc.7.0",
         authentication: { methods: [{ scheme: "Bearer", flow: "manual" }] },
-        links: { serviceMeta: `${SERVICE_URL}sys/capabilities` },
+        links: { serviceMeta: `${SERVICE_URL}-/capabilities` },
       });
-      expect((await send("sys/capabilities")).status).toBe(200);
+      expect((await send("-/capabilities")).status).toBe(200);
     });
 
     it("answers every reply kind with CORS and a strong, untransformed ETag", async () => {
-      const read = await send("sys/capabilities", {
+      const read = await send("-/capabilities", {
         headers: { "accept-encoding": "gzip, br" },
       });
       expect(read.headers.get("etag")).toMatch(/^"[\w-]{43}"$/u);

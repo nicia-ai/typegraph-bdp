@@ -2,7 +2,7 @@ import type { GraphDef, NodeType } from "@nicia-ai/typegraph";
 import { getEmbeddingDimensions } from "@nicia-ai/typegraph/core";
 import { z } from "zod";
 
-import { localNameSchema, PROTOCOL_VERSION } from "../../contracts.ts";
+import { localNameSchema, SET1_VERSION } from "../../contracts.ts";
 import { MODEL } from "../../domain/packages/authorities.ts";
 import {
   ARRAY_FACETS,
@@ -115,7 +115,7 @@ export function packageOf(
     package: name,
     version,
     authority,
-    imports: { model: { authority: MODEL, version: PROTOCOL_VERSION } },
+    imports: { model: { authority: MODEL, version: SET1_VERSION } },
     beadTypes: Object.fromEntries<Declaration>([
       ...nodes.map(
         ({ kind, type }) =>

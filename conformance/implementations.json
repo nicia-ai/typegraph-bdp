@@ -42,6 +42,7 @@
       "core/update",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -90,6 +91,7 @@
       "core/update",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -140,6 +142,7 @@
       "core/update",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],
@@ -189,6 +192,7 @@
       "core/update",
       "stdlib/count",
       "stdlib/graph",
+      "stdlib/groupCount",
       "stdlib/query",
       "stdlib/search"
     ],

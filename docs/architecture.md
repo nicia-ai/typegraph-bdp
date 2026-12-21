@@ -1,6 +1,6 @@
 # Architecture
 
-The provider serves one BDP 0.2.3 (RC7) scope per store. It is layered from the outside in: entry points own lifetimes,
+The provider serves one BDP `0.2.3-rc.7.0` scope per store. It is layered from the outside in: entry points own lifetimes,
 `src/http/` owns the wire, `src/store.ts` is the port, `src/engine/` runs Calls and installs packages, the TypeGraph
 adapter owns storage, and `src/domain/` holds pure rules.
 
@@ -20,21 +20,24 @@ edge keeps the strong ETag), and compile against their own generated Workers run
 ## The HTTP face
 
 `createBdpHandler({ store, baseUrl, about?, authorize?, reportFault? })` in `src/http/handler.ts` serves a scope. A
-request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials),
-route parsing, authorization (the root descriptor is exempt), the route's refusal, the method check (`405` with
-`Allow`), refusal of undeclared `BDP-Meta-*` service metadata, then dispatch. Every reply carries
-`Access-Control-Allow-Origin: *`, the exposed BDP headers and `Vary: Accept`; a scope that authorizes adds
-`Cache-Control: private, no-store`.
+request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials), the
+`format` parameter (which stands in for `Accept`), route parsing, authorization (the root descriptor is exempt), the
+route's refusal, the method check (`405` with `Allow`), refusal of undeclared `BDP-Meta-*` service metadata, then
+dispatch. Every reply carries `Access-Control-Allow-Origin: *`, the exposed BDP headers and `Vary: Accept`; a scope that
+authorizes adds `Cache-Control: private, no-store`.
 
 | Module | Responsibility |
 | --- | --- |
 | `route.ts` | Split a path at its last raw `/-/` fence into a target and an intrinsic; refuse an encoded separator, a bare fence segment or an over-long ID |
 | `query.ts` | Decode each route's query parameters once; refuse an unknown or repeated one |
-| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion) against each read's offers |
-| `discovery.ts`, `overview.ts` | The root descriptor and the Markdown views of the root, `sys/capabilities` and the two indexes |
+| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion), or a `format` parameter in its place, against each read's offers |
+| `pages.ts`, `page-position.ts` | A read with `pageSize` as `Page` documents. Its token carries the size, format, a digest of the caller's `Authorization` and a position in the read beneath; it grants nothing the caller could not ask for directly, so it is not signed |
+| `predicates.ts` | The `type` and `body.{field}` predicates of a List, compiled to one test |
+| `discovery.ts`, `overview.ts` | The root descriptor and the Markdown views of the root, `/-/capabilities` and the two indexes |
 | `reads.ts` | Show (with `select` and `revision`), List, revisions and the two indexes |
 | `changes.ts` | The change log as JSON Lines through the head its first batch saw, or as server-sent events that resume after `Last-Event-ID` |
-| `calls.ts` | `POST {operation}/-/call`: the request in JSON or JSON Lines, the Reply as JSON, Markdown, JSON Lines or SSE |
+| `calls.ts` | `POST {operation}/-/call`: the request in JSON or JSON Lines, the Reply as JSON or Markdown, or a sequence as its items alone in JSON Lines or SSE. A paged Call is keyed, so its pages read the one saved result |
+| `../domain/markdown.ts` | Markdown that carries the whole selected value as front matter, with one body property moved out verbatim |
 | `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments, and import with a dry run and a conflict policy |
 | `responses.ts`, `../problems.ts` | Problem documents, `405`, `503` with `Retry-After`, and the fault reply (`500` or `502` for an upstream) |
 | `body.ts` | Read every request body under its limit |
@@ -61,13 +64,13 @@ absent. Three stores implement it:
 
 | Module | Responsibility |
 | --- | --- |
-| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages; `reflect` the descriptors and capabilities of a read-only scope |
+| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages; `reflect` the descriptors of a read-only scope |
 | `call.ts` | Dispatch a Call: bind and check its arguments against the signature, run the operation, check its result |
 | `core-writes.ts` | Core create, update and delete: type resolution, edits, guards, protected members, managed relationships |
 | `implementation.ts` | The context a host operation runs in, inside its Call's transaction, over staged state |
 | `graph-policy.ts` | Uniqueness, acyclicity and `restrict` over the graph a transaction would leave |
 | `workspace.ts` | What one transaction has read and staged; nothing reaches storage until it is accepted |
-| `reads.ts` | Core and Stdlib reads: list, query, search, graph, count |
+| `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
 | `import.ts` | Plan a whole backup against the destination, all or nothing |
 
 `src/domain/packages/` turns a distribution into installed types and operations: name resolution, refinement, managed

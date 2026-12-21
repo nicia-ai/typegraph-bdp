@@ -2,12 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import {
-  type Fault,
-  isLive,
-  type JsonValue,
-  type Metadata,
-} from "../contracts.ts";
+import { type Fault, isLive, type Metadata } from "../contracts.ts";
 import type { CallRequest } from "../contracts/calls.ts";
 import {
   type BeadSchema,
@@ -25,13 +20,7 @@ import type { InstalledOperation } from "../domain/packages/operations.ts";
 import { valueProblem } from "../domain/packages/value.ts";
 import { relationshipSchemas, withComputed } from "../domain/references.ts";
 import { AppError } from "../errors.ts";
-import {
-  assertNever,
-  err,
-  ok,
-  requireDefined,
-  type Result,
-} from "../result.ts";
+import { err, ok, requireDefined, type Result } from "../result.ts";
 import {
   planCreate,
   planDelete,
@@ -59,31 +48,18 @@ export const callContractSchema = z
     responseFormats: z.array(z.enum(TRANSFER_FORMATS)).readonly(),
     // The parameter whose items a JSON Lines request carries.
     upload: z.string().optional(),
-    // Where a success holds its sequence: the whole value, or one property.
-    download: z
-      .discriminatedUnion("kind", [
-        z.strictObject({ kind: z.literal("value") }).readonly(),
-        z
-          .strictObject({ kind: z.literal("property"), name: z.string() })
-          .readonly(),
-      ])
-      .optional(),
     success: beadSchemaSchema.optional(),
   })
   .readonly();
 export type CallContract = z.infer<typeof callContractSchema>;
 
 export function contractOf(operation: InstalledOperation): CallContract {
-  const { requestFormats, responseFormats, request, response, body } =
-    operation;
+  const { requestFormats, responseFormats, request, body } = operation;
   const { success } = body.signature;
   return {
     requestFormats,
     responseFormats,
     ...(request?.name === undefined ? {} : { upload: request.name }),
-    ...(response === undefined ? {}
-    : response.name === undefined ? { download: { kind: "value" } }
-    : { download: { kind: "property", name: response.name } }),
     ...(success === undefined ? {} : { success }),
   };
 }
@@ -330,27 +306,6 @@ function registeredWrite(
     ) ?
       id
     : undefined;
-}
-
-// Splits a success into what opens its delivery and the items that follow.
-export function splitSuccess(
-  contract: CallContract,
-  value: JsonValue,
-): Readonly<{ opening: JsonValue; items: ReadonlyArray<JsonValue> }> {
-  const { download } = contract;
-  if (download === undefined) return { opening: value, items: [] };
-  switch (download.kind) {
-    case "value":
-      return { opening: null, items: z.array(z.json()).parse(value) };
-    case "property": {
-      const { [download.name]: items, ...opening } = z
-        .record(z.string(), z.json())
-        .parse(value);
-      return { opening, items: z.array(z.json()).parse(items) };
-    }
-    default:
-      return assertNever(download);
-  }
 }
 
 export const successSchema = (contract: CallContract): BeadSchema =>

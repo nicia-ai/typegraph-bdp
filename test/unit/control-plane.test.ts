@@ -91,10 +91,10 @@ describe("control plane Worker", () => {
     // challenges, as RC7's service-descriptor-root allows.
     expect((await nodeFetch(runtime.fetch)(endpoint)).status).toBe(200);
     await expectBearerRefusal(
-      await nodeFetch(runtime.fetch)(`${endpoint}sys/capabilities`),
+      await nodeFetch(runtime.fetch)(`${endpoint}-/capabilities`),
     );
     expect(
-      (await nodeFetch(runtime.fetch, token)(`${endpoint}sys/capabilities`))
+      (await nodeFetch(runtime.fetch, token)(`${endpoint}-/capabilities`))
         .status,
     ).toBe(200);
     const discovery = await nodeFetch(runtime.fetch, token)(
@@ -102,7 +102,7 @@ describe("control plane Worker", () => {
       JSON_ACCEPT,
     );
     expect(await bodyOf(discovery, descriptorSchema)).toMatchObject({
-      links: { serviceMeta: `${endpoint}sys/capabilities` },
+      links: { serviceMeta: `${endpoint}-/capabilities` },
     });
 
     const first = await openStore();
@@ -211,7 +211,7 @@ describe("control plane Worker", () => {
   it("answers every reply kind with CORS and a strong, untransformed ETag", async () => {
     const { id: doomed } = await openStore();
     const { endpoint, send } = await openStore();
-    const read = await send("sys/capabilities", {
+    const read = await send("-/capabilities", {
       headers: { "accept-encoding": "gzip, br" },
     });
     expect(read.headers.get("etag")).toMatch(/^"[\w-]{43}"$/u);
@@ -393,7 +393,7 @@ describe("control plane service URL", () => {
           JSON_ACCEPT,
         );
         expect(await bodyOf(discovery, descriptorSchema)).toMatchObject({
-          links: { serviceMeta: `${store.endpoint}sys/capabilities` },
+          links: { serviceMeta: `${store.endpoint}-/capabilities` },
         });
         const outside = new URL("/elsewhere/", service).href;
         for (const path of ["stores", `${store.id}/`])

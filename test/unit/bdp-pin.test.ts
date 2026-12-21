@@ -149,7 +149,7 @@ describe("pinned BDP artifacts", () => {
       {
         input: "evidence",
         original: '"suite.action-fence": {',
-        replacement: '"suite.action-fence": { "rule": "protocol.lumen.md:238",',
+        replacement: '"suite.action-fence": { "rule": "protocol.lumen.md:244",',
         errors: ["names a rule the clause url-action-fence holds"],
       },
     ],
@@ -157,8 +157,8 @@ describe("pinned BDP artifacts", () => {
       "a case that names a rule outside the pinned sources",
       {
         input: "evidence",
-        original: '"rule": "protocol.lumen.md:232"',
-        replacement: '"rule": "nowhere.lumen.md:232"',
+        original: '"rule": "protocol.lumen.md:238"',
+        replacement: '"rule": "nowhere.lumen.md:238"',
         errors: ["names a rule in unpinned nowhere.lumen.md"],
       },
     ],
@@ -252,7 +252,7 @@ describe("the published package bundle", () => {
     [
       "a manifest built from another source",
       "combined/manifest.json",
-      '"specs/src/protocol.lumen.md": "d',
+      '"specs/src/protocol.lumen.md": "f',
       '"specs/src/protocol.lumen.md": "0',
       "the manifest and the pin disagree on source specs/src/protocol.lumen.md",
     ],

@@ -49,6 +49,16 @@ export function readLimit(
     : invalid("limit must be a positive integer");
 }
 
+// The number of items one page delivers, or nothing for the ordinary framing.
+export function readPageSize(
+  raw: string | undefined,
+): Result<number | undefined, Fault> {
+  const size = readPosition("pageSize", raw);
+  return size.ok && size.value !== 0 ?
+      ok(size.value === undefined ? undefined : windowOf(size.value))
+    : invalid("pageSize must be a positive integer");
+}
+
 // A window never exceeds the advertised maximum, which also fills an omitted
 // limit.
 export const windowOf = (limit: number | undefined): PageLimit =>

@@ -82,6 +82,9 @@ describe.each(storageEngines)("importing into $name", (engine) => {
           imported: 4,
           skipped: 0,
           conflicts: [],
+          // A revival is another revision of the same identity.
+          identities: new Set(records.map(({ id }) => id.id)).size,
+          revisions: 4,
         });
         expect(await exported(target, true)).toStrictEqual(records);
         const kinds = (await wholeLog(target)).map(({ kind }) => kind);
