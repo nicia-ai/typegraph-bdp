@@ -8,6 +8,7 @@ import {
 } from "../domain/computed.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import { withLinkSources } from "../domain/references.ts";
+import { AppError } from "../errors.ts";
 import { ok, type Result } from "../result.ts";
 
 // Shows stored resources as one read serves them. The store around them is
@@ -38,6 +39,20 @@ export function presenterOf(
     });
     return withComputed(view, resource);
   };
+}
+
+// A resource of a store whose graph was checked when it was written, where
+// nothing a computed property needs can be missing.
+export async function presentCurrent<R extends Resource>(
+  present: Presenter,
+  resource: R,
+): Promise<R> {
+  const shown = await present(resource);
+  if (shown.ok) return shown.value;
+  throw new AppError(
+    "internal",
+    `${resource.id.id} cannot be computed: ${shown.error.detail ?? shown.error.code}`,
+  );
 }
 
 export async function presentEach<R extends Resource>(

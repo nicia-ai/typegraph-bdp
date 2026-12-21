@@ -200,4 +200,4 @@ export const trackerPackage = (
   });
 
 export const catalogOf = (...packages: ReadonlyArray<HostPackage>): Catalog =>
-  install({ capabilities: {}, packages }).catalog;
+  install({ packages }).catalog;

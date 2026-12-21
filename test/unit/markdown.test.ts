@@ -1,20 +1,31 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import YAML from "yaml";
+import { z } from "zod";
 
-import type { JsonValue } from "../../src/contracts.ts";
+import {
+  type JsonValue,
+  jsonValueSchema,
+  type Metadata,
+  metadataSchema,
+} from "../../src/contracts.ts";
 import {
   type BeadSchema,
   beadSchemaSchema,
   type RecordSchema,
 } from "../../src/contracts/model.ts";
+import { withMember } from "../../src/domain/json.ts";
 import {
+  BODY_PROPERTY,
   escapeInline,
   renderDocument,
   renderResourceRow,
 } from "../../src/domain/markdown.ts";
 import { presentSuccess } from "../../src/domain/presentation.ts";
 import { localUrl, referenceUrl } from "../../src/domain/resource-url.ts";
+import { requireDefined } from "../../src/result.ts";
 import { catalogOf, trackerPackage } from "./host-package.ts";
+import { frontMatterOf, jsonOf } from "./http-fixture.ts";
+import { propertyRuns } from "./property-budget.ts";
 
 const BASE = "https://bdp.example/scopes/s/";
 const relationships = (): RecordSchema => ({
@@ -25,12 +36,12 @@ const relationships = (): RecordSchema => ({
     { name: "why", type: { kind: "scalar", of: "string" }, required: false },
   ],
 });
-const text = { kind: "scalar", of: "string" } as const;
+const TEXT = { kind: "scalar", of: "string" } as const;
 const record = (
   presentation: Partial<RecordSchema>,
   properties: RecordSchema["properties"] = [
-    { name: "title", type: text, required: false },
-    { name: "notes", type: text, required: false },
+    { name: "title", type: TEXT, required: false },
+    { name: "notes", type: TEXT, required: false },
     { name: "count", type: { kind: "scalar", of: "number" }, required: false },
     { name: "owner", type: { kind: "ref" }, required: false },
   ],
@@ -40,65 +51,118 @@ const record = (
   properties,
   ...presentation,
 });
-const document = (schema: BeadSchema, value: JsonValue) =>
-  renderDocument({ schema, value, base: BASE, relationships });
-const frontMatter = (rendered: string): unknown =>
-  YAML.parse(rendered.split("---\n")[1] ?? "");
+const document = (schema: BeadSchema, value: JsonValue, envelope?: Metadata) =>
+  renderDocument({
+    schema,
+    value,
+    base: BASE,
+    relationships,
+    ...(envelope === undefined ? {} : { envelope }),
+  });
+const rendered = (...args: Parameters<typeof document>): string =>
+  requireDefined(document(...args), "A value Markdown cannot hold");
+
+// Reads a document as Model says to: the front matter, with everything after
+// it put back where the pointer says.
+function reconstructed(text: string): unknown {
+  const [whole = "", json = ""] = /^---\n(.*?)\n---\n/su.exec(text) ?? [];
+  const { [BODY_PROPERTY]: pointer, ...value } = jsonOf(
+    json,
+    z.record(z.string(), jsonValueSchema),
+  );
+  if (typeof pointer !== "string") return value;
+  const path = pointer
+    .slice(1)
+    .split("/")
+    .map((name) => name.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const restore = (
+    parent: Metadata,
+    [name = "", ...rest]: string[],
+  ): Metadata =>
+    withMember(
+      parent,
+      name,
+      rest.length === 0 ?
+        text.slice(whole.length)
+      : restore(metadataSchema.parse(parent[name]), rest),
+    );
+  return restore(value, path);
+}
 
 describe("the Markdown view of a body", () => {
-  it("puts the title first and the body after its heading, never in front matter", () => {
-    const rendered = document(record({ title: "title", body: "notes" }), {
+  it("moves the one body out of the front matter and writes it verbatim", () => {
+    const notes = " lead\n---\n\n- item \n\n";
+    const text = rendered(record({ title: "title", body: "notes" }), {
       count: 2,
-      notes: "Line one.\n\n- item",
-      title: "A *title*\nacross lines",
-      zeta: "open",
-      alpha: true,
+      notes,
+      title: "T",
     });
-    expect(rendered).toBe(
-      [
-        "---",
-        'title: "A *title*\\nacross lines"',
-        "count: 2",
-        "alpha: true",
-        "zeta: open",
-        "---",
-        "# A \\*title\\* across lines",
-        "",
-        "Line one.",
-        "",
-        "- item",
-        "",
-      ].join("\n"),
+    expect(text).toBe(
+      `---\n${JSON.stringify({ [BODY_PROPERTY]: "/notes", count: 2, title: "T" }, undefined, 2)}\n---\n${notes}`,
     );
   });
 
-  it("writes front matter that YAML reads back as the same values", () => {
+  it("keeps the envelope of a resource around its extracted body", () => {
+    const envelope = { id: { id: "a", rev: "r" }, body: { notes: "N" } };
+    const text = rendered(record({ body: "notes" }), envelope.body, envelope);
+    expect(frontMatterOf(text)).toStrictEqual({
+      [BODY_PROPERTY]: "/body/notes",
+      id: envelope.id,
+      body: {},
+    });
+    expect(reconstructed(text)).toStrictEqual(envelope);
+  });
+
+  it("gives back any value it was given, whatever its names and body", () => {
+    fc.assert(
+      fc.property(
+        // Names built from what a JSON Pointer escapes, and arbitrary ones.
+        fc.oneof(
+          fc.string({
+            unit: fc.constantFrom("~", "/", "0", "1"),
+            minLength: 1,
+          }),
+          fc.string({ minLength: 1 }).filter((name) => name !== "__proto__"),
+        ),
+        fc.string(),
+        fc.dictionary(fc.string(), fc.jsonValue()),
+        (name, body, others) => {
+          const value = metadataSchema.parse(
+            jsonOf(JSON.stringify({ ...others, [name]: body }), z.unknown()),
+          );
+          const schema = record({ body: name }, [
+            { name, type: TEXT, required: true },
+          ]);
+          const envelope = { id: { id: "a" }, body: value };
+          expect(reconstructed(rendered(schema, value, envelope))).toEqual(
+            envelope,
+          );
+        },
+      ),
+      { numRuns: propertyRuns({ ci: 500, local: 100 }) },
+    );
+  });
+
+  it("leaves every selected value in front matter that has no body to extract", () => {
     const value = {
-      title: "",
+      title: "A *title*\nacross lines",
       count: 1,
-      yes: "yes",
-      number: "12",
-      nothing: null,
-      spaced: " lead",
-      colon: "a: b",
-      list: ["x", 1, null, { y: "z" }],
+      notes: null,
       owner: { id: "people/a b", rev: "r 1" },
+      list: ["x", 1, null, { y: "z" }],
     };
-    const parsed = frontMatter(document(record({ title: "title" }), value));
-    expect(parsed).toStrictEqual({
-      ...value,
-      owner: `[people\\/a b](${BASE}people/a%20b?revision=r%201)`,
-    });
+    const text = rendered(
+      record({ title: "title", body: "notes", show: ["count", "owner"] }),
+      value,
+    );
+    expect(frontMatterOf(text)).toStrictEqual(value);
+    expect(text.split("\n---\n\n")[1]).toBe(
+      `# A \\*title\\* across lines\n\n- count: 1\n- owner: [people\\/a b](${BASE}people/a%20b?revision=r%201)\n`,
+    );
   });
 
-  it("selects only the declared fields, and an empty selection leaves an empty mapping", () => {
-    const value = { title: "T", count: 1, notes: "N" };
-    expect(document(record({ show: ["count"] }), value)).toBe(
-      "---\ncount: 1\n---\n",
-    );
-    expect(document(record({ show: [], body: "notes" }), value)).toBe(
-      "---\n{}\n---\nN\n",
-    );
+  it("refuses a value whose own member would read as the pointer", () => {
+    expect(document(record({}), { [BODY_PROPERTY]: "mine" })).toBeUndefined();
   });
 
   it("lists rows by their list fields, linking a representation's title", () => {
@@ -150,10 +214,8 @@ describe("the Markdown view of a body", () => {
       ],
     };
     expect(
-      frontMatter(
-        document(schema, { links: [{ target: { id: "x" }, why: "w" }] }),
-      ),
-    ).toStrictEqual({ links: [{ target: `[x](${BASE}x)`, why: "w" }] });
+      rendered(schema, { links: [{ target: { id: "x" }, why: "w" }] }),
+    ).toContain(`- links: target: [x](${BASE}x) · why: w\n`);
   });
 
   it("presents a sequence of representations as one bullet each", () => {
@@ -179,10 +241,14 @@ describe("the Markdown view of a body", () => {
         })),
       },
     });
-    expect(presentSuccess({ catalog, base: BASE }, schema, value)).toBe(
-      `- [T](${BASE}t) · state: open\n- [n](${BASE}n) · a: 1\n`,
+    const text = presentSuccess({ catalog, base: BASE }, schema, value) ?? "";
+    expect(frontMatterOf(text)).toStrictEqual(value);
+    expect(text).toContain(
+      `\n---\n\n- [T](${BASE}t) · state: open\n- [n](${BASE}n) · a: 1\n`,
     );
-    expect(presentSuccess({ catalog, base: BASE }, schema, [])).toBe("");
+    expect(presentSuccess({ catalog, base: BASE }, schema, [])).toBe(
+      "---\n[]\n---\n",
+    );
   });
 });
 

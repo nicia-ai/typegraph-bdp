@@ -19,12 +19,7 @@ import {
   searchArgumentsSchema,
 } from "../contracts/calls.ts";
 import type { QueryExpr, SortKey } from "../contracts/conditions.ts";
-import {
-  canonicalJson,
-  toJson,
-  toJsonObject,
-  valueAt,
-} from "../domain/json.ts";
+import { toJson, toJsonObject, valueAt } from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import {
   compileFilter,
@@ -215,7 +210,9 @@ export const count: Implementation = {
   },
 };
 
-// One bucket per distinct scalar at the path; a missing value counts as null.
+type Bucket = { key: JsonValue; count: number };
+
+// The matches of `where` counted by the scalar at one field path.
 export const groupCount: Implementation = {
   limits: {},
   prepare: ({ arguments: args, catalog }) => {
@@ -225,7 +222,8 @@ export const groupCount: Implementation = {
     const test = compileWhere(catalog, where);
     if (!test.ok) return test;
     return ok(async ({ resources }) => {
-      const buckets = new Map<string, { key: JsonValue; count: number }>();
+      // JSON spells no two distinct scalars alike, and equal numbers the same.
+      const buckets = new Map<string, Bucket>();
       const matches = matching({
         catalog,
         resources: await resources(),
@@ -236,11 +234,13 @@ export const groupCount: Implementation = {
         if (typeof key === "object" && key !== null)
           return faulted({
             code: "invalid-parameter",
-            detail: `${resource.id.id} holds no scalar at ${by.join("/")}`,
+            stdlibReason: "query-capability-unsupported",
+            detail: `${resource.id.id} holds a collection at ${by.join(".")}, which cannot group`,
           });
-        const bucket = canonicalJson(key);
-        const counted = buckets.get(bucket)?.count ?? 0;
-        buckets.set(bucket, { key, count: counted + 1 });
+        const spelling = JSON.stringify(key);
+        const bucket = buckets.get(spelling);
+        if (bucket === undefined) buckets.set(spelling, { key, count: 1 });
+        else bucket.count += 1;
       }
       return succeed([...buckets.values()]);
     });

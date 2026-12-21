@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
 import {
@@ -22,6 +23,7 @@ import {
   valueOf,
   wholeLog,
 } from "./core-calls.ts";
+import { accepting, JSON_TYPE, serve } from "./http-fixture.ts";
 import {
   fullPage,
   storageEngines,
@@ -343,6 +345,24 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
     });
   });
 
+  it("refuses a write whose own reply could not be computed", async () => {
+    await withStore(opened(), async (store) => {
+      await create(store, "Memory", "a", { body: "A" });
+      await create(store, "Memory", "b", {
+        body: "B",
+        supersededBy: { id: "a" },
+      });
+      for (const successor of ["a", "b", "nowhere"])
+        expect(
+          problemCode(
+            await merge(store, "a", { supersededBy: { id: successor } }),
+          ),
+        ).toBe("referential-integrity");
+      expect(await changedIds(store)).toEqual(["a", "b"]);
+      expect(await member(store, "a", "current")).toEqual({ id: "a" });
+    });
+  });
+
   it("inverts a constraint's requirements and containment", async () => {
     await withStore(opened(), async (store) => {
       await create(store, "Requirement", "r", { body: "" });
@@ -485,6 +505,45 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
       ).toMatchObject([
         { body: { children: [] } },
         { body: { children: [{ id: "child" }] } },
+      ]);
+    });
+  });
+
+  it("narrows and pages the HTTP List by a computed property", async () => {
+    await withStore(opened(), async (store) => {
+      await create(store, "Epic", "epic", issue("Epic"));
+      await create(
+        store,
+        "Task",
+        "child",
+        issue("Child", { parent: { id: "epic" } }),
+      );
+      await create(
+        store,
+        "Task",
+        "later",
+        issue("Later", { deferUntil: LATER }),
+      );
+      const { send: request } = serve({ store });
+      const read = async (path: string): Promise<unknown> =>
+        (await request(path, accepting(JSON_TYPE))).json();
+      expect(idsOf(await read("-/list?type=Issue&body.ready=true"))).toEqual([
+        "child",
+        "epic",
+      ]);
+      const pageSchema = z.looseObject({
+        items: resourceSchema.array(),
+        next: z.string().optional(),
+      });
+      const first = pageSchema.parse(
+        await read("-/list?body.ready=true&pageSize=1"),
+      );
+      const second = pageSchema.parse(
+        await read(requireDefined(first.next, "a second page")),
+      );
+      expect([...first.items, ...second.items]).toMatchObject([
+        { id: { id: "child" }, body: { children: [] } },
+        { id: { id: "epic" }, body: { children: [{ id: "child" }] } },
       ]);
     });
   });

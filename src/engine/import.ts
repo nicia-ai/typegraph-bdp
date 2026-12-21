@@ -42,10 +42,17 @@ export type ImportSource = Readonly<{
 
 type Numbered = Readonly<{ ordinal: number; record: Resource }>;
 type Tally = { created: number; updated: number; unchanged: number };
+// The history a restore accepts: its IDs and its distinct pinned revisions.
+type Coverage = Readonly<{ identities: Set<string>; revisions: Set<string> }>;
 // What one pass over the file found: changes to publish, or the records that
 // have to leave before another pass.
 type Pass =
-  | Readonly<{ kind: "clean"; commits: ImportCommit[]; tally: Tally }>
+  | Readonly<{
+      kind: "clean";
+      commits: ImportCommit[];
+      tally: Tally;
+      coverage?: Coverage;
+    }>
   | Readonly<{
       kind: "conflicted";
       conflict: ImportConflict;
@@ -83,7 +90,12 @@ export async function planImport(
           conflicts: conflicts.toSorted(
             (left, right) => left.ordinal - right.ordinal,
           ),
-          ...(history ? {} : { created, updated, unchanged }),
+          ...(history ?
+            {
+              identities: pass.coverage?.identities.size ?? 0,
+              revisions: pass.coverage?.revisions.size ?? 0,
+            }
+          : { created, updated, unchanged }),
         },
       });
     }
@@ -95,7 +107,9 @@ export async function planImport(
           imported: 0,
           skipped: 0,
           conflicts,
-          ...(history ? {} : { created: 0, updated: 0, unchanged: 0 }),
+          ...(history ?
+            { identities: 0, revisions: 0 }
+          : { created: 0, updated: 0, unchanged: 0 }),
         },
       });
     for (const ordinal of pass.unit) skipped.add(ordinal);
@@ -287,6 +301,7 @@ async function restorePass(
 ): Promise<Pass> {
   const workspace = source.open();
   const tally: Tally = { created: 0, updated: 0, unchanged: 0 };
+  const coverage: Coverage = { identities: new Set(), revisions: new Set() };
   const commits: ImportCommit[] = [];
   const published = new Map<
     string,
@@ -307,6 +322,8 @@ async function restorePass(
           unit,
         );
       const revision = restored(workspace, record);
+      coverage.identities.add(id);
+      coverage.revisions.add(JSON.stringify([id, rev]));
       const known = await source.revision(id, rev);
       if (known !== undefined) {
         if (!sameRevision(known, revision))
@@ -332,7 +349,7 @@ async function restorePass(
       commits.push({ transaction: first.record.transaction, changes });
   }
   const problem = await graphProblem(workspace);
-  if (problem === undefined) return { kind: "clean", commits, tally };
+  if (problem === undefined) return { kind: "clean", commits, tally, coverage };
   const { item, unit } = requireDefined(published.get(problem.id), problem.id);
   return conflicted(item, problem.fault.detail ?? problem.fault.code, unit);
 }

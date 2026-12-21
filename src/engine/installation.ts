@@ -24,7 +24,6 @@ import {
 import {
   type Descriptor,
   operationId,
-  sealDescriptor,
   SYSTEM_PACKAGES,
   type WriteAction,
 } from "../domain/packages/descriptors.ts";
@@ -98,25 +97,19 @@ const STDLIB_OPERATIONS: Readonly<Record<string, Implementation>> = {
 const sha256 = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
 
-const CAPABILITIES_ID = "sys/capabilities";
-
 // What a scope without Call installs: Model and Core's types, Core's Show, and
 // the host's own types. An unversioned scope pins none of them.
 export type Reflection = Readonly<{
   catalog: Catalog;
-  capabilities: LiveResource;
   descriptors: ReadonlyArray<LiveResource>;
 }>;
 
 const READ_ONLY_SET1 = SET1.filter(({ authority }) => authority !== STDLIB);
 
 export function reflect(
-  input: Readonly<{
-    capabilities: object;
-    packages?: ReadonlyArray<Distribution>;
-  }>,
+  input: Readonly<{ packages?: ReadonlyArray<Distribution> }> = {},
 ): Reflection {
-  const { capabilities, packages = [] } = input;
+  const { packages = [] } = input;
   const catalog = installPackages({
     distributions: [...READ_ONLY_SET1, ...packages],
     bindingOf: () => ({ kind: "intrinsic" }),
@@ -125,7 +118,6 @@ export function reflect(
   const show = operationId("core", coreMember.show);
   return {
     catalog,
-    capabilities: unpinned(describeCapabilities(capabilities)),
     // Core's other operations are not offered, and a Package that binds a
     // withheld member is itself withheld.
     descriptors: catalog.descriptors
@@ -158,18 +150,8 @@ function unpinned({ id, body, ...descriptor }: Descriptor): LiveResource {
   };
 }
 
-const describeCapabilities = (body: object): Descriptor =>
-  sealDescriptor({
-    id: CAPABILITIES_ID,
-    type: coreMember.capabilities,
-    authority: CORE,
-    body,
-    digest: sha256,
-  });
-
 export type Installation = Readonly<{
   catalog: Catalog;
-  capabilities: Descriptor;
   implementations: ReadonlyMap<string, Implementation>;
   // The writes hosts carry out, by the type they belong to.
   writes: ReadonlyMap<string, TypeWrites[string]>;
@@ -195,12 +177,9 @@ function hostedWrites(
 }
 
 export function install(
-  input: Readonly<{
-    capabilities: object;
-    packages?: ReadonlyArray<HostPackage>;
-  }>,
+  input: Readonly<{ packages?: ReadonlyArray<HostPackage> }> = {},
 ): Installation {
-  const { capabilities, packages = [] } = input;
+  const { packages = [] } = input;
   const operations = new Map<string, Readonly<Record<string, Implementation>>>([
     [CORE, CORE_OPERATIONS],
     [STDLIB, STDLIB_OPERATIONS],
@@ -240,7 +219,6 @@ export function install(
   });
   return {
     catalog,
-    capabilities: describeCapabilities(capabilities),
     writes: hostedWrites(packages, catalog),
     implementations: new Map(
       distributions.flatMap(({ authority, package: name }) =>

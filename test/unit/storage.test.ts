@@ -76,7 +76,6 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       valueOf(await core(store, "delete", { target: { id: "gone" } }));
       const inventory = [
         ...ids,
-        store.capabilities.id.id,
         ...store.descriptors.map(({ id }) => id.id),
       ].toSorted((left, right) =>
         Buffer.compare(Buffer.from(left), Buffer.from(right)),

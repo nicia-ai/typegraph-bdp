@@ -223,10 +223,11 @@ export async function openNiciaStore(options: NiciaOptions): Promise<BdpStore> {
       "The configured Brain ID could not be verified.",
     );
   }
-  const reflection = reflect({ capabilities: CAPABILITIES });
-  const reflected = [...reflection.descriptors, reflection.capabilities];
+  const reflection = reflect();
+  const reflected = reflection.descriptors;
   return {
     ...reflection,
+    capabilities: CAPABILITIES,
     revisionModel: "unversioned",
     async get({ id }) {
       const descriptor = reflected.find((item) => item.id.id === id);

@@ -1,13 +1,14 @@
 import type {
   Fault,
   LiveResource,
+  Metadata,
   PageCursor,
   PageLimit,
   Resource,
   ResourceId,
   Revision,
 } from "./contracts.ts";
-import type { CallRequest, Reply } from "./contracts/calls.ts";
+import type { CallRequest, IdempotencyKey, Reply } from "./contracts/calls.ts";
 import type { TransferFormat } from "./contracts/model.ts";
 import type {
   ChangeEvent,
@@ -15,7 +16,6 @@ import type {
   ImportReport,
 } from "./contracts/transfer.ts";
 import type { Catalog } from "./domain/packages/catalog.ts";
-import type { Descriptor } from "./domain/packages/descriptors.ts";
 import type { CallContract } from "./engine/call.ts";
 import type { Result } from "./result.ts";
 
@@ -24,8 +24,9 @@ import type { Result } from "./result.ts";
 // is an optional intrinsic, present exactly when the capabilities offer it.
 export type BdpStore = Readonly<{
   catalog: Catalog;
-  // `sys/capabilities`, whose body says which of these members exist.
-  capabilities: Descriptor | LiveResource;
+  // The record `GET /-/capabilities` serves, which says which of these
+  // members exist.
+  capabilities: Metadata;
   // The installed types, operations and packages.
   descriptors: ReadonlyArray<LiveResource>;
   // A stable identity for this dataset wherever it is served.
@@ -36,6 +37,7 @@ export type BdpStore = Readonly<{
     input: Readonly<{ id: ResourceId; revision?: Revision }>,
   ) => Promise<Result<Resource, Fault>>;
   // Current resources after an ID in UTF-8 byte order, descriptors included.
+  // Fewer than `limit` means none are left.
   list?: (
     input: Readonly<{ after?: string; limit: PageLimit }>,
   ) => Promise<ReadonlyArray<LiveResource>>;
@@ -87,6 +89,11 @@ export type CallEngine = Readonly<{
       ) => Result<TransferFormat, Fault>;
     }>,
   ) => Promise<Result<CallResult, Fault>>;
+  // The reply a key earned from the request with this fingerprint, without
+  // running anything.
+  saved: (
+    input: Readonly<{ key: IdempotencyKey; fingerprint: string }>,
+  ) => Promise<Result<Omit<CallResult, "format">, Fault>>;
 }>;
 export type CallResult = Readonly<{
   reply: Reply;

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
 import { type LiveResource, PROTOCOL_VERSION } from "../contracts.ts";
+import { withFrontMatter } from "../domain/markdown.ts";
 import { MODEL, modelMember } from "../domain/packages/authorities.ts";
-import { localUrl } from "../domain/resource-url.ts";
 import { ValidationError } from "../errors.ts";
 import { ok } from "../result.ts";
 import type { Answer, Exchange, Scope } from "./exchange.ts";
 import { negotiate } from "./formats.ts";
-import { renderIndex, renderOverview } from "./overview.ts";
+import { renderCapabilities, renderIndex, renderOverview } from "./overview.ts";
 import { readQuery } from "./query.ts";
 import { encodeJson, encodeLines, serveDocument } from "./responses.ts";
 import { scopeActionUrl } from "./route.ts";
@@ -47,7 +47,7 @@ function descriptorOf({ store, base, about, authorize }: Scope): object {
       {}
     : { authentication: { methods: [{ scheme: "Bearer", flow: "manual" }] } }),
     links: {
-      serviceMeta: localUrl(base.href, store.capabilities.id.id),
+      serviceMeta: scopeActionUrl(base, "capabilities"),
       ...(store.changes === undefined ?
         {}
       : { changes: scopeActionUrl(base, "changes") }),
@@ -63,64 +63,94 @@ export async function serveRoot(exchange: Exchange): Promise<Answer> {
   if (!query.ok) return query;
   const format = negotiate(request, ["json", "markdown"], "markdown");
   if (!format.ok) return format;
+  const descriptor = descriptorOf(scope);
   if (format.value === "json")
     return ok(
-      serveDocument(request, {
-        format: "json",
-        text: encodeJson(descriptorOf(scope)),
-      }),
+      serveDocument(request, { format: "json", text: encodeJson(descriptor) }),
     );
   const admitted = (await scope.authorize?.(request)) === undefined;
-  const { base, about, store } = scope;
-  const text = renderOverview({
-    version: PROTOCOL_VERSION,
-    about,
-    links: [
-      {
-        label: "Capabilities",
-        url: localUrl(base.href, store.capabilities.id.id),
-      },
-      ...(admitted ?
-        [
-          { label: "Types", url: scopeActionUrl(base, "types") },
-          { label: "Operations", url: scopeActionUrl(base, "operations") },
-        ]
-      : []),
-    ],
-  });
+  const { base, about } = scope;
+  const text = withFrontMatter(
+    descriptor,
+    renderOverview({
+      version: PROTOCOL_VERSION,
+      about,
+      links: [
+        { label: "Capabilities", url: scopeActionUrl(base, "capabilities") },
+        ...(admitted ?
+          [
+            { label: "Types", url: scopeActionUrl(base, "types") },
+            { label: "Operations", url: scopeActionUrl(base, "operations") },
+          ]
+        : []),
+      ],
+    }),
+  );
   return ok(serveDocument(request, { format: "markdown", text }));
 }
 
+// The features and limits of this scope: the record itself, never a resource.
+export function serveCapabilities({ scope, request, url }: Exchange): Answer {
+  const query = readQuery(url, []);
+  if (!query.ok) return query;
+  const format = negotiate(request, ["json", "markdown"], "markdown");
+  if (!format.ok) return format;
+  const { capabilities } = scope.store;
+  return ok(
+    serveDocument(request, {
+      format: format.value,
+      text:
+        format.value === "json" ?
+          encodeJson(capabilities)
+        : withFrontMatter(capabilities, renderCapabilities(capabilities)),
+      headers: serviceLink(scope),
+    }),
+  );
+}
+
+// RFC 8288: every read of this scope points back at its discovery URL.
+export const serviceLink = ({
+  base,
+}: Scope): Readonly<Record<string, string>> => ({
+  link: `<${base.href}>; rel="service"`,
+});
+
+export const INDEXES = ["types", "operations"] as const;
+type Index = (typeof INDEXES)[number];
 const INDEXED_TYPE = {
   types: modelMember.beadType,
   operations: modelMember.operation,
-} as const;
+} as const satisfies Readonly<Record<Index, string>>;
+
+export const membersOf = (
+  { store }: Scope,
+  index: Index,
+): ReadonlyArray<LiveResource> =>
+  store.descriptors.filter(
+    ({ type, authority }) =>
+      authority === MODEL && type === INDEXED_TYPE[index],
+  );
 
 // The installed types or operations, as links or as whole descriptors.
 export function serveIndex(
   { scope, request, url }: Exchange,
-  index: keyof typeof INDEXED_TYPE,
+  index: Index,
 ): Answer {
   const query = readQuery(url, []);
   if (!query.ok) return query;
   const format = negotiate(request, ["json", "jsonl", "markdown"], "markdown");
   if (!format.ok) return format;
-  const members = scope.store.descriptors.filter(
-    ({ type, authority }) =>
-      authority === MODEL && type === INDEXED_TYPE[index],
-  );
+  const members = membersOf(scope, index);
   return ok(
     serveDocument(request, {
       format: format.value,
       text:
         format.value === "json" ? encodeJson(members)
         : format.value === "jsonl" ? encodeLines(members)
-        : renderIndex(index, { members, base: scope.base.href }),
+        : withFrontMatter(
+            members,
+            renderIndex(index, { members, base: scope.base.href }),
+          ),
     }),
   );
 }
-
-export const isCapabilities = (
-  { store }: Scope,
-  { id }: Pick<LiveResource, "id">,
-): boolean => id.id === store.capabilities.id.id;

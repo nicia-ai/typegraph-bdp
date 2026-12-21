@@ -7,7 +7,7 @@ import {
   revisionSchema,
   selectorSchema,
 } from "../contracts.ts";
-import { memberOf, toJsonObject } from "../domain/json.ts";
+import { toJsonObject } from "../domain/json.ts";
 import { presentResource } from "../domain/presentation.ts";
 import { localUrl } from "../domain/resource-url.ts";
 import {
@@ -16,10 +16,10 @@ import {
 } from "../domain/selector.ts";
 import { parseJsonWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
-import { isCapabilities } from "./discovery.ts";
+import { serviceLink } from "./discovery.ts";
 import type { Answer, Exchange } from "./exchange.ts";
 import { negotiate } from "./formats.ts";
-import { renderCapabilities } from "./overview.ts";
+import { compilePredicates, scan, splitPredicates } from "./predicates.ts";
 import { invalid, readLimit, readQuery, windowOf } from "./query.ts";
 import {
   encodeJson,
@@ -84,38 +84,45 @@ export async function serveResource(
     query.value.select === undefined ?
       toJsonObject(found.value)
     : projectResource(found.value, projection.value);
-  const base = scope.base.href;
+  const text =
+    format.value === "json" ?
+      encodeJson(representation)
+    : presentResource(
+        { catalog: scope.store.catalog, base: scope.base.href },
+        representation,
+      );
+  if (text === undefined)
+    return err({ code: "not-acceptable", detail: "Read this value as JSON" });
   return ok(
     serveDocument(request, {
       format: format.value,
-      text:
-        format.value === "json" ? encodeJson(representation)
-        : isCapabilities(scope, found.value) ?
-          renderCapabilities(memberOf(representation, "body"))
-        : presentResource(
-            { catalog: scope.store.catalog, base },
-            representation,
-          ),
-      headers: { link: `<${base}>; rel="service"` },
+      text,
+      headers: serviceLink(scope),
     }),
   );
 }
 
-// Whole current resources after an ID, each window read live.
+// Whole current resources after an ID, each window read live and narrowed by
+// any predicates.
 export async function serveList(exchange: Exchange): Promise<Answer> {
   const { scope, request, url } = exchange;
   const { list } = scope.store;
   if (list === undefined) return unsupported("list");
-  const query = readQuery(url, ["after", "limit"]);
+  const { predicates, controls } = splitPredicates(url);
+  const query = readQuery(controls, ["after", "limit"]);
   if (!query.ok) return query;
   const limit = readLimit(query.value.limit);
   if (!limit.ok) return limit;
+  const test = compilePredicates(scope.store.catalog, predicates);
+  if (!test.ok) return test;
   const format = negotiate(request, ["json", "jsonl"]);
   if (!format.ok) return format;
   const { after } = query.value;
-  const items = await list({
-    limit: windowOf(limit.value),
-    ...(after === undefined ? {} : { after }),
+  const { items } = await scan({
+    list,
+    test: test.value,
+    after,
+    want: windowOf(limit.value),
   });
   return ok(
     serveDocument(request, {

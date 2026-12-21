@@ -15,6 +15,7 @@ import { byId } from "../domain/sort.ts";
 import type { HostPackage } from "../engine/implementation.ts";
 import { install, type Installation } from "../engine/installation.ts";
 import {
+  presentCurrent,
   presentEach,
   type Presenter,
   presenterOf,
@@ -29,6 +30,7 @@ import {
   type CallHooks,
   isReadOnly,
   runCall,
+  savedReply,
 } from "./typegraph/calls.ts";
 import { decodeCursor, encodeCursor } from "./typegraph/cursor.ts";
 import {
@@ -126,7 +128,6 @@ export async function createTypeGraphStore(
     backend.call("transaction", () => backend.transaction(run, mode));
   try {
     const installation = install({
-      capabilities: CAPABILITIES,
       packages: [...BUILT_IN_PACKAGES, ...packages],
     });
     await materializeIndexes(backend);
@@ -157,7 +158,7 @@ function assemble(
   }>,
 ): TypeGraphStore {
   const { installation, scope, transaction, hooks, close } = input;
-  const { catalog, capabilities } = installation;
+  const { catalog } = installation;
   // Shows what one read transaction found, computed from its own snapshot.
   const presenting = (tx: GraphTransaction): Reading => ({
     tx,
@@ -180,7 +181,7 @@ function assemble(
   };
   return {
     catalog,
-    capabilities,
+    capabilities: CAPABILITIES,
     descriptors: catalog.descriptors,
     scope,
     revisionModel: "versioned",
@@ -205,6 +206,7 @@ function assemble(
           runCall(tx, { ...request, ...hooks, installation });
         return isReadOnly(installation, request) ? read(run) : committing(run);
       },
+      saved: (request) => read((tx) => savedReply(tx, request)),
     },
     export: (request) => openExport(read, request),
     import: (request) => {
@@ -225,14 +227,14 @@ type Reading = Readonly<{
 // An installed ID reads its descriptor, and one whose package is gone is
 // retired. Every other ID reads the revision log.
 async function readResource(
-  { tx, installation: { catalog, capabilities }, present }: Reading,
+  { tx, installation: { catalog }, present }: Reading,
   { id, revision }: Parameters<BdpStore["get"]>[0],
 ): Promise<Result<Resource, Fault>> {
   if (isReservedId(id)) {
     const archived = await archivedRevisions(tx, id);
     const wanted =
       revision === undefined ?
-        [...catalog.descriptors, capabilities].find((item) => item.id.id === id)
+        catalog.descriptors.find((item) => item.id.id === id)
       : archived.find((item) => item.id.rev === revision);
     if (wanted !== undefined) return ok(wanted);
     return err({
@@ -253,23 +255,17 @@ async function readResource(
 }
 
 async function listAfter(
-  { tx, installation: { catalog, capabilities }, present }: Reading,
+  { tx, installation: { catalog }, present }: Reading,
   input: Parameters<BdpStore["list"] & object>[0],
 ): Promise<ReadonlyArray<LiveResource>> {
   const { after = "", limit } = input;
-  const installed = [...catalog.descriptors, capabilities].filter(
+  const installed = catalog.descriptors.filter(
     ({ id }) => compareCodePoints(id.id, after) > 0,
   );
-  const shown = await presentEach(
-    present,
-    await liveAfter(tx, { after, limit }),
-  );
-  if (!shown.ok)
-    throw new AppError(
-      "internal",
-      `A current resource cannot be computed: ${shown.error.detail ?? shown.error.code}`,
-    );
-  return [...shown.value, ...installed].toSorted(byId).slice(0, limit);
+  const shown: LiveResource[] = [];
+  for (const resource of await liveAfter(tx, { after, limit }))
+    shown.push(await presentCurrent(present, resource));
+  return [...shown, ...installed].toSorted(byId).slice(0, limit);
 }
 
 // History oldest first, through the cut its first window read at. An installed

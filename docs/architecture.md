@@ -1,6 +1,6 @@
 # Architecture
 
-The provider serves one BDP 0.2.3 (RC7) scope per store. It is layered from the outside in: entry points own lifetimes,
+The provider serves one BDP `0.2.3-rc.7.0` scope per store. It is layered from the outside in: entry points own lifetimes,
 `src/http/` owns the wire, `src/store.ts` is the port, `src/engine/` runs Calls and installs packages, the TypeGraph
 adapter owns storage, and `src/domain/` holds pure rules.
 
@@ -20,21 +20,24 @@ edge keeps the strong ETag), and compile against their own generated Workers run
 ## The HTTP face
 
 `createBdpHandler({ store, baseUrl, about?, authorize?, reportFault? })` in `src/http/handler.ts` serves a scope. A
-request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials),
-route parsing, authorization (the root descriptor is exempt), the route's refusal, the method check (`405` with
-`Allow`), refusal of undeclared `BDP-Meta-*` service metadata, then dispatch. Every reply carries
-`Access-Control-Allow-Origin: *`, the exposed BDP headers and `Vary: Accept`; a scope that authorizes adds
-`Cache-Control: private, no-store`.
+request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials), the
+`format` parameter (which stands in for `Accept`), route parsing, authorization (the root descriptor is exempt), the
+route's refusal, the method check (`405` with `Allow`), refusal of undeclared `BDP-Meta-*` service metadata, then
+dispatch. Every reply carries `Access-Control-Allow-Origin: *`, the exposed BDP headers and `Vary: Accept`; a scope that
+authorizes adds `Cache-Control: private, no-store`.
 
 | Module | Responsibility |
 | --- | --- |
 | `route.ts` | Split a path at its last raw `/-/` fence into a target and an intrinsic; refuse an encoded separator, a bare fence segment or an over-long ID |
 | `query.ts` | Decode each route's query parameters once; refuse an unknown or repeated one |
-| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion) against each read's offers |
-| `discovery.ts`, `overview.ts` | The root descriptor and the Markdown views of the root, `sys/capabilities` and the two indexes |
+| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion), or a `format` parameter in its place, against each read's offers |
+| `pages.ts`, `page-position.ts` | A read with `pageSize` as `Page` documents. Its token carries the size, format, a digest of the caller's `Authorization` and a position in the read beneath; it grants nothing the caller could not ask for directly, so it is not signed |
+| `predicates.ts` | The `type` and `body.{field}` predicates of a List, compiled to one test |
+| `discovery.ts`, `overview.ts` | The root descriptor and the Markdown views of the root, `/-/capabilities` and the two indexes |
 | `reads.ts` | Show (with `select` and `revision`), List, revisions and the two indexes |
 | `changes.ts` | The change log as JSON Lines through the head its first batch saw, or as server-sent events that resume after `Last-Event-ID` |
-| `calls.ts` | `POST {operation}/-/call`: the request in JSON or JSON Lines, the Reply as JSON, Markdown, JSON Lines or SSE |
+| `calls.ts` | `POST {operation}/-/call`: the request in JSON or JSON Lines, the Reply as JSON or Markdown, or a sequence as its items alone in JSON Lines or SSE. A paged Call is keyed, so its pages read the one saved result |
+| `../domain/markdown.ts` | Markdown that carries the whole selected value as front matter, with one body property moved out verbatim |
 | `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments, and import with a dry run and a conflict policy |
 | `responses.ts`, `../problems.ts` | Problem documents, `405`, `503` with `Retry-After`, and the fault reply (`500` or `502` for an upstream) |
 | `body.ts` | Read every request body under its limit |
@@ -51,7 +54,7 @@ absent. Three stores implement it:
 
 | Store | Scope |
 | --- | --- |
-| `src/adapters/typegraph.ts` | Versioned, permanent IDs, every intrinsic, Core and Stdlib operations, host packages; on SQLite, PGlite, PostgreSQL or a Durable Object |
+| `src/adapters/typegraph.ts` | Versioned, permanent IDs, every intrinsic, Core and Stdlib operations, the built-in Annotation, Issue and Memory packages, host packages; on SQLite, PGlite, PostgreSQL or a Durable Object |
 | `src/adapters/graph-scope.ts` | Any TypeGraph graph, read-only and unversioned; nodes and edges as `{kind}/{key}`, under a package generated from the graph's Zod schemas |
 | `src/adapters/nicia.ts` | A Nicia Brain's records by point read, read-only and unversioned; opens only once the Brain address resolves to its configured ID |
 
@@ -61,17 +64,35 @@ absent. Three stores implement it:
 
 | Module | Responsibility |
 | --- | --- |
-| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages; `reflect` the descriptors and capabilities of a read-only scope |
+| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages; `reflect` the descriptors of a read-only scope |
 | `call.ts` | Dispatch a Call: bind and check its arguments against the signature, run the operation, check its result |
+| `guards.ts` | Test a write's guards against the resource as a read in its transaction would show it |
 | `core-writes.ts` | Core create, update and delete: type resolution, edits, guards, protected members, managed relationships |
 | `implementation.ts` | The context a host operation runs in, inside its Call's transaction, over staged state |
 | `graph-policy.ts` | Uniqueness, acyclicity and `restrict` over the graph a transaction would leave |
 | `workspace.ts` | What one transaction has read and staged; nothing reaches storage until it is accepted |
-| `reads.ts` | Core and Stdlib reads: list, query, search, graph, count |
+| `presenting.ts` | Show stored resources as one read serves them, with link sources and computed properties from that read's snapshot |
+| `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
 | `import.ts` | Plan a whole backup against the destination, all or nothing |
 
 `src/domain/packages/` turns a distribution into installed types and operations: name resolution, refinement, managed
 relationships, lowering to the `BeadSchema` a descriptor carries, JSON Schema projection, and value checking.
+
+A `HostPackage` (`implementation.ts`) is a distribution with the code its declarations need:
+
+- `operations` carries out each operation. Installation refuses one that nothing implements.
+- `computed` derives each computed property, by type and property, from the resource and a `ComputedView` of the current
+  store (`src/domain/computed.ts`). A refinement inherits what its ancestors supply. Installation refuses a computed
+  property nothing derives. Every read applies them, pinned reads included, and no write, export or import holds one.
+- `relationshipTags` says which concrete relationship each `kind` tag selects, where a type links to an abstract family.
+- `writes` completes the Core writes of a type that registers no operation for them.
+
+`src/packages/<name>/` holds each built-in package this way: `distribution.json` generated from the pinned YAML by
+`pnpm packages`, `types.ts`, `computed.ts`, `writes.ts` and `index.ts`. An operation missing from its `operations` record
+is installed through `src/packages/pending.ts` and refuses every Call with `capability-not-supported`.
+
+A type with computed properties costs one read of the whole current store per request, because an inverse can come from
+any resource. A resource of any other type is served without it.
 
 ## Storage
 

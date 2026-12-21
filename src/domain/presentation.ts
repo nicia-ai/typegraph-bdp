@@ -1,18 +1,29 @@
-import type { JsonValue } from "../contracts.ts";
+import type { JsonValue, Metadata } from "../contracts.ts";
 import type { BeadSchema } from "../contracts/model.ts";
-import { isJsonArray, memberOf } from "./json.ts";
-import { renderDocument, renderResourceRow, renderRow } from "./markdown.ts";
+import { isJsonArray, isJsonObject, memberOf } from "./json.ts";
+import {
+  renderDocument,
+  renderResourceRow,
+  renderRow,
+  withFrontMatter,
+} from "./markdown.ts";
 import type { Catalog } from "./packages/catalog.ts";
 import { definitionOf } from "./packages/resolution.ts";
 import { relationshipSchemas } from "./references.ts";
 
-// Markdown for what a read or a Call returns. A representation shows its body
-// under its installed type, and none of the envelope around it.
+// Markdown for what a read or a Call returns. A representation keeps its
+// envelope in front matter and is summarized under its installed type.
 
 type Scene = Readonly<{ catalog: Catalog; base: string }>;
 
 const ANY: BeadSchema = { kind: "any" };
 const ENVELOPE = ["id", "type", "body"] as const;
+
+export const REPRESENTATION: BeadSchema = {
+  kind: "record",
+  properties: ENVELOPE.map((name) => ({ name, type: ANY, required: true })),
+  open: true,
+};
 
 // The body schema of a whole or projected representation.
 function bodySchemaOf(catalog: Catalog, representation: JsonValue): BeadSchema {
@@ -28,11 +39,12 @@ function bodySchemaOf(catalog: Catalog, representation: JsonValue): BeadSchema {
 
 export function presentResource(
   { catalog, base }: Scene,
-  representation: JsonValue,
-): string {
+  representation: Metadata,
+): string | undefined {
   return renderDocument({
     schema: bodySchemaOf(catalog, representation),
     value: memberOf(representation, "body") ?? {},
+    envelope: representation,
     base,
     relationships: relationshipSchemas(catalog),
   });
@@ -64,18 +76,27 @@ function presentItem(
     : renderRow({ schema, value: item, base, relationships });
 }
 
+// What a collection's items are declared as.
+export const elementOf = (schema: BeadSchema): BeadSchema =>
+  "element" in schema ? schema.element : ANY;
+
+export const presentRows = (
+  scene: Scene,
+  element: BeadSchema,
+  items: ReadonlyArray<JsonValue>,
+): string =>
+  items.map((item) => `- ${presentItem(scene, element, item)}\n`).join("");
+
+// A successful value, or undefined when Markdown cannot hold it whole.
 export function presentSuccess(
   scene: Scene,
   schema: BeadSchema,
   value: JsonValue,
-): string {
+): string | undefined {
   if (isJsonArray(value)) {
-    const element = "element" in schema ? schema.element : ANY;
-    return value
-      .map((item) => `- ${presentItem(scene, element, item)}\n`)
-      .join("");
+    return withFrontMatter(value, presentRows(scene, elementOf(schema), value));
   }
-  return isRepresentation(schema) ?
+  return isRepresentation(schema) && isJsonObject(value) ?
       presentResource(scene, value)
     : renderDocument({
         schema,

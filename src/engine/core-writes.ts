@@ -42,6 +42,7 @@ import { planTransition } from "../domain/resource-lifecycle.ts";
 import { NESTING_DEPTH_ERROR, nestsTooDeep, parseWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
 import { retirementFault } from "./graph-policy.ts";
+import { graphProblem } from "./graph-policy.ts";
 import { compileGuards } from "./guards.ts";
 import { nextRevision, stateKey, type Workspace } from "./workspace.ts";
 
@@ -75,10 +76,17 @@ const linksOf =
   ({ relationship }) =>
     relationshipSchemas(workspace.catalog)(relationship);
 
-const present = async (
+// What a write replies with. State that cannot be shown is refused for whatever
+// the graph check finds in it, as the commit would be.
+async function present(
   workspace: Workspace,
   resource: Resource,
-): Promise<JsonValue> => toJsonObject(await workspace.present(resource));
+): Promise<Result<JsonValue, Fault>> {
+  const shown = await workspace.present(resource);
+  if (shown.ok) return ok(toJsonObject(shown.value));
+  const problem = await graphProblem(workspace);
+  return err(problem?.fault ?? shown.error);
+}
 
 const invalid = (detail: string): Result<never, Fault> =>
   refuse("invalid-parameter", detail);
@@ -207,7 +215,7 @@ async function createResource(
     facts: workspace.facts,
   });
   await workspace.stage(resource);
-  return ok(await present(workspace, resource));
+  return present(workspace, resource);
 }
 
 // Declared creation defaults fill only the members the caller left out. An
@@ -465,7 +473,7 @@ async function updateResource(
   });
   if (!state.ok) return state;
   if (stateKey(state.value) === stateKey(current))
-    return ok(await present(workspace, current));
+    return present(workspace, current);
   const resource = nextRevision({
     id,
     prior: current,
@@ -473,7 +481,7 @@ async function updateResource(
     facts: workspace.facts,
   });
   await workspace.stage(resource);
-  return ok(await present(workspace, resource));
+  return present(workspace, resource);
 }
 
 export async function planDelete(

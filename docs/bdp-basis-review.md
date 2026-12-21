@@ -3,8 +3,8 @@
 15 December 2026 · [Published Core at 334454a4][published] · [Basis proposal at a1166c25][basis] ·
 [Candidate Core writes][writes] · TypeGraph at `93529d9`
 
-> **Status, 20 December 2026.** #951 merged on 17 December and the split is now the only source on upstream `main`. The
-> review below is unchanged. Outcomes at [`b90946c4`][rc7]:
+> **Status, 21 December 2026.** #951 merged on 17 December and the split is now the only source on upstream `main`. The
+> review below is unchanged. Outcomes at [`43475b41`][rc7]:
 >
 > | Decision | Outcome |
 > | --- | --- |
@@ -13,7 +13,7 @@
 > | 3. Publish a commit atomically | Adopted with `lastInTransaction`. A patch applies only to its matching predecessor, but `previousRevision` stays optional. |
 > | 4. Preserve retired identities | Adopted for history files. A current-state export still omits retired heads. |
 > | Make `list` optional | Not adopted. It is in the required minimum. |
-> | Distinct wire identifier | **Open.** RC6 and RC7 both advertise `0.2.3`. |
+> | Distinct wire identifier | Adopted. The descriptor names the candidate, `0.2.3-rc.7.0`. |
 > | Incarnation guard for reusable IDs | Not adopted. |
 
 **Adopt the split. Keep the current wire contract until a client can discover the replacement and pass the migration
@@ -155,4 +155,4 @@ as observations. Two exports of unchanged A can legitimately disagree about `isB
 [pins]: https://github.com/gastownhall/bdp/pull/944#issuecomment-7709089792
 [schema]: https://github.com/gastownhall/bdp/issues/718#issuecomment-7543876811
 [cors]: https://github.com/gastownhall/bdp/issues/955#issuecomment-7721815258
-[rc7]: https://github.com/gastownhall/bdp/tree/b90946c40ce6e007353b3f1c3415de1852d59c9d
+[rc7]: https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20

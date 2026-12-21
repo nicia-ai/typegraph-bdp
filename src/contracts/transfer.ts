@@ -110,6 +110,8 @@ export const importReportSchema = z
     created: countSchema.optional(),
     updated: countSchema.optional(),
     unchanged: countSchema.optional(),
+    identities: countSchema.optional(),
+    revisions: countSchema.optional(),
   })
   .readonly();
 export type ImportReport = z.infer<typeof importReportSchema>;

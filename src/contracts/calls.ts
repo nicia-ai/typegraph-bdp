@@ -23,7 +23,7 @@ import {
 
 const tokenSchema = z.string().min(1);
 
-const idempotencyKeySchema = z
+export const idempotencyKeySchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,256}$/u)
   .brand<"IdempotencyKey">();

@@ -82,7 +82,7 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
   );
 }
 
-const openingOf = (
+export const openingOf = (
   { opening }: ExportSegment,
   base: URL,
   history: boolean,
@@ -97,7 +97,10 @@ const openingOf = (
         ...(history ? { history } : {}),
       },
     ];
-const endOf = (count: number): ExportEnd => ({ kind: "export-end", count });
+export const endOf = (count: number): ExportEnd => ({
+  kind: "export-end",
+  count,
+});
 
 async function* wholeFile(
   { records, closing }: ExportSegment,

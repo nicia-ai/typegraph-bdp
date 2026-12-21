@@ -354,7 +354,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
   it("offers reads alone: no pinned revision, history, log, transfer or Call", async () => {
     await withStore(seeded(engine.open), async (store) => {
       const scope = scopeOf(store);
-      expect(scope.capabilities.body).toStrictEqual({
+      expect(scope.capabilities).toStrictEqual({
         scope: {
           storageClasses: ["durable"],
           revisionModel: "unversioned",

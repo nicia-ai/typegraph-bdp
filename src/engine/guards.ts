@@ -22,9 +22,10 @@ export async function compileGuards(
       code: "invalid-parameter",
       detail: test.error.detail ?? "Invalid precondition",
     });
-  const holds =
-    current !== undefined &&
-    isLive(current) &&
-    test.value(await workspace.present(current));
+  if (current === undefined || !isLive(current))
+    return ok({ ifRevision, precondition: () => false });
+  const shown = await workspace.present(current);
+  if (!shown.ok) return shown;
+  const holds = test.value(shown.value);
   return ok({ ifRevision, precondition: () => holds });
 }

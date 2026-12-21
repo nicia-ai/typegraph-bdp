@@ -133,22 +133,21 @@ export async function probeBdpCore({
   await run("discovery", async () => {
     const descriptor = success(await request("", asJson));
     assert.equal(descriptor.version, PROTOCOL_VERSION);
-    assert.equal(descriptor.links?.serviceMeta, `${base}sys/capabilities`);
+    assert.equal(descriptor.links?.serviceMeta, `${base}-/capabilities`);
     const overview = success(
       await request("", { Accept: MARKDOWN_TYPE }),
       MARKDOWN_TYPE,
     );
     assert.ok(
-      overview.includes(`(${base}sys/capabilities)`),
+      overview.includes(`(${base}-/capabilities)`),
       "the overview does not link the capabilities",
     );
   });
 
   let basis;
   await run("capabilities", async () => {
-    const capabilities = success(await request("sys/capabilities", asJson));
-    representation(capabilities, "sys/capabilities");
-    const { scope } = capabilities.body;
+    const capabilities = success(await request("-/capabilities", asJson));
+    const { scope } = capabilities;
     assert.ok(Array.isArray(scope?.storageClasses), "missing storage classes");
     assert.ok(
       scope.revisionModel !== "versioned" || scope.idModel === "permanent",
@@ -156,10 +155,10 @@ export async function probeBdpCore({
     );
     for (const required of ["show", "types", "operations"])
       assert.ok(
-        object(capabilities.body.basis?.[required]),
+        object(capabilities.basis?.[required]),
         `missing basis ${required}`,
       );
-    basis = capabilities.body.basis;
+    basis = capabilities.basis;
   });
 
   await run("indexes", async () => {
@@ -182,7 +181,7 @@ export async function probeBdpCore({
   });
 
   await run("show", async () => {
-    const path = fixturePath ?? "sys/capabilities";
+    const path = fixturePath ?? "sys/packages/model/Bead";
     const reply = await request(path, asJson);
     representation(success(reply), decodeURIComponent(path));
     assert.ok(reply.link?.includes('rel="service"'), "no service link");
@@ -203,12 +202,12 @@ export async function probeBdpCore({
       "resource-not-found",
     );
     problem(
-      await request("sys/capabilities?unknown=1"),
+      await request("-/capabilities?unknown=1"),
       400,
       "invalid-parameter",
     );
     problem(
-      await request("sys/capabilities", { "BDP-Meta-Probe": "1" }),
+      await request("-/capabilities", { "BDP-Meta-Probe": "1" }),
       400,
       "invalid-parameter",
     );

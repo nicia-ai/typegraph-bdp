@@ -165,7 +165,7 @@ describe("a link of an abstract relationship", () => {
       occurrencesOf(catalog, node({ kind: "near" })).map(
         ({ relationship, pointer }) => [relationship?.type.type, pointer],
       ),
-    ).toEqual([["Near", "/body/links/0/target"]]);
+    ).toEqual([["Near", "/links/0/target"]]);
     expect(problem({ kind: "near" })).toBeUndefined();
     expect(problem({ kind: "elsewhere" })).toMatch(/kind/u);
     expect(problem({})).toMatch(/kind/u);

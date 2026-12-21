@@ -1,7 +1,7 @@
 # BDP draft implementation findings
 
-This provider implements Beads Protocol 0.2.3 RC7 at
-[`b90946c4`](https://github.com/gastownhall/bdp/tree/b90946c40ce6e007353b3f1c3415de1852d59c9d) (profile
+This provider implements Beads Protocol `0.2.3-rc.7.0` at
+[`43475b41`](https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20) (profile
 `rc7-model-experiment`). Its routes, discovery and capabilities serve that contract, and the obligation ledger
 assesses the provider against it.
 
@@ -9,12 +9,11 @@ assesses the provider against it.
 
 ## Open upstream items
 
-Reviewed against upstream `main` at [`ec8dc885`](https://github.com/gastownhall/bdp/tree/ec8dc885c01eb1b606d27bdef8bc17b12556fea2)
-on December 20, 2026. No contract source or bundle file has changed there since the pin.
+Reviewed against upstream `main` on December 21, 2026, when its latest commit was the pin.
 
 ### Settled
 
-Upstream closed every thread we had open between December 17 and 20. These are the answers, with what they mean here.
+Upstream closed every thread we had open between December 17 and 21. These are the answers, with what they mean here.
 
 | Item | Answer in the new contract |
 | --- | --- |
@@ -29,6 +28,9 @@ Upstream closed every thread we had open between December 17 and 20. These are t
 | Computed members in the schema ([#718](https://github.com/gastownhall/bdp/issues/718)) | Fixed with separate schemas for read, create, replace and merge. |
 | `enumerate`: the cut on an unversioned scope, and `after` alone | Moot. `enumerate` is gone and `list` is a live walk. |
 | `BDP-Cause` in `Vary` | Moot. The header is gone. |
+| One version for RC6 and RC7 ([#1114](https://github.com/gastownhall/bdp/issues/1114)) | Fixed: the descriptor names the candidate, `0.2.3-rc.7.0`. |
+| Installable domain packages ([#1115](https://github.com/gastownhall/bdp/issues/1115)) | Adopted: Annotation, Issue and Memory are published as YAML in one bundle with Set 1. |
+| `stream<T>` at installation | Answered: a stream is its items alone and may stay open. This provider installs and serves one. |
 | OpenAPI agreement | Moot for us. The link is optional and we will drop it. |
 
 ### Decided against us
@@ -42,14 +44,8 @@ Upstream closed every thread we had open between December 17 and 20. These are t
 - **Guarding a delete preview** ([#951](https://github.com/gastownhall/bdp/pull/951#discussion_r4934720550)). A
   dependent added between preview and execution is still deleted without the caller's consent. Core says a preview
   "confers no rights or reservation" and has no plan token. No reply, and the pull request has merged, so a new issue
-  is needed to reopen it. The RC7 Annotation draft makes it concrete, since deleting a target retires its Comments, and
-  marks consent as still under review. This provider will hit the case once it installs Annotation.
-- **RC6 and RC7 advertise the same version** ([#1114](https://github.com/gastownhall/bdp/issues/1114)). Both say `0.2.3`,
-  and they are incompatible: RC6's closed descriptor schema rejects RC7's `authentication`, and RC7's rejects RC6's
-  `base`. The published `bdp-check` pins RC6, so it will fail a correct RC7 scope that advertises login.
-- **RC7 domain packages have no installable form** ([#1115](https://github.com/gastownhall/bdp/issues/1115)).
-  Annotation, Issue and Memory are published only as Lumen source, so a provider can't install them without the private
-  compiler. This blocks installing them here.
+  is needed to reopen it. Annotation makes it concrete, since deleting a target retires its Comments, and marks
+  consent as still under review.
 
 ### Not yet raised
 
@@ -74,13 +70,10 @@ This and the delete-preview question are drafted in [bdp-feedback-drafts.md](./b
 - **No declaration form for arbitrary JSON Schema.** A graph scope's Zod kinds can need `propertyNames`, `$ref`,
   `allOf`, `not` or `prefixItems`, which no `BeadSchema` arm or distribution declaration expresses. Model forbids
   widening to `Any`, so the graph scope's `bead-schema-native` outcome stays partial.
-- **Streams at installation.** Model says to accept a `stream<T>` slot, but not whether a service that runs no streamed
-  operation may refuse a package that declares one. This provider refuses it.
 
 ### On our side
 
 - Nicia offers Show alone, which §7.1 does not allow (see above).
-- Annotation, Issue and Memory wait on installable YAML ([#1115](https://github.com/gastownhall/bdp/issues/1115)).
 - Nothing evaluates Model's `BeadExpression` and `GraphExpression` trees; Stdlib query keeps its own encoding, and no
   Set 1 operation accepts an expression.
 - A package without an authority cannot be installed; Distribution says to bind one at installation.
@@ -92,7 +85,7 @@ This and the delete-preview question are drafted in [bdp-feedback-drafts.md](./b
 `pnpm check:bdp` verifies every vendored artifact by Git blob ID and SHA-256, and refuses a file the pin does not list.
 It then checks that the published package bundle agrees with its manifest, with the pinned sources and with itself:
 digests, operation names and authorities, schema references and Problem codes. The ledger holds one entry for each
-requirement heading in the pinned Protocol, Core, Model and Stdlib sources, 164 in all.
+requirement heading in the pinned sources, 212 in all.
 [Obligation ledger](../conformance/obligations.json)
 
 Each ledger entry assesses one clause once, against the checks registered as its evidence. The gate derives the

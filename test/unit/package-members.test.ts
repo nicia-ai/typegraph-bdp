@@ -56,14 +56,6 @@ function readUpstream<T>(name: string, schema: z.ZodType<T>): T {
 }
 
 const { catalog } = install({
-  capabilities: {
-    queryMaxRows: 1,
-    graphMaxNodes: 1,
-    graphMaxEdges: 1,
-    groupMaxGroups: 1,
-    changesRetention: { kind: "unbounded" },
-    idempotencyWindow: "PT1H",
-  },
   packages: BUILT_IN_PACKAGES,
 });
 const packages = BUILT_IN_PACKAGES.map(({ distribution }) => distribution);

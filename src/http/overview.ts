@@ -41,19 +41,27 @@ const plainSummary = (about: string): string =>
     .replaceAll(/\s+/gu, " ")
     .trim();
 
+export const indexTitle = (index: Index): string => INDEXES[index].title;
+
+export const indexRows = (
+  index: Index,
+  input: Readonly<{ members: ReadonlyArray<LiveResource>; base: string }>,
+): string =>
+  input.members
+    .map(({ id, body }) => {
+      const name = memberOf(body, "memberName");
+      const about = memberOf(body, "about");
+      const summary = typeof about === "string" ? plainSummary(about) : "";
+      return `- ${markdownLink(typeof name === "string" ? name : id.id, localUrl(input.base, id.id))} — ${summary === "" ? INDEXES[index].neutral : escapeInline(summary)}\n`;
+    })
+    .join("");
+
 export function renderIndex(
   index: Index,
   input: Readonly<{ members: ReadonlyArray<LiveResource>; base: string }>,
 ): string {
-  const { title, neutral } = INDEXES[index];
-  const { members, base } = input;
-  const lines = members.map(({ id, body }) => {
-    const name = memberOf(body, "memberName");
-    const about = memberOf(body, "about");
-    const summary = typeof about === "string" ? plainSummary(about) : "";
-    return `- ${markdownLink(typeof name === "string" ? name : id.id, localUrl(base, id.id))} — ${summary === "" ? neutral : escapeInline(summary)}\n`;
-  });
-  return `# ${title}\n\n${lines.length === 0 ? `No ${index} are visible.\n` : lines.join("")}`;
+  const rows = indexRows(index, input);
+  return `# ${indexTitle(index)}\n\n${rows === "" ? `No ${index} are visible.\n` : rows}`;
 }
 
 const INTRINSICS = [

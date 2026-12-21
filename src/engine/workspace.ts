@@ -11,8 +11,11 @@ import { isLive } from "../contracts.ts";
 import { canonicalJson, toJson } from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import { byId } from "../domain/sort.ts";
-import { AppError } from "../errors.ts";
-import { presenterOf, type SnapshotReader } from "./presenting.ts";
+import {
+  type Presenter,
+  presenterOf,
+  type SnapshotReader,
+} from "./presenting.ts";
 
 // What one transaction has read and staged. Nothing here reaches storage until
 // the whole transaction is accepted, so a refusal simply drops it.
@@ -44,8 +47,8 @@ export type Workspace = Readonly<{
   // Current resources in ID order, with what is staged in place.
   live: () => Promise<ReadonlyArray<LiveResource>>;
   // A resource as a read of this transaction shows it, computed properties
-  // included.
-  present: <R extends Resource>(resource: R) => Promise<R>;
+  // included. What is staged has had no graph check, which can fault it.
+  present: Presenter;
   stage: (resource: Resource) => Promise<void>;
   staged: () => ReadonlyArray<StagedChange>;
 }>;
@@ -91,14 +94,7 @@ export function openWorkspace(
   return {
     catalog,
     facts,
-    present: async (resource) => {
-      const shown = await present(resource);
-      if (shown.ok) return shown.value;
-      throw new AppError(
-        "internal",
-        `${resource.id.id} cannot be computed: ${shown.error.detail ?? shown.error.code}`,
-      );
-    },
+    present: (resource) => present(resource),
     head: async (id) => staged.get(id) ?? (await prior(id)),
     referrers: async (id) => [
       ...new Set([...(await reader.referrers(id)), ...staged.keys()]),

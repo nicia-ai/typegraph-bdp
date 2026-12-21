@@ -27,21 +27,16 @@ export const escapeInline = (text: string): string =>
     .replaceAll(/(?:\r\n?|\n|\u2028|\u2029)+/gu, " ")
     .replaceAll(/[!-/:-@[-`{-~]/gu, "\\$&");
 
+const frontMatter = (value: unknown): string =>
+  `---\n${JSON.stringify(value, undefined, 2)}\n---\n`;
+
+// Markdown whose structured data a reader takes from its front matter, never
+// from the prose after it. JSON is YAML, so the value is written as JSON.
+export const withFrontMatter = (value: unknown, prose: string): string =>
+  prose === "" ? frontMatter(value) : `${frontMatter(value)}\n${prose}`;
+
 export const markdownLink = (label: string, url: string): string =>
   `[${escapeInline(label)}](${url.replaceAll("(", "%28").replaceAll(")", "%29")})`;
-
-// A string YAML reads back as itself: no indicator, no other scalar's spelling
-// and no edge whitespace. Anything else is written as a JSON string.
-const PLAIN_YAML = /^[A-Za-z_/][\w ./@+-]*$/u;
-const OTHER_YAML_SCALAR = /^(?:y|n|yes|no|on|off|true|false|null|nan|inf)$/iu;
-const yamlString = (text: string): string =>
-  (
-    PLAIN_YAML.test(text) &&
-    !text.endsWith(" ") &&
-    !OTHER_YAML_SCALAR.test(text)
-  ) ?
-    text
-  : JSON.stringify(text);
 
 function linkTo(value: JsonValue, { base }: Rendering): string | undefined {
   const reference = resourceRefSchema.safeParse(value);
@@ -201,74 +196,82 @@ function listFields(
   );
 }
 
-// A front matter value in YAML's flow style, which spells structure as JSON
-// does.
-function flow(field: Omit<Field, "name">, rendering: Rendering): string {
-  const { value } = field;
-  const shape = shapeOf(field.schema, value, rendering);
-  if (shape.kind === "ref") {
-    const link = linkTo(value, rendering);
-    if (link !== undefined) return JSON.stringify(link);
-  }
-  if (typeof value === "string") return yamlString(value);
-  if (isJsonArray(value)) {
-    const element = "element" in shape ? shape.element : ANY;
-    return `[${value
-      .map((item) => flowItem({ value: item, schema: element }, rendering))
-      .join(", ")}]`;
-  }
-  if (!isJsonObject(value)) return JSON.stringify(value);
-  const members = documentFields(recordFor(shape, value, rendering), value).map(
-    (member) =>
-      `${JSON.stringify(member.name)}: ${flowItem(member, rendering)}`,
-  );
-  return `{${members.join(", ")}}`;
-}
+// The name front matter gives to the pointer locating an extracted body.
+export const BODY_PROPERTY = "bdp.body-property";
 
-// Inside a flow collection a plain string could run into its punctuation.
-const flowItem = (field: Omit<Field, "name">, rendering: Rendering): string =>
-  (
-    typeof field.value === "string" &&
-    shapeOf(field.schema, field.value, rendering).kind !== "ref"
-  ) ?
-    JSON.stringify(field.value)
-  : flow(field, rendering);
+const pointerTo = (path: ReadonlyArray<string>): string =>
+  path
+    .map((name) => `/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`)
+    .join("");
 
+// One HTTP Markdown document: the whole selected value as front matter, then
+// either a record's one visible string body, verbatim, or a summary that
+// carries no data the front matter lacks. A resource keeps its envelope, so
+// its body sits under `body`. Undefined when the value already uses the
+// pointer's name, since a reader would take that member for the pointer.
 export function renderDocument(
-  input: Readonly<{ schema: BeadSchema; value: JsonValue }> & Rendering,
-): string {
-  const { schema, value } = input;
+  input: Readonly<{
+    schema: BeadSchema;
+    value: JsonValue;
+    envelope?: Metadata;
+  }> &
+    Rendering,
+): string | undefined {
+  const { schema, value, envelope } = input;
+  const whole = envelope ?? value;
+  if (isJsonObject(whole) && Object.hasOwn(whole, BODY_PROPERTY))
+    return undefined;
   if (isJsonArray(value)) {
     const shape = shapeOf(schema, value, input);
     const element = "element" in shape ? shape.element : ANY;
-    return value
-      .map(
-        (item) =>
-          `- ${renderRow({ ...input, schema: element, value: item })}\n`,
-      )
-      .join("");
+    return withFrontMatter(
+      whole,
+      value
+        .map(
+          (item) =>
+            `- ${renderRow({ ...input, schema: element, value: item })}\n`,
+        )
+        .join(""),
+    );
   }
   if (!isJsonObject(value) || shapeOf(schema, value, input).kind === "ref")
-    return `${renderRow(input)}\n`;
+    return withFrontMatter(whole, `${renderRow(input)}\n`);
   const record = recordFor(schema, value, input);
-  const fields = documentFields(record, value);
-  const frontMatter =
-    fields.length === 0 ?
-      "{}\n"
-    : fields
-        .map((field) => `${yamlString(field.name)}: ${flow(field, input)}\n`)
-        .join("");
-  const title = textAt(record.title, value);
   const body = textAt(record.body, value);
+  if (record.body === undefined || body === undefined)
+    return withFrontMatter(whole, summaryOf(record, value, input));
+  const { [record.body]: _extracted, ...rest } = value;
+  const path = [...(envelope === undefined ? [] : ["body"]), record.body];
+  const structured =
+    envelope === undefined ? rest : { ...envelope, body: rest };
+  return `${frontMatter({ [BODY_PROPERTY]: pointerTo(path), ...structured })}${body}`;
+}
+
+// The title as a heading, then each other selected field on its own line.
+function summaryOf(
+  record: RecordSchema,
+  value: Metadata,
+  rendering: Rendering,
+): string {
+  const title = textAt(record.title, value);
+  const fields = documentFields(record, value).filter(
+    ({ name }) => name !== record.title,
+  );
   return [
-    `---\n${frontMatter}---\n`,
     ...(title === undefined || title === "" ?
       []
     : [`# ${escapeInline(title).trim()}\n`]),
-    ...(body === undefined ? [] : [body.endsWith("\n") ? body : `${body}\n`]),
-  ].reduce((document, part, index) =>
-    index === 1 ? `${document}${part}` : `${document}\n${part}`,
-  );
+    ...(fields.length === 0 ?
+      []
+    : [
+        fields
+          .map(
+            (field) =>
+              `- ${escapeInline(field.name)}: ${renderRow({ ...rendering, ...field })}\n`,
+          )
+          .join(""),
+      ]),
+  ].join("\n");
 }
 
 const textAt = (

@@ -18,7 +18,11 @@ import { type RelationshipSchemas, valueProblem } from "./value.ts";
 
 // Where a signature carries its one sequence in a direction: the whole value,
 // or the named property or parameter.
-type Slot = Readonly<{ name: string | undefined; element: BeadSchema }>;
+type Slot = Readonly<{
+  name: string | undefined;
+  form: "sequence" | "stream";
+  element: BeadSchema;
+}>;
 
 // How the service carries out an installed operation. An intrinsic keeps its
 // fixed HTTP binding and is never dispatched through Call.
@@ -39,13 +43,24 @@ export type InstalledOperation = Readonly<{
   responseFormats: ReadonlyArray<TransferFormat>;
 }>;
 
-const VALUE_RESPONSES: ReadonlyArray<TransferFormat> = ["json", "markdown"];
-const SEQUENCE_RESPONSES: ReadonlyArray<TransferFormat> = [
-  "json",
-  "markdown",
-  "jsonl",
-  "sse",
-];
+// Model's offers for each slot, in order: none, a finite `seq<T>`, or a
+// `stream<T>` that may stay open.
+const OFFERS: Readonly<
+  Record<
+    "none" | Slot["form"],
+    Readonly<{
+      request: ReadonlyArray<TransferFormat>;
+      response: ReadonlyArray<TransferFormat>;
+    }>
+  >
+> = {
+  none: { request: ["json"], response: ["json", "markdown"] },
+  sequence: {
+    request: ["json", "jsonl"],
+    response: ["json", "markdown", "jsonl", "sse"],
+  },
+  stream: { request: ["jsonl"], response: ["jsonl", "sse"] },
+};
 
 const isSequence = (
   schema: BeadSchema,
@@ -95,13 +110,9 @@ function slotOf(
       if (holdsSequence(type)) throw refuse("nests a sequence");
       return [];
     }
-    if (type.kind === "stream")
-      throw refuse(
-        "takes or returns a stream, which this service cannot settle",
-      );
     if (holdsSequence(type.element)) throw refuse("nests a sequence");
     if (!required) throw refuse("has an optional sequence");
-    return [{ name, element: type.element }];
+    return [{ name, form: type.kind, element: type.element }];
   });
   if (slots.length > 1) throw refuse("has two sequences in one direction");
   return slots[0];
@@ -160,10 +171,11 @@ export function installOperation(
     })),
     refuse,
   );
+  // A sequence is the whole success or no part of it.
   const response =
-    success === undefined ? undefined
-    : success.kind === "record" ? slotOf(success.properties, refuse)
-    : slotOf([{ name: undefined, type: success, required: true }], refuse);
+    success === undefined ? undefined : (
+      slotOf([{ name: undefined, type: success, required: true }], refuse)
+    );
   const { pure, safe, idempotent } = declaration;
   if (pure === true && safe === false) throw refuse("is pure and unsafe");
   const { returns } = declaration;
@@ -185,9 +197,8 @@ export function installOperation(
     binding: binding.kind,
     request,
     response,
-    requestFormats: request === undefined ? ["json"] : ["json", "jsonl"],
-    responseFormats:
-      response === undefined ? VALUE_RESPONSES : SEQUENCE_RESPONSES,
+    requestFormats: OFFERS[request?.form ?? "none"].request,
+    responseFormats: OFFERS[response?.form ?? "none"].response,
     body: {
       packageAuthority: space.authority,
       memberName: path,

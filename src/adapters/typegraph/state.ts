@@ -48,7 +48,7 @@ export async function advanceScope(
 // means one thing for good, so a different definition under it is refused.
 export async function openScope(
   tx: GraphTransaction,
-  { catalog, capabilities }: Installation,
+  { catalog }: Installation,
 ): Promise<ScopeState> {
   const installed = Object.fromEntries(catalog.definitions);
   if ((await tx.nodes.BdpScopeState.getById(stateId)) === undefined)
@@ -81,8 +81,7 @@ export async function openScope(
       definitions: JSON.stringify({ ...known.value, ...installed }),
     });
   }
-  for (const descriptor of [...catalog.descriptors, capabilities])
-    await archive(tx, descriptor);
+  for (const descriptor of catalog.descriptors) await archive(tx, descriptor);
   return scopeState(tx);
 }
 

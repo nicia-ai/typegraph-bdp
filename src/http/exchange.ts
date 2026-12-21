@@ -1,4 +1,5 @@
 import type { Fault } from "../contracts.ts";
+import type { TransferFormat } from "../contracts/model.ts";
 import type { FaultReporter } from "../errors.ts";
 import type { Result } from "../result.ts";
 import type { BdpStore } from "../store.ts";
@@ -25,6 +26,8 @@ export type Exchange = Readonly<{
   request: Request;
   url: URL;
   cause: string;
+  // The format the URL named, if any.
+  format?: TransferFormat;
 }>;
 
 // A refusal before anything is delivered becomes a bare Problem.
