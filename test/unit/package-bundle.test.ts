@@ -26,7 +26,7 @@ function readBundle(): Readonly<Record<string, unknown>> {
   const parsed = parseJsonWith(
     readFileSync(
       new URL(
-        "../../conformance/upstream/set1/set1.schema.json",
+        "../../conformance/upstream/combined/set1.schema.json",
         import.meta.url,
       ),
       "utf8",

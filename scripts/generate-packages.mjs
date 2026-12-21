@@ -16,7 +16,7 @@ export async function renderPackages() {
   const packages = PACKAGES.map((name) =>
     parse(
       readFileSync(
-        new URL(`../conformance/upstream/set1/${name}.yaml`, import.meta.url),
+        new URL(`../conformance/upstream/combined/${name}.yaml`, import.meta.url),
         "utf8",
       ),
       { uniqueKeys: true },

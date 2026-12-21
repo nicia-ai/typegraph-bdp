@@ -1,35 +1,35 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "b90946c40ce6e007353b3f1c3415de1852d59c9d",
+  "commit": "43475b417381fc9e4399648bdc156c4fb0855b20",
   "stage": "candidate",
   "profile": "rc7-model-experiment",
   "files": [
     {
       "path": "specs/src/protocol.lumen.md",
       "local": "protocol.lumen.md",
-      "gitBlob": "3a0ef71308131be887ddf342555c34b72811c922",
-      "sha256": "df3c4c258a75b1c8879aad0ff9eac617dd6664e86efb22afddfa1cf782d5fd32",
+      "gitBlob": "e8d219a644f3624cc6e10588b38dabb388631217",
+      "sha256": "fe2bcaadafc1a055df43b409bedc4ee87a89dadef959d6596ae947f8726b63f5",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/core/core.lumen.md",
       "local": "core.lumen.md",
-      "gitBlob": "60f86d5288783862a3aadb15701cb58e7d10a6ed",
-      "sha256": "be4063b3a4b2f2a63c7cf515a64e36595a0b26fd4d881b9835d2daedf7ec5dda",
+      "gitBlob": "adcc2f98329907c81426e1cf2174975ed7114662",
+      "sha256": "6bd126634eea1a5655f337d2c27e3fc11f56342ad2e2415d0690b6b0700ca51d",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/core/wire.lumen.md",
       "local": "wire.lumen.md",
-      "gitBlob": "459fb468387b10295754250ddd0553d04f00ee5f",
-      "sha256": "38a0d784bde6c4700dd573c4e3377d04d99acaa9043510152bea4ff455473e1f",
+      "gitBlob": "c83e9ac345d77184ec68103ead8a4b239fc378d0",
+      "sha256": "e2383e8a90b258fa996dcee524bcb52afe65dab49941f49421f2e9e0416e9afd",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/model/model.lumen.md",
       "local": "model.lumen.md",
-      "gitBlob": "2f1e6684ebd2f0aa8de1c8c7de0fda5edc1c420f",
-      "sha256": "c7a0f8e326998131c09afe36c65f9115d4f8e120d764eba31ce3348fa8815781",
+      "gitBlob": "cdb7da1473af407ef7ba90c682b299872540fd91",
+      "sha256": "8fc11e6dbb11d904df56227e9891210bd8b27db75bf05c93d51e5267cbb10a26",
       "role": "normative"
     },
     {
@@ -49,71 +49,155 @@
     {
       "path": "specs/src/packages/model/distribution.lumen.md",
       "local": "distribution.lumen.md",
-      "gitBlob": "bf02f3632fd40036a8e246f2c9d807405cc7c072",
-      "sha256": "ccfadd41c008631e19f6afc41abcbc6deb4308a0907645ed177f21cfb1ffff6a",
+      "gitBlob": "ec4cbca4937abfdde07eaf32cea01134f3ce8a54",
+      "sha256": "06e7e69c39af3c4d45f6859a70e4b724242bf00aa798b69abc13177684f7f880",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/stdlib/stdlib.lumen.md",
       "local": "stdlib.lumen.md",
-      "gitBlob": "c82efec63af50cc08ef42406ca31d6b4cae136c1",
-      "sha256": "ad40a8d5d4d0ca9b051af1eefad7443e05c0a2633b1c31490e73cca4057b3e73",
+      "gitBlob": "d2b29e508488c1c3da26e54757596600363a796a",
+      "sha256": "c27ac6661f611ae45cb3c532ca147e04b15a02395c6aae8620acb3128eb2f356",
       "role": "normative"
     },
     {
-      "path": "specs/generated/set1/manifest.json",
-      "local": "set1/manifest.json",
-      "gitBlob": "615d27011a322ee500f19a40793eeddb37f6f012",
-      "sha256": "e13017c3c31513b365284dda3262f27610fbe88d9c2bf097f3b4f01cd9f82aa6",
+      "path": "specs/src/packages/annotation/rc7/annotation.lumen.md",
+      "local": "annotation.lumen.md",
+      "gitBlob": "33f8897f4ea34e410a081774272a01399f98985a",
+      "sha256": "a17b46991b02bc80aa0d005b5544192d02c990decbf2b842df5b20f031a2cb4b",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/issue/rc7/issue.lumen.md",
+      "local": "issue.lumen.md",
+      "gitBlob": "189bfd340477033ad7860affa5e6f6c767b0b755",
+      "sha256": "c1e58c1e7fe8eaa077ccd56345ab80b855f0842e1c58665b33f679d4df3f0cc8",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/issue/rc7/operations.lumen.md",
+      "local": "issue-operations.lumen.md",
+      "gitBlob": "ff52abbe19c286df9a2a74fc877e4b3add8d3716",
+      "sha256": "bc77d10cd172eefbacd0bb55a31f215b31b5ac0859b6d8b04f0327d0b866168e",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/memory/rc7/memory.lumen.md",
+      "local": "memory.lumen.md",
+      "gitBlob": "33be05d5629415bae2f0243c6afe5559eac6c8e6",
+      "sha256": "74589686a91db5f36ecbaae4dea2e01974b78580ab863a27a900cd39e1daba98",
+      "role": "normative"
+    },
+    {
+      "path": "specs/src/packages/memory/rc7/operations.lumen.md",
+      "local": "memory-operations.lumen.md",
+      "gitBlob": "35abd9b1f8e06a442868080afc34cff992170ec0",
+      "sha256": "5f43a9a9f9a1db04564a4b4d6801550559b0795ed0456f39b5a28750d1f2807a",
+      "role": "normative"
+    },
+    {
+      "path": "specs/generated/combined/manifest.json",
+      "local": "combined/manifest.json",
+      "gitBlob": "4aa011f8a03a4991497d2d871f368090d08655d2",
+      "sha256": "f1037005fe0e5c7e949878be44727890357c847d572b3383ca8a08ea63263b36",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/model.yaml",
-      "local": "set1/model.yaml",
-      "gitBlob": "a18c121cf6d64e97e3c69d338c787bca5f49c0b8",
-      "sha256": "9a9667f22c0eb8e20a7e26fa5d5aa63371a569a9072b3043721a91473ac12198",
+      "path": "specs/generated/combined/model.yaml",
+      "local": "combined/model.yaml",
+      "gitBlob": "106479376761324ec48d9f84ac86c4b1f3d885e3",
+      "sha256": "df70d22737d67749715d13908533adeb7667bc06becec7b932094c6c7b6115d6",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/core.yaml",
-      "local": "set1/core.yaml",
-      "gitBlob": "f1e703217953320e604a6da25ec40586d8dc2149",
-      "sha256": "ea843caadbaa20bfdb6780244f0fec653ad4cd1543a039043bca3d4a7cf64170",
+      "path": "specs/generated/combined/core.yaml",
+      "local": "combined/core.yaml",
+      "gitBlob": "66056b566f494d45a9e29d52714730b00bab9e42",
+      "sha256": "0376c20083d1ff1ac35fd616b1dd7761e0c10d2ba68c09826b17f2b9a3e6e0e6",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/stdlib.yaml",
-      "local": "set1/stdlib.yaml",
-      "gitBlob": "bf6c18fc77e5cc09c1341a9abcb2ec16ef931077",
-      "sha256": "0bca71f52105a9df101feddf4b9d456bb1f15644da4b088622530ea45394f2ee",
+      "path": "specs/generated/combined/stdlib.yaml",
+      "local": "combined/stdlib.yaml",
+      "gitBlob": "6113402ad8438c3d79c07e0a2b6c119418f7379f",
+      "sha256": "ac267625bb1232e76ec74a18dc238a6b4f08601116ed7ff70b1fbe691cb7e2a0",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/set1.schema.json",
-      "local": "set1/set1.schema.json",
-      "gitBlob": "583de3fa1a87725a89f3c263487cd29bb556bf67",
-      "sha256": "1f9ca267d3d36fc6658cca2b1732f6256cbc1fe14a5ad40be51a8f4f39b76108",
+      "path": "specs/generated/combined/annotation.yaml",
+      "local": "combined/annotation.yaml",
+      "gitBlob": "d5acc8a399d85a4a042fb9ea964a53b0a637f951",
+      "sha256": "71b1cdc8f345c1356f206f54b4b86073771cce9401c6268010baf2b9633bb321",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/operations.json",
-      "local": "set1/operations.json",
-      "gitBlob": "9208e4bdea67975e7bc201ce1c4d5b7845d45e2e",
-      "sha256": "5852b79beb034149cfed405a77ba042679ac6e4ef8805d49fd756b53a2a75995",
+      "path": "specs/generated/combined/issue.yaml",
+      "local": "combined/issue.yaml",
+      "gitBlob": "01441e250cd52112b965f254a8b04d2912167cf0",
+      "sha256": "43c94fe2a0583bb356879e277985b6e6e1addb8fa0f09ecb30c5defdef8cb485",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/closure.json",
-      "local": "set1/closure.json",
-      "gitBlob": "4ae2547d7b7d272220f5d0dbf16ba040f44d0106",
-      "sha256": "56e56e34e9c730ed4eb24878166fad37cb107468919d0fd780ae1973b721e483",
+      "path": "specs/generated/combined/memory.yaml",
+      "local": "combined/memory.yaml",
+      "gitBlob": "c1d4f67a65fbf3722f659fe48ee5a37c1b0c2eba",
+      "sha256": "c27083bcb6ec522c7869fc275afc6232d71c0486f51010ea021a52a01416589d",
       "role": "bundle"
     },
     {
-      "path": "specs/generated/set1/schema-refs.json",
-      "local": "set1/schema-refs.json",
-      "gitBlob": "77298ecf11dd4e176e4dac87952c0bbc8031a48f",
-      "sha256": "d5f2096ab04b62e445ad34a5483dc526a307c275d7bbed194df27bd42554a2d9",
+      "path": "specs/generated/combined/annotation.members.json",
+      "local": "combined/annotation.members.json",
+      "gitBlob": "3907875e59b6c15f94ba06b44d2bab7cc046eb20",
+      "sha256": "6b776f6177b1a47fe6af6f13f7406af012ba4df5371974c12116820d079222bd",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/issue.members.json",
+      "local": "combined/issue.members.json",
+      "gitBlob": "0613ac835e30f4e45daf954052f2cf784422df19",
+      "sha256": "392a93baa8a245b70a53daea449bc89aea3fbdf57e5069ede1cad67f46627dd7",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/memory.members.json",
+      "local": "combined/memory.members.json",
+      "gitBlob": "5dbc4e215cc8332a11b10ae82d9c1644d251a664",
+      "sha256": "f037d5eb7cdf4426deafaf21761161422db72a264b78e1ce72bdfb5ac39feab3",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/relationships.json",
+      "local": "combined/relationships.json",
+      "gitBlob": "a43f85f638b4b6f9c8503900ad2bb13a5b88bfd8",
+      "sha256": "ff94ab16bb724f5d834e04cb792356d46246d20b7627dfc09246e3a991c67cf9",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/set1.schema.json",
+      "local": "combined/set1.schema.json",
+      "gitBlob": "3db80fb6725e20756864d2873d2badb1b9699eb6",
+      "sha256": "b88dafd96107dc383be9fd174790381f56b0c61a9cb40935740b87a772f789d3",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/operations.json",
+      "local": "combined/operations.json",
+      "gitBlob": "0ddf9fd60355bd2fd1103787476b8325700fbe89",
+      "sha256": "1bef0417c55484dd5fd149e6cdc97882c63aadc4ea911f8c504697d7a8311564",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/closure.json",
+      "local": "combined/closure.json",
+      "gitBlob": "d8ddd89dfa516e765983e25923e0891cca100448",
+      "sha256": "2e1fcbfbf2018b4443353bfdb308b7a741046eea2889647467a30d27a0cba1db",
+      "role": "bundle"
+    },
+    {
+      "path": "specs/generated/combined/schema-refs.json",
+      "local": "combined/schema-refs.json",
+      "gitBlob": "5d2ec21ef939f87c054617a71c04a5cdbf094b1d",
+      "sha256": "0e9b5b06f7d7903ab53190785c07bfb5fed65138b1ae611688b83930ab866a91",
       "role": "bundle"
     },
     {

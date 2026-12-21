@@ -79,7 +79,7 @@ const suiteEntrySchema = z
     // that witnesses no clause.
     rule: z
       .string()
-      .regex(/^[a-z0-9]+\.lumen\.md:[1-9][0-9]*$/u)
+      .regex(/^[a-z0-9-]+\.lumen\.md:[1-9][0-9]*$/u)
       .optional(),
   })
   .readonly();

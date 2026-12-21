@@ -2,7 +2,7 @@
   {
     "package": "model",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9:model",
+    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
     "beadSchemas": {
       "LocalName": {
         "$metadata": {
@@ -372,10 +372,10 @@
   {
     "package": "core",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9:core",
+    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core",
     "imports": {
       "model": {
-        "authority": "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9:model",
+        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
         "version": "0.2.3"
       }
     },
@@ -384,23 +384,6 @@
         "refines": "model.Bead",
         "properties": {
           "target": { "type": "ref", "arguments": [{ "type": "any" }] }
-        }
-      },
-      "Capabilities": {
-        "refines": "model.Bead",
-        "properties": {
-          "scope": { "type": "ScopeCapabilities" },
-          "basis": { "type": "BasisCapabilities" },
-          "requestMetadata": {
-            "type": "array",
-            "items": { "type": "model.ParameterDeclaration" },
-            "optional": true
-          },
-          "replyMetadata": {
-            "type": "array",
-            "items": { "type": "model.ParameterDeclaration" },
-            "optional": true
-          }
         }
       }
     },
@@ -962,14 +945,11 @@
           }
         ]
       },
-      "StreamStart": {
+      "Page": {
+        "typeParameters": { "T": {} },
         "properties": {
-          "outcome": {
-            "type": "Outcome",
-            "arguments": [{ "type": "any" }, { "type": "any" }]
-          },
-          "cause": { "type": "Cause" },
-          "callId": { "type": "CallId" }
+          "items": { "type": "array", "items": { "type": "T" } },
+          "next": { "type": "string", "optional": true }
         }
       },
       "Reply": {
@@ -1078,7 +1058,35 @@
             "$metadata": { "jsonschema": { "minimum": 0 } },
             "minimum": 0
           },
+          "identities": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "revisions": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
           "acceptedThrough": { "type": "Ordinal", "optional": true }
+        }
+      },
+      "Capabilities": {
+        "properties": {
+          "scope": { "type": "ScopeCapabilities" },
+          "basis": { "type": "BasisCapabilities" },
+          "requestMetadata": {
+            "type": "array",
+            "items": { "type": "model.ParameterDeclaration" },
+            "optional": true
+          },
+          "replyMetadata": {
+            "type": "array",
+            "items": { "type": "model.ParameterDeclaration" },
+            "optional": true
+          }
         }
       },
       "ScopeCapabilities": {
@@ -1249,14 +1257,14 @@
   {
     "package": "stdlib",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9:stdlib",
+    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:stdlib",
     "imports": {
       "model": {
-        "authority": "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9:model",
+        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
         "version": "0.2.3"
       },
       "core": {
-        "authority": "urn:bdp:rc7:252b7e2251de2712cfe189cb801e6b092603dea1d71975ed746530e86be70aa9:core",
+        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core",
         "version": "0.2.3"
       }
     },
@@ -1545,6 +1553,29 @@
           "nodes": { "type": "array", "items": { "type": "GraphNode" } },
           "edges": { "type": "array", "items": { "type": "GraphEdge" } }
         }
+      },
+      "CountGroup": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "bool" },
+              { "type": "null" }
+            ],
+            "$metadata": {
+              "description": "The visible scalar, or null for both missing and null."
+            }
+          },
+          "count": {
+            "type": "model.integer",
+            "$metadata": {
+              "description": "The number of matching resources in this bucket.",
+              "jsonschema": { "minimum": 1 }
+            },
+            "minimum": 1
+          }
+        }
       }
     },
     "operations": {
@@ -1735,6 +1766,31 @@
         "about": "Count current resources matching the optional predicate.",
         "$metadata": { "extern.cli": { "name": "count" } },
         "returns": { "$metadata": { "description": "The count." } }
+      },
+      "groupCount": {
+        "parameters": {
+          "by": {
+            "type": "core.FieldPath",
+            "$metadata": {
+              "description": "The field to group by, starting at the envelope.",
+              "jsonschema": { "minItems": 1 }
+            },
+            "minItems": 1
+          },
+          "where": {
+            "type": "QueryExpr",
+            "optional": true,
+            "$metadata": { "description": "Restrict matches before grouping." }
+          }
+        },
+        "success": { "type": "array", "items": { "type": "CountGroup" } },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "CountLimits" },
+        "about": "Count visible matches for each distinct field value.",
+        "returns": {
+          "$metadata": { "description": "One bucket per distinct key." }
+        }
       }
     }
   }

@@ -13,7 +13,7 @@ const sha1 = z.string().regex(/^[0-9a-f]{40}$/u);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const artifact = {
   path: nonblank,
-  local: z.string().regex(/^(?:set1\/)?[A-Za-z0-9][A-Za-z0-9.-]*$/u),
+  local: z.string().regex(/^(?:combined\/)?[A-Za-z0-9][A-Za-z0-9.-]*$/u),
   gitBlob: sha1,
   sha256,
 };
@@ -35,7 +35,7 @@ export const pinSchema = z
   .readonly();
 export type Pin = z.infer<typeof pinSchema>;
 
-const BUNDLE = "set1/";
+const BUNDLE = "combined/";
 const MANIFEST = `${BUNDLE}manifest.json`;
 const WIRE_SOURCE = "wire.lumen.md";
 const definitionName = /^#\/\$defs\/(.+)$/u;

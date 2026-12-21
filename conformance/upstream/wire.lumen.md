@@ -528,18 +528,15 @@ type Outcome<T, E> is union {
 }
 ```
 
-### StreamStart
+### Page
 
-The first streamed response record carries the opening outcome. A
-success exposes the ordinary result properties before the first item.
-Only the terminal Reply reports final settlement, including transaction
-and reply metadata. Both records identify the same call and cause.
+A [page](../../protocol.lumen.md#pages) is a bounded transfer of a
+sequence or stream. Its optional next link is a URI reference.
 
 ```lumen!
-type StreamStart {
-  outcome: Outcome<any, any>,
-  cause:   Cause,
-  callId:  CallId
+type Page<T> {
+  items: [T],
+  next?: string
 }
 ```
 
@@ -692,7 +689,9 @@ type ImportConflict {
 The report summarizes imported and skipped records and describes conflicts.
 The [current-state tallies](../../protocol.lumen.md#import-current-counts)
 are required together for current state and absent for history. The
-opening record of the input file determines which report applies.
+[history tallies](../../protocol.lumen.md#import-history-counts) are
+required together for history and absent for current state. The opening
+record of the input file determines which report applies.
 
 ```lumen!
 type ImportReport {
@@ -705,6 +704,10 @@ type ImportReport {
   updated?: integer,
   ---jsonschema: { minimum: 0 }
   unchanged?: integer,
+  ---jsonschema: { minimum: 0 }
+  identities?: integer,
+  ---jsonschema: { minimum: 0 }
+  revisions?: integer,
   acceptedThrough?: Ordinal
 }
 ```
@@ -713,10 +716,10 @@ type ImportReport {
 
 ### Capabilities
 
-The capabilities resource combines scope properties with the supported Protocol intrinsics.
+The capabilities document combines scope properties with the supported Protocol intrinsics.
 
 ```lumen!
-type Capabilities is Bead {
+type Capabilities {
   scope:            ScopeCapabilities,
   basis:            BasisCapabilities,
   requestMetadata?: [ParameterDeclaration],
@@ -728,7 +731,7 @@ type Capabilities is Bead {
 
 ##### [wire-capabilities] Report the offered intrinsics
 
-Apply the [capabilities requirements](../../protocol.lumen.md#s7-1) to the live capabilities resource.
+Apply the [capabilities requirements](../../protocol.lumen.md#s7-1) to the live capabilities document.
 
 ##### [service-metadata] Describe the keys understood by this service
 
@@ -809,8 +812,8 @@ supported streaming encoding.
 
 #### Example
 
-A client reads `GET /sys/capabilities` with `Accept: application/json`.
-The following is the resource’s `body`.
+A client reads `GET /-/capabilities` with `Accept: application/json`.
+The following is the entire response document.
 
 ```json
 {
