@@ -14,7 +14,8 @@ service and `BDP_TEST_POSTGRES_URL` set so every engine runs.
 
 The shared conformance suite in `test/unit/conformance.test.ts` drives each implementation over HTTP through a harness
 that opens one scope holding a sample resource, created by a Core Call wherever the scope offers one. The cases live in
-`test/unit/conformance-cases.ts`, keyed by their evidence IDs. A case runs wherever the implementation's profile in
+`test/unit/conformance-cases.ts` and `conformance-call-cases.ts`,
+keyed by their evidence IDs. A case runs wherever the implementation's profile in
 `conformance/implementations.json` meets the requirements its registry entry names: scope traits
 (`scope.revisionModel=versioned`), intrinsics or their features (`basis:changes.sse`) and listed operations
 (`operation:core/create`). Cases branch only on the profile. Two cases compare each scope's served capabilities and
@@ -48,7 +49,8 @@ The lifecycle model checks every Core write as a Call, with replay keys, guards,
 and retirement. The paged-read model checks revisions and export continuations, held at the cut of their first window
 across writes and bound to their read, List walks after an ID, and change log reads after an ordinal, against real
 HTTP responses. Stubbed-store tests check how the handler batches a long change log read through its first head
-and cuts the body off when a later batch fails. The racing-Call model checks two
+and cuts the body off when a later batch fails. `test/unit/graph-scope-writes.test.ts` runs a writable graph scope on
+SQLite and PGlite, with two connections racing on SQLite. No TLA+ model covers it. The racing-Call model checks two
 connections competing on one create key, two conflicting requests under one key, or one revision guard, including
 rollback, restart, and retry after a lost reply. The data directory lock model checks two PGlite processes that contend
 for one data directory, crash

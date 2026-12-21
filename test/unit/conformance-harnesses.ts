@@ -1,6 +1,13 @@
+import { defineEdge, defineGraph, defineNode } from "@nicia-ai/typegraph";
+import { createLocalSqliteStore } from "@nicia-ai/typegraph/sqlite/local";
 import type { TestHarness } from "wrangler";
+import { z } from "zod";
 
-import { createGraphScope } from "../../src/adapters/graph-scope.ts";
+import {
+  createGraphScope,
+  replayIndexes,
+  replayNodes,
+} from "../../src/adapters/graph-scope.ts";
 import { openNiciaStore } from "../../src/adapters/nicia.ts";
 import { reportToConsole } from "../../src/errors.ts";
 import type { BdpStore } from "../../src/store.ts";
@@ -9,7 +16,6 @@ import {
   type Profile,
   readProfiles,
 } from "./conformance-model.ts";
-import { openSqliteGraph, seeded } from "./graph-fixture.ts";
 import { callPath, JSON_TYPE, serve } from "./http-fixture.ts";
 import {
   brainUrl,
@@ -34,6 +40,12 @@ const SAMPLE = {
   body: { title: "Sample", tags: ["a", "b"] },
 } as const;
 
+// A scope of this provider's own takes any type name under any ID.
+const INFORMAL: Pick<ConformanceScope, "note" | "idOf"> = {
+  note: { type: SAMPLE.type },
+  idOf: (name) => name,
+};
+
 type Sample = Readonly<{ id: string; type: string }>;
 
 // One scope of an implementation as a client reaches it, holding at least one
@@ -42,6 +54,10 @@ export type ConformanceScope = Readonly<{
   base: string;
   profile: Profile;
   sample: Sample;
+  // The type a case gives a record of its own, which admits any body, and the
+  // ID the scope takes one under.
+  note: Readonly<{ type: string; authority?: string }>;
+  idOf: (name: string) => string;
   send: (path: string, init?: RequestInit) => Promise<Response>;
 }>;
 type OpenScope = Readonly<{
@@ -62,15 +78,22 @@ function scopeOf(
     implementation: Implementation;
     store: BdpStore;
     sample: Sample;
-  }>,
+  }> &
+    Partial<Pick<ConformanceScope, "note" | "idOf">>,
 ): ConformanceScope {
-  const { implementation, store, sample } = input;
+  const { implementation, store, ...records } = input;
   const { send } = serve({
     store,
     baseUrl: BASE_URL,
     reportFault: reportToConsole,
   });
-  return { base: BASE_URL, profile: profiles[implementation], sample, send };
+  return {
+    ...INFORMAL,
+    ...records,
+    base: BASE_URL,
+    profile: profiles[implementation],
+    send,
+  };
 }
 
 async function closingOnFailure<T>(
@@ -88,12 +111,16 @@ async function closingOnFailure<T>(
 const noShutdown = (): Promise<void> => Promise.resolve();
 
 async function seedSample(scope: ConformanceScope): Promise<void> {
-  const { id, ...resource } = SAMPLE;
+  const { id } = scope.sample;
   const seededSample = await scope.send(callPath("create"), {
     method: "POST",
     headers: { "content-type": JSON_TYPE, accept: JSON_TYPE },
     body: JSON.stringify({
-      arguments: { ...resource, requestedId: { kind: "exact", value: id } },
+      arguments: {
+        ...scope.note,
+        body: SAMPLE.body,
+        requestedId: { kind: "exact", value: id },
+      },
     }),
   });
   if (!seededSample.ok)
@@ -140,6 +167,7 @@ function durableObjectHarness(): Harness {
       const { endpoint } = store;
       const send = storeClient(runtime.fetch, store);
       const scope: ConformanceScope = {
+        ...INFORMAL,
         base: endpoint,
         profile: profiles["durable-object"],
         sample: SAMPLE,
@@ -179,26 +207,42 @@ const nicia: Harness = {
   shutdown: noShutdown,
 };
 
+const Note = defineNode("note", { schema: z.looseObject({}) });
+const cites = defineEdge("cites", { schema: z.object({}) });
+const notes = defineGraph({
+  id: "conformance",
+  nodes: { note: { type: Note }, ...replayNodes },
+  edges: { cites: { type: cites, from: [Note], to: [Note] } },
+  indexes: [...replayIndexes],
+});
+const NOTES_AUTHORITY = "urn:example:conformance:notes:1";
+
 const graphScope: Harness = {
   implementation: "graph",
   open: async () => {
-    const store = await seeded(openSqliteGraph);
-    return {
-      scope: scopeOf({
+    const store = await createLocalSqliteStore(notes, { fulltext: false });
+    const close = () => store.close();
+    return closingOnFailure(close, async () => {
+      const idOf = (name: string): string => `${Note.kind}/${name}`;
+      const scope = scopeOf({
         implementation: "graph",
         store: createGraphScope({
           store,
           package: {
-            name: "people",
-            authority: "urn:example:conformance:people:1",
+            name: "notes",
+            authority: NOTES_AUTHORITY,
             version: "1.0.0",
           },
           engine: "embedded",
+          access: "write",
         }),
-        sample: { id: "Person/alice", type: "Person" },
-      }),
-      close: () => store.close(),
-    };
+        sample: { id: idOf(SAMPLE.id), type: Note.kind },
+        note: { type: Note.kind, authority: NOTES_AUTHORITY },
+        idOf,
+      });
+      await seedSample(scope);
+      return { scope, close };
+    });
   },
   shutdown: noShutdown,
 };

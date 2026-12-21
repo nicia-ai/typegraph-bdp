@@ -15,8 +15,8 @@ import { requireDefined } from "../../result.ts";
 import { canonicalJson, toJson } from "../json.ts";
 import { describedBy } from "./annotations.ts";
 import { MODEL, modelMember } from "./authorities.ts";
-import type { Declaration, Distribution } from "./distribution.ts";
-import type { ComputeProperty, Invariant } from "./extension.ts";
+import type { BoundDistribution, Declaration } from "./distribution.ts";
+import type { ComputeProperty, Invariant, RetiresWith } from "./extension.ts";
 import type { Member } from "./namespace.ts";
 import type { InstalledOperation } from "./operations.ts";
 import { typeKey } from "./relationships.ts";
@@ -42,8 +42,8 @@ export type InstalledType = Readonly<{
   computed: ReadonlyMap<string, ComputeProperty>;
   // What every stored resource of this type keeps true, ancestors' included.
   invariants: ReadonlyArray<Invariant>;
-  // The properties whose target takes a resource of this type with it.
-  retiresWith: ReadonlyArray<string>;
+  // Which links retire a resource of this type with their target.
+  retiresWith: ReadonlyArray<RetiresWith>;
   // Whether only the service makes resources of this type.
   serviceOwned: boolean;
 }>;
@@ -69,7 +69,7 @@ export const registrationKey = (action: WriteAction): string => `bdp.${action}`;
 // Every descriptor is a Model resource whose revision digests its content.
 export function describe(
   input: Readonly<{
-    distributions: ReadonlyArray<Distribution>;
+    distributions: ReadonlyArray<BoundDistribution>;
     members: ReadonlyArray<Member>;
     types: ReadonlyMap<string, InstalledType>;
     operations: ReadonlyMap<string, InstalledOperation>;

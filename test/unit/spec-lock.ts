@@ -11,7 +11,6 @@ const storeSources = [
   "src/adapters/typegraph.ts",
   "src/adapters/typegraph/calls.ts",
   "src/adapters/typegraph/log.ts",
-  "src/adapters/typegraph/replay.ts",
   "src/adapters/typegraph/sqlite.ts",
   "src/adapters/typegraph/state.ts",
   "src/adapters/typegraph/transfer.ts",
@@ -24,9 +23,11 @@ const storeSources = [
   "src/engine/core-writes.ts",
   "src/engine/guards.ts",
   "src/engine/presenting.ts",
+  "src/engine/run-call.ts",
   "src/engine/workspace.ts",
   "src/graph.ts",
   "src/parsing.ts",
+  "src/replay-log.ts",
   "src/store.ts",
 ] as const;
 

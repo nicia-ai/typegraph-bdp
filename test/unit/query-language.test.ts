@@ -11,16 +11,16 @@ import type {
   QueryExpr,
   SortKey,
 } from "../../src/contracts/conditions.ts";
+import { candidateTypes } from "../../src/domain/candidates.ts";
 import { compareCodePoints } from "../../src/domain/compare.ts";
+import { MODEL } from "../../src/domain/packages/authorities.ts";
+import { typeKey } from "../../src/domain/packages/relationships.ts";
 import { compileFilter, compileQuery } from "../../src/domain/predicate.ts";
 import { declaredPaths } from "../../src/domain/references.ts";
 import { rank } from "../../src/domain/search.ts";
 import { sortResources } from "../../src/domain/sort.ts";
-import {
-  neighborsIn,
-  referenceGraph,
-  traverse,
-} from "../../src/domain/traversal.ts";
+import { neighborsIn, referenceGraph } from "../../src/domain/traversal.ts";
+import { walkGraph } from "../../src/engine/walk.ts";
 import { AppError } from "../../src/errors.ts";
 import { requireDefined } from "../../src/result.ts";
 import { acmeAuthority, catalogOf, trackerPackage } from "./host-package.ts";
@@ -272,12 +272,28 @@ describe("a query", () => {
     });
   });
 
-  it("walks breadth first, each node once at its fewest hops", () => {
+  // The same tasks as an operation reads them, one at a time.
+  const context = {
+    catalog,
+    read: (id: string) => Promise.resolve(graph.resource(id)),
+    referrers: (id: string) =>
+      Promise.resolve(
+        graph.edges({ id, direction: "in" }).map(({ from }) => from),
+      ),
+  };
+
+  it("walks breadth first, each node once at its fewest hops", async () => {
     const roots = [requireDefined(tasks[1], "t1")];
     const reach = (direction: "out" | "in" | "both", depth: number) =>
-      traverse({ graph, roots, direction, depth, edgeTypes: undefined });
+      walkGraph(context, {
+        roots,
+        direction,
+        depth,
+        edgeTypes: undefined,
+        maximum: 100,
+      });
     expect(
-      reach("out", 5).nodes.map(({ resource, depth }) => [
+      (await reach("out", 5)).nodes.map(({ resource, depth }) => [
         resource.id.id,
         depth,
       ]),
@@ -285,7 +301,7 @@ describe("a query", () => {
       ["t1", 0],
       ["e", 1],
     ]);
-    const both = reach("both", 1);
+    const both = await reach("both", 1);
     expect(both.nodes.map(({ resource }) => resource.id.id)).toStrictEqual([
       "t1",
       "e",
@@ -297,16 +313,95 @@ describe("a query", () => {
       ["t1", "e", "epic"],
       ["t2", "t1", "blocks"],
     ]);
-    expect(reach("both", 0).nodes).toHaveLength(1);
+    expect((await reach("both", 0)).nodes).toHaveLength(1);
     expect(
-      traverse({
-        graph,
-        roots,
-        direction: "both",
-        depth: 3,
-        edgeTypes: ["epic"],
-      }).nodes,
+      (
+        await walkGraph(context, {
+          roots,
+          direction: "both",
+          depth: 3,
+          edgeTypes: ["epic"],
+          maximum: 100,
+        })
+      ).nodes,
     ).toHaveLength(2);
+  });
+
+  it("stops at the first node past its maximum", async () => {
+    const read: string[] = [];
+    const { nodes } = await walkGraph(
+      {
+        ...context,
+        read: (id) => {
+          read.push(id);
+          return context.read(id);
+        },
+      },
+      {
+        roots: [requireDefined(tasks[2], "t2")],
+        direction: "out",
+        depth: 5,
+        edgeTypes: undefined,
+        maximum: 1,
+      },
+    );
+    expect(nodes).toHaveLength(2);
+    expect(read).toHaveLength(1);
+  });
+
+  it("rules out only types that no match has", () => {
+    const named = fc.record({
+      kind: fc.constant("is-type" as const),
+      type: fc.constantFrom(
+        { type: "my/note" },
+        { type: "Ticket", authority },
+        { type: "Ticket" },
+        { type: "Bead", authority: MODEL },
+        { type: "absent" },
+      ),
+      match: fc.constantFrom("exact" as const, "is-a" as const),
+    });
+    const titled = fc.constant({
+      kind: "has" as const,
+      field: field("title"),
+    });
+    const { expr } = fc.letrec<{ expr: QueryExpr }>((tie) => ({
+      expr: fc.oneof(
+        { maxDepth: 4 },
+        fc.record({
+          kind: fc.constant("cond" as const),
+          condition: fc.oneof(named, titled),
+        }),
+        fc.record({
+          kind: fc.constantFrom("all" as const, "any" as const),
+          of: fc.array(tie("expr"), { maxLength: 3 }),
+        }),
+        fc.record({ kind: fc.constant("not" as const), expr: tie("expr") }),
+      ),
+    }));
+    fc.assert(
+      fc.property(expr, (where) => {
+        const test = success(
+          compileQuery({ catalog, expr: where, edges: new Set() }),
+        );
+        const types = candidateTypes(catalog, where);
+        const all = [...resources, ...tasks];
+        const kept = all.filter(
+          ({ type, authority: holder }) =>
+            types === undefined ||
+            types.has(
+              typeKey({
+                type,
+                ...(holder === undefined ? {} : { authority: holder }),
+              }),
+            ),
+        );
+        const matches = (from: ReadonlyArray<LiveResource>) =>
+          ids(from.filter((resource) => test(resource, () => [])));
+        expect(matches(kept)).toStrictEqual(matches(all));
+      }),
+      { numRuns: propertyRuns({ ci: 300, local: 500 }) },
+    );
   });
 });
 

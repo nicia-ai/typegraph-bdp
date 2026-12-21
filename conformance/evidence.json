@@ -279,11 +279,6 @@
     "test": "the graph scope's addressing > lists, each once and in code point order, exactly the records GET serves at their IDs",
     "implementations": ["graph"]
   },
-  "graph-scope.offers-reads-alone-no-pinned": {
-    "file": "test/unit/graph-scope.test.ts",
-    "test": "the graph scope on SQLite > offers reads alone: no pinned revision, history, log, transfer or Call",
-    "implementations": ["graph"]
-  },
   "http.answers-capability-this-scope-lacks": {
     "file": "test/unit/http.test.ts",
     "test": "routing a request > answers a capability this scope lacks as not supported",
@@ -1683,6 +1678,10 @@
   },
   "suite.export-pages": {
     "case": "pages every record of a backup, its opening and closing included",
+    "requires": ["basis:export.continuation"]
+  },
+  "suite.export-snapshot": {
+    "case": "exports its current state as one counted file and refuses the controls it does not offer",
     "requires": ["basis:export"]
   },
   "suite.format-control": {
@@ -1700,6 +1699,10 @@
   "suite.import": {
     "case": "imports its own backup by conflict policy and refuses a malformed one",
     "requires": ["basis:import"]
+  },
+  "suite.import-history": {
+    "case": "restores a history file it already holds without writing a revision",
+    "requires": ["basis:import.history"]
   },
   "suite.index-pages": {
     "case": "pages its indexes through absolute links, in the format each page was read",
@@ -1814,6 +1817,14 @@
     "case": "indexes its installed bead types in ID order, each readable at its own ID",
     "requires": []
   },
+  "suite.unversioned-guard": {
+    "case": "refuses a revision guard before dispatch at an unversioned scope",
+    "requires": [
+      "scope.revisionModel=unversioned",
+      "basis:call",
+      "operation:core/update"
+    ]
+  },
   "suite.unversioned-pin": {
     "case": "refuses a pinned read and history at an unversioned scope",
     "requires": ["scope.revisionModel=unversioned"]
@@ -1839,5 +1850,161 @@
     "file": "test/unit/worker.test.ts",
     "test": "standalone Worker > with bearer-token authentication > replays a keyed Call and resumes its log after its object is evicted, keeping every revision",
     "implementations": ["durable-object"]
+  },
+  "suite.call-arguments": {
+    "case": "refuses arguments no parameter names and provenance only the service may state",
+    "requires": ["basis:call", "operation:core/list", "operation:stdlib/query"]
+  },
+  "suite.list-bounds": {
+    "case": "sorts before it cuts a list and refuses a limit past the one it publishes",
+    "requires": ["basis:call", "operation:core/list", "operation:core/create"]
+  },
+  "suite.operation-descriptors": {
+    "case": "serves each installed operation at its own ID as its index lists it",
+    "requires": ["basis:operations"]
+  },
+  "suite.query-bounds": {
+    "case": "answers a composed query without writing and names why it refuses one",
+    "requires": [
+      "basis:call",
+      "basis:export",
+      "operation:stdlib/query",
+      "operation:stdlib/search",
+      "operation:stdlib/graph",
+      "operation:core/create"
+    ]
+  },
+  "suite.search-hits": {
+    "case": "ranks search hits and cuts them at the caller's limit",
+    "requires": [
+      "basis:call",
+      "operation:stdlib/search",
+      "operation:core/create"
+    ]
+  },
+  "suite.write-refusals": {
+    "case": "refuses a write whose guard fails or whose target is not this scope's own",
+    "requires": ["basis:call", "operation:core/update", "operation:core/delete"]
+  },
+  "suite.bound-operations": {
+    "case": "refuses a Call of an operation bound to its own route",
+    "requires": ["basis:call"]
+  },
+  "suite.round-trip": {
+    "case": "returns a nested body exactly as it was created, under an ID it chose",
+    "requires": ["basis:call", "operation:core/create"]
+  },
+  "suite.import-refusals": {
+    "case": "refuses an import file whose framing or media type is wrong",
+    "requires": ["basis:import", "basis:export"]
+  },
+  "graph-scope.offers-safe-operations-alone": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope on SQLite > offers a read-only scope its safe operations alone, and no revisions",
+    "implementations": ["graph"]
+  },
+  "graph-scope.writes-application-records": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > creates, updates and deletes the application's own nodes and edges",
+    "implementations": ["graph"]
+  },
+  "graph-scope.serves-subclass-once": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > serves a subclass once, as itself, wherever its superclass is named",
+    "implementations": ["graph"]
+  },
+  "graph-scope.follows-delete-policy": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > keeps edges that hold a node, and takes along the ones that follow it",
+    "implementations": ["graph"]
+  },
+  "graph-scope.replays-refusals": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > replays a keyed Call, a refused one included, and runs neither twice",
+    "implementations": ["graph"]
+  },
+  "graph-scope.imports-whole-file": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > exports what another graph imports, all of it or none",
+    "implementations": ["graph"]
+  },
+  "graph-scope.walks-cycle": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > walks edges both ways through a cycle, reading each node once",
+    "implementations": ["graph"]
+  },
+  "graph-scope.refuses-unsaved-key": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > refuses a key and a paged Call when the graph keeps no replies",
+    "implementations": ["graph"]
+  },
+  "graph-scope.derives-authority": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > names an unnamed package after its definition",
+    "implementations": ["graph"]
+  },
+  "interrupted-call.settles-upstream-failure": {
+    "file": "test/unit/interrupted-call.test.ts",
+    "test": "a Call whose store fails after dispatch > settles an upstream failure as a Reply and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.refuses-alias-cycle": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses aliases that name each other",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-optional-set-key": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a set keyed on an optional member",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-absent-set-key": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a set keyed on a member its element lacks",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-typed-extra-members": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a body that types its extra members",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-language.stops-past-maximum": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > stops at the first node past its maximum",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph"
+    ]
   }
 }

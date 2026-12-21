@@ -37,9 +37,19 @@ const ROW_ENVELOPE = new Set([
   "toId",
 ]);
 
-type RecordType = Readonly<{ kind: string; authority: string }>;
+export type RecordType = Readonly<{ kind: string; authority: string }>;
 
-const idOf = (kind: string, key: string): string => `${kind}/${key}`;
+export const idOf = (kind: string, key: string): string => `${kind}/${key}`;
+
+// A node or edge by its kind and key.
+export type Place = Readonly<{ kind: string; key: string }>;
+
+export function placeOf(id: string): Place | undefined {
+  const slash = id.indexOf("/");
+  return slash < 1 || slash === id.length - 1 ?
+      undefined
+    : { kind: id.slice(0, slash), key: id.slice(slash + 1) };
+}
 
 function project(
   { kind, authority }: RecordType,
@@ -80,14 +90,22 @@ function project(
 export const nodeRecord = (type: RecordType, row: unknown): ScannedRecord =>
   project(type, { row: graphRow.parse(row), endpoints: {} });
 
+export type ScannedEdge = ScannedRecord &
+  Readonly<{ ends: Readonly<{ from: Place; to: Place }> }>;
+
 // An edge is served only with both endpoints, so each reference resolves.
-export function edgeRecord(type: RecordType, source: unknown): ScannedRecord {
+export function edgeRecord(type: RecordType, source: unknown): ScannedEdge {
   const row = edgeRow.parse(source);
-  return project(type, {
-    row,
-    endpoints: {
-      source: { id: idOf(row.fromKind, row.fromId) },
-      target: { id: idOf(row.toKind, row.toId) },
-    },
-  });
+  const from = { kind: row.fromKind, key: row.fromId };
+  const to = { kind: row.toKind, key: row.toId };
+  return {
+    ...project(type, {
+      row,
+      endpoints: {
+        source: { id: idOf(from.kind, from.key) },
+        target: { id: idOf(to.kind, to.key) },
+      },
+    }),
+    ends: { from, to },
+  };
 }

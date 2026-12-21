@@ -24,6 +24,7 @@ import {
   fingerprintOf,
   successSchema,
 } from "../engine/call.ts";
+import { InterruptedCallError } from "../engine/run-call.ts";
 import { duplicateMember, parseJson, parseJsonWith } from "../parsing.ts";
 import { problemOf } from "../problems.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
@@ -56,23 +57,42 @@ export async function serveCall(
   if (!size.ok) return size;
   const sent = await readRequest({ request, engine, operation });
   if (!sent.ok) return sent;
-  if (size.value !== undefined)
-    return servePagedCall(exchange, {
-      engine,
+  const pageSize = size.value;
+  if (pageSize !== undefined)
+    return settling(exchange, () =>
+      servePagedCall(exchange, {
+        engine,
+        operation,
+        request: sent.value,
+        size: pageSize,
+      }),
+    );
+  return settling(exchange, async () => {
+    const called = await engine.call({
       operation,
       request: sent.value,
-      size: size.value,
+      negotiate: ([first, ...others]) =>
+        first === undefined ?
+          err({ code: "not-acceptable" })
+        : negotiate(request, [first, ...others]),
     });
-  const called = await engine.call({
-    operation,
-    request: sent.value,
-    negotiate: ([first, ...others]) =>
-      first === undefined ?
-        err({ code: "not-acceptable" })
-      : negotiate(request, [first, ...others]),
+    return called.ok ? ok(serveReply(exchange, called.value)) : called;
   });
-  if (!called.ok) return called;
-  return ok(serveReply(exchange, called.value));
+}
+
+// A Call that lost its store after dispatch still answers with a Reply, since a
+// bare Problem would say it never ran.
+async function settling(
+  { scope, cause }: Exchange,
+  run: () => Promise<Answer>,
+): Promise<Answer> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof InterruptedCallError)) throw error;
+    scope.reportFault({ error, cause });
+    return ok(serveJson(error.reply));
+  }
 }
 
 // Runs once under a key, its own if the caller sent none, so that every page
@@ -87,6 +107,7 @@ async function servePagedCall(
   }>,
 ): Promise<Answer> {
   const { engine, operation, size } = input;
+  if (engine.saved === undefined) return unsupported("paged Calls");
   const key =
     input.request.idempotencyKey ??
     idempotencyKeySchema.parse(`page-${crypto.randomUUID()}`);
@@ -203,6 +224,13 @@ function statusOf(outcome: Outcome): number {
   }
 }
 
+const serveJson = (reply: Reply): Response =>
+  serveTransient({
+    format: "json",
+    text: encodeJson(reply),
+    status: statusOf(reply.outcome),
+  });
+
 // Only a success takes the negotiated format. Every other outcome is an
 // ordinary JSON Reply, sent before anything streams.
 function serveReply(
@@ -210,13 +238,7 @@ function serveReply(
   { reply, contract, format }: CallResult,
 ): Response {
   const { outcome } = reply;
-  const json = (): Response =>
-    serveTransient({
-      format: "json",
-      text: encodeJson(reply),
-      status: statusOf(outcome),
-    });
-  if (outcome.kind !== "success" || format === "json") return json();
+  if (outcome.kind !== "success" || format === "json") return serveJson(reply);
   if (format === "markdown") {
     const text = presentSuccess(
       { catalog: scope.store.catalog, base: scope.base.href },
@@ -224,7 +246,9 @@ function serveReply(
       outcome.value,
     );
     // Model: a value Markdown cannot hold whole is read as JSON.
-    return text === undefined ? json() : serveTransient({ format, text });
+    return text === undefined ?
+        serveJson(reply)
+      : serveTransient({ format, text });
   }
   return serveTransient({
     format,

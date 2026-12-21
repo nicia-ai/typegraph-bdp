@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import {
   type Fault,
+  isLive,
   type JsonValue,
   LIMITS,
   type LiveResource,
@@ -19,6 +20,7 @@ import {
   searchArgumentsSchema,
 } from "../contracts/calls.ts";
 import type { QueryExpr, SortKey } from "../contracts/conditions.ts";
+import { candidateTypes } from "../domain/candidates.ts";
 import { toJson, toJsonObject, valueAt } from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import {
@@ -30,21 +32,19 @@ import { declaredPaths } from "../domain/references.ts";
 import { rank } from "../domain/search.ts";
 import { projectResource } from "../domain/selector.ts";
 import { sortResources } from "../domain/sort.ts";
-import {
-  type Edge,
-  neighborsIn,
-  referenceGraph,
-  traverse,
-} from "../domain/traversal.ts";
+import { type Edge, neighborsIn, referenceGraph } from "../domain/traversal.ts";
 import { parseWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
 import {
   faulted,
   type Implementation,
+  type OperationContext,
   type Run,
   type Settlement,
   succeed,
 } from "./implementation.ts";
+import type { TypeKeys } from "./presenting.ts";
+import { walkGraph } from "./walk.ts";
 
 // Core's list and Stdlib's reads. Each compiles its whole predicate before
 // dispatch and then reads one snapshot of the current resources.
@@ -140,9 +140,13 @@ export const list: Implementation = {
     const { value, limit, select } = bounded.value;
     const test = compileFilter(catalog, value.where ?? []);
     if (!test.ok) return invalid(test.error.detail ?? "Invalid filter");
+    const types = candidateTypes(catalog, {
+      kind: "all",
+      of: (value.where ?? []).map((condition) => ({ kind: "cond", condition })),
+    });
     return ok(async ({ resources }) =>
       deliver({
-        matches: (await resources()).filter(test.value),
+        matches: (await resources(types)).filter(test.value),
         sort: value.sort,
         // Zero asks for every match, as an omitted limit does.
         limit: limit === 0 ? undefined : limit,
@@ -152,24 +156,28 @@ export const list: Implementation = {
   },
 };
 
-const compileWhere = (
-  catalog: Catalog,
-  where: QueryExpr | undefined,
-): Result<QueryTest, Fault> =>
-  where === undefined ?
-    ok(() => true)
-  : compileQuery({ catalog, expr: where, edges: declaredPaths(catalog) });
+// A query's test, and the types that can pass it where it rules any out.
+type Where = Readonly<{ test: QueryTest; types: TypeKeys | undefined }>;
 
-const matching = (
-  input: Readonly<{
-    catalog: Catalog;
-    resources: ReadonlyArray<LiveResource>;
-    test: QueryTest;
-  }>,
-): ReadonlyArray<LiveResource> => {
-  const neighbors = neighborsIn(referenceGraph(input.catalog, input.resources));
-  return input.resources.filter((resource) => input.test(resource, neighbors));
-};
+function compileWhere(
+  catalog: Catalog,
+  where: QueryExpr = { kind: "all", of: [] },
+): Result<Where, Fault> {
+  const edges = declaredPaths(catalog);
+  const test = compileQuery({ catalog, expr: where, edges });
+  return test.ok ?
+      ok({ test: test.value, types: candidateTypes(catalog, where) })
+    : test;
+}
+
+async function matching(
+  { catalog, resources }: Pick<OperationContext, "catalog" | "resources">,
+  { test, types }: Where,
+): Promise<ReadonlyArray<LiveResource>> {
+  const read = await resources(types);
+  const neighbors = neighborsIn(referenceGraph(catalog, read));
+  return read.filter((resource) => test(resource, neighbors));
+}
 
 export const query: Implementation = {
   limits: { maxLimit: LIMITS.resultMaximum },
@@ -177,15 +185,11 @@ export const query: Implementation = {
     const bounded = parseBounded(queryArgumentsSchema, args);
     if (!bounded.ok) return bounded;
     const { value, limit, select } = bounded.value;
-    const test = compileWhere(catalog, value.where);
-    if (!test.ok) return test;
-    return ok(async ({ resources }) =>
+    const where = compileWhere(catalog, value.where);
+    if (!where.ok) return where;
+    return ok(async (context) =>
       deliver({
-        matches: matching({
-          catalog,
-          resources: await resources(),
-          test: test.value,
-        }),
+        matches: await matching(context, where.value),
         sort: value.sort,
         limit,
         select,
@@ -199,13 +203,10 @@ export const count: Implementation = {
   prepare: ({ arguments: args, catalog }) => {
     const parsed = parseWith(countArgumentsSchema, args);
     if (!parsed.ok) return invalid(parsed.error);
-    const test = compileWhere(catalog, parsed.value.where);
-    if (!test.ok) return test;
-    return ok(async ({ resources }) =>
-      succeed(
-        matching({ catalog, resources: await resources(), test: test.value })
-          .length,
-      ),
+    const where = compileWhere(catalog, parsed.value.where);
+    if (!where.ok) return where;
+    return ok(async (context) =>
+      succeed((await matching(context, where.value)).length),
     );
   },
 };
@@ -218,18 +219,13 @@ export const groupCount: Implementation = {
   prepare: ({ arguments: args, catalog }) => {
     const parsed = parseWith(groupCountArgumentsSchema, args);
     if (!parsed.ok) return invalid(parsed.error);
-    const { by, where } = parsed.value;
-    const test = compileWhere(catalog, where);
-    if (!test.ok) return test;
-    return ok(async ({ resources }) => {
+    const { by } = parsed.value;
+    const where = compileWhere(catalog, parsed.value.where);
+    if (!where.ok) return where;
+    return ok(async (context) => {
       // JSON spells no two distinct scalars alike, and equal numbers the same.
       const buckets = new Map<string, Bucket>();
-      const matches = matching({
-        catalog,
-        resources: await resources(),
-        test: test.value,
-      });
-      for (const resource of matches) {
+      for (const resource of await matching(context, where.value)) {
         const key = valueAt(toJson(resource), by) ?? null;
         if (typeof key === "object" && key !== null)
           return faulted({
@@ -257,7 +253,7 @@ export const search: Implementation = {
   prepare: ({ arguments: args, catalog }) => {
     const parsed = parseWith(searchArgumentsSchema, args);
     if (!parsed.ok) return invalid(parsed.error);
-    const { text, where, mode, select } = parsed.value;
+    const { text, mode, select } = parsed.value;
     const limit = withinMaximum(parsed.value.limit);
     if (!limit.ok) return limit;
     if (select !== undefined) return invalid("search takes no selector");
@@ -266,13 +262,10 @@ export const search: Implementation = {
         `${mode} search is not offered`,
         "search-mode-unsupported",
       );
-    const test = compileWhere(catalog, where);
-    if (!test.ok) return test;
-    return ok(async ({ resources }) => {
-      const hits = rank(
-        matching({ catalog, resources: await resources(), test: test.value }),
-        text,
-      );
+    const where = compileWhere(catalog, parsed.value.where);
+    if (!where.ok) return where;
+    return ok(async (context) => {
+      const hits = rank(await matching(context, where.value), text);
       if (limit.value === undefined && hits.length > LIMITS.resultMaximum)
         return tooMany("hits", LIMITS.resultMaximum);
       return succeed(
@@ -316,31 +309,27 @@ export const graph: Implementation = {
       const checked = checkSelector(selector);
       if (!checked.ok) return checked;
     }
-    return ok(runGraph(catalog, parsed.value));
+    return ok(runGraph(parsed.value));
   },
 };
 
 const runGraph =
-  (catalog: Catalog, args: GraphArguments): Run =>
-  async ({ resources, read }) => {
+  (args: GraphArguments): Run =>
+  async (context) => {
     const { select, rootSelect = select, neighborSelect = select } = args;
-    const references = referenceGraph(catalog, await resources());
     const roots: LiveResource[] = [];
     for (const { id } of args.roots) {
-      const root = references.resource(id);
-      if (root === undefined)
+      const root = await context.read(id);
+      if (root === undefined || !isLive(root))
         return faulted({
-          code:
-            (await read(id)) === undefined ?
-              "resource-not-found"
-            : "resource-erased",
+          code: root === undefined ? "resource-not-found" : "resource-erased",
           detail: `${id} is not a current resource`,
         });
       roots.push(root);
     }
-    const { nodes, edges } = traverse({
-      graph: references,
+    const { nodes, edges } = await walkGraph(context, {
       roots,
+      maximum: LIMITS.graphNodesMaximum,
       direction: args.direction,
       depth: args.depth,
       edgeTypes: args.edgeTypes,

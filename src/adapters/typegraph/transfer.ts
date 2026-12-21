@@ -2,6 +2,7 @@ import { type Fault, LIMITS, type Resource } from "../../contracts.ts";
 import type { ImportReport } from "../../contracts/transfer.ts";
 import { planImport } from "../../engine/import.ts";
 import type { Installation } from "../../engine/installation.ts";
+import { type CallHooks, withDescriptors } from "../../engine/run-call.ts";
 import { openWorkspace } from "../../engine/workspace.ts";
 import { AppError } from "../../errors.ts";
 import type { GraphTransaction, RevisionRow } from "../../graph.ts";
@@ -11,17 +12,9 @@ import type {
   ExportSegment,
   ImportRequest,
 } from "../../store.ts";
-import type { CallHooks } from "./calls.ts";
+import { callTransactionOf } from "./calls.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
-import {
-  appendCommits,
-  everyLive,
-  originsOf,
-  readHead,
-  readRevision,
-  referrersOf,
-  revisionRows,
-} from "./log.ts";
+import { appendCommits, readRevision, revisionRows } from "./log.ts";
 import {
   advanceScope,
   checkCatalog,
@@ -118,27 +111,30 @@ const recordOf = (
 
 export async function runImport(
   tx: GraphTransaction,
-  input: CallHooks &
-    Readonly<{ installation: Installation; request: ImportRequest }>,
+  input: Readonly<{
+    installation: Installation;
+    hooks: CallHooks;
+    request: ImportRequest;
+  }>,
 ): Promise<Result<ImportReport, Fault>> {
-  const { installation, request, clock, mint } = input;
+  const { installation, request, hooks } = input;
+  const { clock, mint, beforeCommit } = hooks;
   const { catalog } = installation;
   const state = checkCatalog(await scopeState(tx), installation);
   if (!state.ok) return state;
   const at = clock().toISOString();
+  const { reader, model } = callTransactionOf(tx, installation);
   const planned = await planImport(
     {
-      open: () =>
-        openWorkspace({
-          catalog,
-          facts: { at, provenance: undefined, mint },
-          reader: {
-            head: (id) => readHead(tx, id),
-            referrers: (id) => referrersOf(tx, id),
-            live: () => everyLive(tx),
-            origins: () => originsOf(tx),
-          },
-        }),
+      attempt: (run) =>
+        run(
+          openWorkspace({
+            catalog,
+            facts: { at, provenance: undefined, mint },
+            model,
+            reader: withDescriptors(reader, installation),
+          }),
+        ),
       revision: (id, rev) => readRevision(tx, { id, rev }),
     },
     request,
@@ -154,6 +150,6 @@ export async function runImport(
     correlation: {},
   });
   await advanceScope(tx, last);
-  input.beforeCommit?.();
+  beforeCommit?.();
   return ok(report);
 }

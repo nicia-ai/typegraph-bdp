@@ -224,7 +224,10 @@ describe("the Markdown view of a body", () => {
       {
         id: { id: "t" },
         type: "Ticket",
-        authority: trackerPackage().distribution.authority,
+        authority: requireDefined(
+          trackerPackage().distribution.authority,
+          "tracker authority",
+        ),
         body: { title: "T", state: "open" },
       },
       { id: { id: "n" }, type: "note", body: { a: 1 } },

@@ -5,7 +5,6 @@ import {
   createTypeGraphStore,
   singleWriterTransactions,
 } from "../../src/adapters/typegraph.ts";
-import { REPLAY_RETENTION_MS } from "../../src/adapters/typegraph/replay.ts";
 import {
   LIMITS,
   type PageCursor,
@@ -14,6 +13,7 @@ import {
 } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
 import { graph } from "../../src/graph.ts";
+import { REPLAY_RETENTION_MS } from "../../src/replay-log.ts";
 import { requireDefined } from "../../src/result.ts";
 import type { BdpStore } from "../../src/store.ts";
 import {

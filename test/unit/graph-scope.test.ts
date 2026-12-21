@@ -39,10 +39,8 @@ import {
 import {
   accepting,
   bodyOf,
-  callPath,
   expectProblem,
   JSON_TYPE,
-  jsonRequest,
   SCOPE_URL,
   serve,
 } from "./http-fixture.ts";
@@ -62,6 +60,7 @@ const scopeOf = (
     store,
     package: identity,
     engine: "embedded",
+    access: "read",
     ...options,
   });
 
@@ -214,14 +213,15 @@ describe("the graph scope's package", () => {
       expect(fits({ vector: [1, 2], extra: {}, counts: {} })).toMatch(
         /at least 3/u,
       );
-      // A keyed record's JSON Schema names its keys, which no declaration
-      // can, so it widens to any value rather than refuse a stored one.
       expect(
         fits({ vector: [1, 2, 3], extra: {}, counts: { a: 0.5 } }),
-      ).toBeUndefined();
-      // Outside a relationship, a ref's target documents intent alone, so
-      // the endpoints lower to reference shape (RC7 bead-schema-wire-form).
+      ).toMatch(/counts\/a/u);
       const edge = schemaOf(scope, "tagged");
+      const managed = (type: string) => ({
+        kind: "link",
+        relationship: { authority: identity.authority, type },
+        compact: true,
+      });
       expect(
         edge.kind === "record" ?
           edge.properties.map(({ name, type, required }) => ({
@@ -233,10 +233,10 @@ describe("the graph scope's package", () => {
       ).toStrictEqual([
         {
           name: "source",
-          type: { kind: "union", options: [{ kind: "ref" }, { kind: "ref" }] },
+          type: managed("tagged_source"),
           required: true,
         },
-        { name: "target", type: { kind: "ref" }, required: true },
+        { name: "target", type: managed("tagged_target"), required: true },
         { name: "w", type: { kind: "scalar", of: "number" }, required: true },
       ]);
     } finally {
@@ -351,7 +351,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
     });
   });
 
-  it("offers reads alone: no pinned revision, history, log, transfer or Call", async () => {
+  it("offers a read-only scope its safe operations alone, and no revisions", async () => {
     await withStore(seeded(engine.open), async (store) => {
       const scope = scopeOf(store);
       expect(scope.capabilities).toStrictEqual({
@@ -360,7 +360,14 @@ describe.each(engines)("the graph scope on $name", (engine) => {
           revisionModel: "unversioned",
           idModel: "reusable",
         },
-        basis: { show: {}, list: { maxLimit: 200 }, types: {}, operations: {} },
+        basis: {
+          show: {},
+          list: { maxLimit: 200 },
+          types: {},
+          operations: {},
+          export: { history: false },
+          call: {},
+        },
       });
       const { send } = serve({ store: scope });
       await expectProblem(await send("Person/alice?revision=r"), {
@@ -370,8 +377,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
       for (const [path, init] of [
         ["Person/alice/-/revisions", {}],
         ["-/changes", {}],
-        ["-/export", {}],
-        [callPath("list"), jsonRequest({ arguments: {} })],
+        ["-/import", { method: "POST" }],
       ] as const)
         await expectProblem(await send(path, init), {
           status: 501,
@@ -381,8 +387,17 @@ describe.each(engines)("the graph scope on $name", (engine) => {
         await send("-/operations", accepting(JSON_TYPE)),
         z.array(resourceSchema),
       );
-      expect(operations.map(({ id }) => id.id)).toStrictEqual([
+      expect(
+        operations.map(({ id }) => id.id).toSorted(compareCodePoints),
+      ).toStrictEqual([
+        "sys/packages/core/export",
+        "sys/packages/core/list",
         "sys/packages/core/show",
+        "sys/packages/stdlib/count",
+        "sys/packages/stdlib/graph",
+        "sys/packages/stdlib/groupCount",
+        "sys/packages/stdlib/query",
+        "sys/packages/stdlib/search",
       ]);
       expect(operations[0]?.id.rev).toBeUndefined();
     });

@@ -1,12 +1,8 @@
 import { asNodeId } from "@nicia-ai/typegraph";
 
-import type { Fault } from "../../contracts.ts";
-import {
-  type IdempotencyKey,
-  type Reply,
-  replySchema,
-} from "../../contracts/calls.ts";
-import { type CallContract, callContractSchema } from "../../engine/call.ts";
+import { replySchema } from "./contracts/calls.ts";
+import { callContractSchema } from "./engine/call.ts";
+import type { ReplayLog } from "./engine/run-call.ts";
 import {
   compositeId,
   type GraphTransaction,
@@ -15,12 +11,23 @@ import {
   type ReplayPart,
   replayPartProps,
   replayProps,
-} from "../../graph.ts";
-import { parseJsonWith } from "../../parsing.ts";
-import { err, ok, type Result } from "../../result.ts";
+} from "./graph.ts";
+import { parseJsonWith } from "./parsing.ts";
+import { err, ok } from "./result.ts";
 
-// What each accepted key was bound to, and the one reply it earned. The record
-// commits with the Call's effects, so a key either replays or never ran.
+// Saved replies in the two node kinds src/graph.ts defines for them, in this
+// provider's own graph or in one a user exposes. A record commits with its
+// Call's effects, so a key either replays or never ran.
+
+// The part of a transaction that reaches those two kinds.
+export type ReplayTransaction = Readonly<{
+  nodes: Pick<GraphTransaction["nodes"], "BdpReplay" | "BdpReplayPart">;
+}>;
+
+export const replayLogOf = (tx: ReplayTransaction): ReplayLog => ({
+  saved: (key) => savedCall(tx, key),
+  save: (input) => saveCall(tx, input),
+});
 
 // A part stays well under the 2 MB a Durable Object row can hold, even when
 // every character needs escaping.
@@ -32,17 +39,10 @@ const EXPIRY_BATCH = 20;
 
 const replayNode = (key: string) => asNodeId<typeof Replay>(key);
 
-export type SavedCall = Readonly<{
-  fingerprint: string;
-  contract: CallContract;
-  // A fault when the complete reply can no longer be read back.
-  reply: () => Promise<Result<Reply, Fault>>;
-}>;
-
-export async function savedCall(
-  tx: GraphTransaction,
+async function savedCall(
+  tx: ReplayTransaction,
   key: string,
-): Promise<SavedCall | undefined> {
+): ReturnType<ReplayLog["saved"]> {
   const node = await tx.nodes.BdpReplay.getById(replayNode(key));
   if (node === undefined) return undefined;
   const record = nodeProps(replayProps, node);
@@ -70,15 +70,9 @@ export async function savedCall(
   };
 }
 
-export async function saveCall(
-  tx: GraphTransaction,
-  input: Readonly<{
-    key: IdempotencyKey;
-    fingerprint: string;
-    contract: CallContract;
-    reply: Reply;
-    now: number;
-  }>,
+async function saveCall(
+  tx: ReplayTransaction,
+  input: Parameters<ReplayLog["save"]>[0],
 ): Promise<void> {
   const { key, fingerprint, contract, reply, now } = input;
   await forgetExpired(tx, now);
@@ -104,7 +98,10 @@ export async function saveCall(
     );
 }
 
-async function forgetExpired(tx: GraphTransaction, now: number): Promise<void> {
+async function forgetExpired(
+  tx: ReplayTransaction,
+  now: number,
+): Promise<void> {
   const expired = await tx.nodes.BdpReplay.find({
     where: (row) => row.acceptedAt.lt(now - REPLAY_RETENTION_MS),
     limit: EXPIRY_BATCH,

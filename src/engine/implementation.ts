@@ -12,6 +12,7 @@ import type { WriteAction } from "../domain/packages/descriptors.ts";
 import type { Distribution } from "../domain/packages/distribution.ts";
 import type { PackageExtension } from "../domain/packages/extension.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
+import type { TypeKeys } from "./presenting.ts";
 
 // What carries out an installed operation. Every implementation runs inside
 // the one transaction of its Call, over a view that includes what the Call has
@@ -33,9 +34,12 @@ export type OperationContext = Readonly<{
   // was created. A write stages a new one, so an operation asks again after it.
   view: () => Promise<ComputedView>;
   // Every current resource, installed descriptors included, as a read shows it.
-  resources: () => Promise<ReadonlyArray<LiveResource>>;
+  // An operation that names the types it is about may still be given others.
+  resources: (types?: TypeKeys) => Promise<ReadonlyArray<LiveResource>>;
   // One resource or tombstone as it now stands.
   read: (id: string) => Promise<Resource | undefined>;
+  // The owners whose bodies may refer to an identity.
+  referrers: (id: string) => Promise<ReadonlyArray<string>>;
   // Core's writes, dispatched by type exactly as a Call of them is.
   create: (args: Metadata) => Promise<Settlement>;
   update: (args: Metadata) => Promise<Settlement>;

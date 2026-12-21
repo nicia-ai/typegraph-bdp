@@ -55,25 +55,28 @@ absent. Three stores implement it:
 | Store | Scope |
 | --- | --- |
 | `src/adapters/typegraph.ts` | Versioned, permanent IDs, every intrinsic, Core and Stdlib operations, the built-in Annotation, Issue and Memory packages, host packages; on SQLite, PGlite, PostgreSQL or a Durable Object |
-| `src/adapters/graph-scope.ts` | Any TypeGraph graph, read-only and unversioned; nodes and edges as `{kind}/{key}`, under a package generated from the graph's Zod schemas |
+| `src/adapters/graph-scope.ts` | Any TypeGraph graph, read-only or writable, unversioned; nodes and edges as `{kind}/{key}`, under a package generated from the graph's Zod schemas |
 | `src/adapters/nicia.ts` | A Nicia Brain's records by point read, read-only and unversioned; opens only once the Brain address resolves to its configured ID |
 
 ## The engine
 
-`src/engine/` is shared by every TypeGraph backend.
+`src/engine/` is shared by every scope. A scope supplies a transaction (`CallTransaction` in `run-call.ts`) and says what
+it offers (`Offer` in `installation.ts`); the engine does the rest.
 
 | Module | Responsibility |
 | --- | --- |
-| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages; `reflect` the descriptors of a read-only scope |
-| `call.ts` | Dispatch a Call: bind and check its arguments against the signature, run the operation, check its result |
+| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages, withholding what the scope's `Offer` leaves out |
+| `run-call.ts` | One Call as one transaction over any scope: key lookup, dispatch, and its effects, record and saved reply kept together or not at all |
+| `call.ts` | Carry out a dispatched Call: bind and check its arguments against the signature, run the operation, check its result |
 | `guards.ts` | Test a write's guards against the resource as a read in its transaction would show it |
 | `core-writes.ts` | Core create and update: type resolution, edits, guards, protected members, managed relationships |
 | `core-delete.ts` | Core delete, its preview, and consent for the resources that retire with the target |
 | `implementation.ts` | The context a host operation runs in, inside its Call's transaction, over staged state |
 | `graph-policy.ts` | Uniqueness, acyclicity, `restrict` and package invariants over the graph a transaction would leave, and what retires with a target |
-| `workspace.ts` | What one transaction has read and staged; nothing reaches storage until it is accepted |
+| `workspace.ts` | What one transaction has read and staged. Nothing reaches a log-backed store until it is accepted; a graph scope writes as it stages and is rolled back |
 | `presenting.ts` | Show stored resources as one read serves them, with link sources and computed properties from that read's snapshot |
 | `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
+| `walk.ts` | Stdlib's graph, read outward from its roots one resource at a time |
 | `import.ts` | Plan a whole backup against the destination, all or nothing |
 
 `src/domain/packages/` turns a distribution into installed types and operations: name resolution, refinement, managed
@@ -115,8 +118,8 @@ Every TypeGraph backend runs the graph in `src/graph.ts` and one commit path.
 | --- | --- |
 | `typegraph/state.ts` | The scope row every transaction starts from, and the descriptors the scope has served |
 | `typegraph/log.ts` | The append-only revision log; a revision's ordinal is its change event's place in the log |
-| `typegraph/calls.ts` | One Call is one transaction: key lookup, argument check, staged run, and its frames, effects and replay record written together |
-| `typegraph/replay.ts` | The reply each idempotency key earned, retained for `REPLAY_RETENTION_MS` and swept by later keyed Calls |
+| `typegraph/calls.ts` | The scope log as a Call's transaction: its frames and the revisions it commits |
+| `../replay-log.ts` | The reply each idempotency key earned, retained for `REPLAY_RETENTION_MS` and swept by later keyed Calls |
 | `typegraph/cursor.ts` | Signed cursors bound to the scope, the read and its cut |
 | `typegraph/transfer.ts` | Export at a cut, and restore |
 | `typegraph/sqlite.ts`, `pglite.ts`, `postgres.ts`, `durable-object.ts` | Open each backend, admit one writer at a time, and classify faults (PostgreSQL's as upstream) |
@@ -126,6 +129,23 @@ The change log is the revision log read in ordinal order, so no separate event i
 so each backend admits one writer at a time and reads from one snapshot. SQLite has one writer slot and PGlite one
 session; on PostgreSQL each write takes a scope-wide `pg_advisory_xact_lock` before its first read. Opening a store
 takes a session lock too, because TypeGraph creates its tables with `CREATE TABLE IF NOT EXISTS`.
+
+## The graph scope
+
+| Module | Responsibility |
+| --- | --- |
+| `graph-scope/port.ts` | The structural part of a TypeGraph store it needs, which any typed store satisfies |
+| `graph-scope/package.ts`, `json-schema.ts` | Which kinds are exposed, and the package that declares them |
+| `graph-scope/reader.ts`, `records.ts` | Records as resources, each under its own kind, read at one snapshot |
+| `graph-scope/writer.ts` | One staged resource written through TypeGraph's collections, and its refusals as BDP faults |
+| `graph-scope/transactions.ts` | Serializable writes, bounded retry of a lost race, and undoing a refused Call |
+
+It writes each resource as it is staged, since only the graph knows whether its constraints hold. A Call that does not
+succeed is therefore rolled back, and the reply its key earned is saved in a second transaction. A crash between the two
+loses only the saved refusal, so a retry runs again.
+
+A deleted edge's key cannot be used again, because TypeGraph revives nodes but not edges. A node joined by an edge the
+scope does not expose cannot be deleted through it.
 
 ## Invariants across layers
 

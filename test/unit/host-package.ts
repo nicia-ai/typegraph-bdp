@@ -9,7 +9,7 @@ import type {
   HostPackage,
   Implementation,
 } from "../../src/engine/implementation.ts";
-import { install } from "../../src/engine/installation.ts";
+import { install, VERSIONED_OFFER } from "../../src/engine/installation.ts";
 import set1 from "../../src/packages/set1.json" with { type: "json" };
 import { ok, requireDefined } from "../../src/result.ts";
 
@@ -200,4 +200,4 @@ export const trackerPackage = (
   });
 
 export const catalogOf = (...packages: ReadonlyArray<HostPackage>): Catalog =>
-  install({ packages }).catalog;
+  install({ offer: VERSIONED_OFFER, packages }).catalog;

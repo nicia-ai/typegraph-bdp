@@ -8,6 +8,7 @@ import { memberOf } from "../../domain/json.ts";
 import type {
   Invariant,
   PackageExtension,
+  RetiresWith,
 } from "../../domain/packages/extension.ts";
 import { ANNOTATION_TARGET, COMMENT, LABEL } from "./types.ts";
 
@@ -71,7 +72,10 @@ const sharedTarget: Invariant = (comment, view) => {
       };
 };
 
+const withTarget: RetiresWith = ({ property }) =>
+  property === ANNOTATION_TARGET;
+
 export const annotationRules: PackageExtension = {
   invariants: { Label: uniqueLabel, Comment: sharedTarget },
-  retiresWith: { Label: ANNOTATION_TARGET, Comment: ANNOTATION_TARGET },
+  retiresWith: { Label: withTarget, Comment: withTarget },
 };

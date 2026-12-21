@@ -9,13 +9,26 @@
       },
       "basis": {
         "show": {},
-        "list": { "maxLimit": 200 },
-        "revisions": { "maxLimit": 200 },
-        "changes": { "sse": true, "tracing": true },
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
         "types": {},
         "operations": {},
-        "export": { "history": true, "continuation": true },
-        "import": { "history": true, "atomic": true },
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
         "call": {}
       }
     },
@@ -92,13 +105,26 @@
       },
       "basis": {
         "show": {},
-        "list": { "maxLimit": 200 },
-        "revisions": { "maxLimit": 200 },
-        "changes": { "sse": true, "tracing": true },
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
         "types": {},
         "operations": {},
-        "export": { "history": true, "continuation": true },
-        "import": { "history": true, "atomic": true },
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
         "call": {}
       }
     },
@@ -177,13 +203,26 @@
       },
       "basis": {
         "show": {},
-        "list": { "maxLimit": 200 },
-        "revisions": { "maxLimit": 200 },
-        "changes": { "sse": true, "tracing": true },
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
         "types": {},
         "operations": {},
-        "export": { "history": true, "continuation": true },
-        "import": { "history": true, "atomic": true },
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
         "call": {}
       }
     },
@@ -261,13 +300,26 @@
       },
       "basis": {
         "show": {},
-        "list": { "maxLimit": 200 },
-        "revisions": { "maxLimit": 200 },
-        "changes": { "sse": true, "tracing": true },
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
         "types": {},
         "operations": {},
-        "export": { "history": true, "continuation": true },
-        "import": { "history": true, "atomic": true },
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
         "call": {}
       }
     },
@@ -345,7 +397,11 @@
         "revisionModel": "unversioned",
         "idModel": "reusable"
       },
-      "basis": { "show": {}, "types": {}, "operations": {} }
+      "basis": {
+        "show": {},
+        "types": {},
+        "operations": {}
+      }
     },
     "operations": ["core/show"],
     "limits": {}
@@ -360,12 +416,35 @@
       },
       "basis": {
         "show": {},
-        "list": { "maxLimit": 200 },
+        "list": {
+          "maxLimit": 200
+        },
         "types": {},
-        "operations": {}
+        "operations": {},
+        "export": {
+          "history": false
+        },
+        "import": {
+          "history": false,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "operations": ["core/show"],
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/groupCount",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {}
   }
 }

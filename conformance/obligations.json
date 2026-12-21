@@ -24,9 +24,10 @@
       "status": "partial",
       "evidence": [
         "suite.call-reply",
-        "wire-regressions.preserves-value-accepted-decimal-wire"
+        "wire-regressions.preserves-value-accepted-decimal-wire",
+        "suite.round-trip"
       ],
-      "reason": "The parser's refusal of number tokens it cannot preserve is property-tested and a small body round-trips through create and show. No test round-trips a large integer, nested values or resource metadata through a write and a read."
+      "reason": "Nested bodies, the largest safe integer and arbitrary text round-trip through create and show. No test round-trips resource metadata."
     },
     {
       "id": "rev-opaque",
@@ -323,7 +324,8 @@
         "suite.list-window",
         "storage.lists-every-current-resource-once",
         "http.lists-current-resources-after-id",
-        "graph-scope.lists-each-once-in-code"
+        "graph-scope.lists-each-once-in-code",
+        "graph-scope.serves-subclass-once"
       ]
     },
     {
@@ -454,7 +456,7 @@
       "status": "partial",
       "evidence": [
         "suite.operations-index",
-        "graph-scope.offers-reads-alone-no-pinned",
+        "graph-scope.offers-safe-operations-alone",
         "http.indexes-installed-types-operations-markdown"
       ],
       "reason": "406 for an unavailable encoding on /-/operations and the exclusion of transient operations are not tested."
@@ -512,12 +514,12 @@
       "lines": [1099, 1101],
       "sha256": "5efcc7f86f966697b402203791de30ed1379a0c0709144ee6f8a0e191b2b3d44",
       "requires": ["basis:call"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "suite.call-reply",
-        "http.replies-with-outcome-replays-whole"
-      ],
-      "reason": "200 with the created value in the success outcome is tested. The absence of Location is not asserted."
+        "http.replies-with-outcome-replays-whole",
+        "suite.round-trip"
+      ]
     },
     {
       "id": "call-local-scope",
@@ -525,12 +527,13 @@
       "lines": [1103, 1115],
       "sha256": "0c354eefecd08556534a9c5e88a0708a5afcdf413ee3cb571c6e224c72907447",
       "requires": ["basis:call"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "package-installation.offers-sequence-only-in-formats",
-        "core-writes.refuses-arguments-signature-does-not"
-      ],
-      "reason": "Installation refuses a scope parameter and unknown arguments are refused before dispatch, but no test sends arguments.scope (or null) or a Core read or write target in another scope."
+        "core-writes.refuses-arguments-signature-does-not",
+        "suite.call-arguments",
+        "suite.write-refusals"
+      ]
     },
     {
       "id": "call-atomic-guard",
@@ -541,9 +544,11 @@
       "status": "partial",
       "evidence": [
         "suite.update-guard",
-        "resource-lifecycle.decides-every-state-command-tla"
+        "resource-lifecycle.decides-every-state-command-tla",
+        "suite.write-refusals",
+        "suite.unversioned-guard"
       ],
-      "reason": "The transition table maps a failed precondition or ifAbsent to precondition-failed, and a stale ifRevision answers 412 over HTTP. A failed precondition over HTTP and the atomicity of the check against a concurrent writer are not tested in citable tests (only the CommitRace TLA+ trace)."
+      "reason": "A failed precondition answers a 412 Reply, and an unversioned scope refuses ifRevision before dispatch. No test races a guarded write against another writer over HTTP."
     },
     {
       "id": "call-credential-terminates",
@@ -580,9 +585,10 @@
         "suite.call-input",
         "http.refuses-malformed-key-before-anything",
         "http.refuses-repeated-member-before-anything",
-        "core-writes.refuses-arguments-signature-does-not"
+        "core-writes.refuses-arguments-signature-does-not",
+        "suite.call-arguments"
       ],
-      "reason": "Not tested: an explicit null key, missing or array arguments, duplicate names inside arguments, application of a declared parameter default, and an explicit null against a non-nullable type."
+      "reason": "Not tested: application of a declared parameter default."
     },
     {
       "id": "call-jsonl-input",
@@ -603,8 +609,8 @@
       "lines": [1210, 1212],
       "sha256": "ac7caf70b50dd7ad0311f42c75b3d1f54332abbc47b43bcc6acd24f69b7417c5",
       "requires": ["basis:call"],
-      "status": "gap",
-      "reason": "No test sends service-only facts (committedAt, inception, a principal basis) in caller provenance. The strict callerProvenanceSchema would refuse them with 400 malformed-request."
+      "status": "covered",
+      "evidence": ["suite.call-arguments"]
     },
     {
       "id": "reply-outcome-from-signature",
@@ -625,8 +631,9 @@
       "lines": [1251, 1290],
       "sha256": "bd07928e33355456d0e48fd61df59d92159764efcf73d756d505d6a6f7c89451",
       "requires": ["basis:call"],
-      "status": "gap",
-      "reason": "Defect: an upstream (PostgreSQL) failure during a dispatched Call escapes the transaction and is answered by serverFailure as a bare 502 Problem, not a fault Reply (src/http/handler.ts:47, src/http/responses.ts:45). No test exercises an upstream error after dispatch."
+      "status": "partial",
+      "reason": "An upstream failure during a dispatched Call settles as an upstream-failure Reply with status 502 and keeps nothing. No installed operation calls a service whose errors could match a failure it declares.",
+      "evidence": ["interrupted-call.settles-upstream-failure"]
     },
     {
       "id": "outcome-open-non-domain-arms",
@@ -712,7 +719,8 @@
         "suite.call-replay",
         "storage.forgets-key-only-after-window",
         "storage.rolls-back-every-effect-frame",
-        "worker.replays-keyed-call-resumes-log"
+        "worker.replays-keyed-call-resumes-log",
+        "graph-scope.replays-refusals"
       ],
       "reason": "Replay, refusal of conflicting reuse, the retention window, rollback of a failed key and replay across Durable Object eviction are tested. Binding the key to the authenticated caller (keys are scope-wide), equivalence under member reordering and omitted metadata, a keyed JSONL upload, and replay after the operation's upgrade or removal are not."
     },
@@ -749,15 +757,16 @@
       "lines": [1506, 1512],
       "sha256": "af0871025f202bd6768094a78cac848590762b28a1885d24683d52c615e8c63f",
       "requires": ["basis:export"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "suite.export",
         "http.streams-whole-backup-that-imports",
         "http.refuses-backup-with-no-opening",
         "http.refuses-backup-with-miscount",
-        "http.refuses-backup-with-unended-line"
-      ],
-      "reason": "A duplicate opening or closing record and a record after the closing record are not tested."
+        "http.refuses-backup-with-unended-line",
+        "suite.import-refusals",
+        "suite.export-snapshot"
+      ]
     },
     {
       "id": "export-change-position",
@@ -765,8 +774,9 @@
       "lines": [1514, 1520],
       "sha256": "df6cb8f987da4268d7fbbf120461c8db8ee21edd03a39d05f6026be6568e976f",
       "requires": ["basis:export"],
-      "status": "gap",
-      "reason": "No citable test checks changeOrdinal; only the Pagination TLA+ trace reads it. The export opening sets it to the cut's log ordinal (src/adapters/typegraph/transfer.ts:90)."
+      "status": "partial",
+      "reason": "A scope without a change log omits changeOrdinal and one with a log supplies it. That it equals the log's position at the snapshot is read only by the Pagination TLA+ trace.",
+      "evidence": ["suite.export-snapshot"]
     },
     {
       "id": "export-snapshot",
@@ -807,7 +817,8 @@
         "import.commits-nothing-under-fail-everything",
         "import.reports-what-current-state-would",
         "import.round-trips-whole-history-deletions",
-        "suite.import"
+        "suite.import",
+        "suite.import-history"
       ],
       "reason": "Not tested: a history record reusing an existing pin with different stored state reported as a conflict, and that a dry run reserves no ID."
     },
@@ -817,14 +828,14 @@
       "lines": [1598, 1600],
       "sha256": "0b6ffe79ccc1b5328fc27dadfba00f7bd59085d25d793bf21e1eb1918a9833e9",
       "requires": ["basis:import"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "suite.import",
         "http.refuses-backup-with-blank-line",
         "import.commits-nothing-under-fail-everything",
-        "import.refuses-history-file-whose-commits"
-      ],
-      "reason": "415 for a non-JSONL upload to the import route is not tested."
+        "import.refuses-history-file-whose-commits",
+        "suite.import-refusals"
+      ]
     },
     {
       "id": "import-current-counts",
@@ -837,7 +848,8 @@
         "import.reports-what-current-state-would",
         "import.commits-nothing-under-fail-everything",
         "import.round-trips-whole-history-deletions",
-        "suite.import"
+        "suite.import",
+        "graph-scope.imports-whole-file"
       ]
     },
     {
@@ -849,7 +861,8 @@
       "requires": ["basis:import.history"],
       "evidence": [
         "suite.import",
-        "import.round-trips-whole-history-deletions"
+        "import.round-trips-whole-history-deletions",
+        "suite.import-history"
       ],
       "reason": "A restore, a revival and an identical replay are tested. Counts after a skipped transaction, under a dry run and on a refused file are not."
     },
@@ -928,7 +941,7 @@
       "status": "covered",
       "evidence": [
         "suite.capabilities",
-        "graph-scope.offers-reads-alone-no-pinned",
+        "graph-scope.offers-safe-operations-alone",
         "nicia.offers-show-alone-brain-key"
       ]
     },
@@ -948,7 +961,7 @@
         "suite.capabilities",
         "suite.unversioned-pin",
         "http.answers-capability-this-scope-lacks",
-        "graph-scope.offers-reads-alone-no-pinned",
+        "graph-scope.offers-safe-operations-alone",
         "nicia.offers-show-alone-brain-key"
       ]
     },
@@ -1010,9 +1023,10 @@
         "query-language.matches-absence",
         "query-language.matches-negation",
         "query-language.matches-everything-when-empty-requires",
-        "query-language.matches-envelope-member"
+        "query-language.matches-envelope-member",
+        "suite.list-bounds"
       ],
-      "reason": "Filter semantics are tested on the compiled filter, not through core/list. No Call of core/list checks that retired resources are excluded, that explicit sort keys apply before the limit, or that no match yields [] or an empty stream."
+      "reason": "Filters, sort keys applied before the limit and an empty result are tested through a Call. That a Call of core/list excludes retired resources is not."
     },
     {
       "id": "core-list-field-cost",
@@ -1020,8 +1034,8 @@
       "lines": [287, 301],
       "sha256": "b872dcc8a83b0f872ade5170d61777b435158cf12cbbffb8f3c4545979e0923f",
       "requires": ["operation:core/list"],
-      "status": "gap",
-      "reason": "No test checks that the installed list operation advertises no filterFields or sortFields, or that no path is refused on field-cost grounds. The implementation never refuses on cost."
+      "status": "covered",
+      "evidence": ["suite.list-bounds"]
     },
     {
       "id": "core-list-computed-order",
@@ -1038,8 +1052,9 @@
       "lines": [309, 322],
       "sha256": "040e12f1e437a196a215bad178afb538adf6d1aed7dcbf4a4c5938183ed08453",
       "requires": ["operation:core/list"],
-      "status": "gap",
-      "reason": "No test calls core/list with a negative limit, a limit above maxLimit, or an unbounded request whose result exceeds maxLimit. src/engine/reads.ts refuses the first two before dispatch and faults limit-exceeded for the third."
+      "status": "partial",
+      "reason": "Negative, fractional and excessive limits are refused before dispatch. An unbounded request whose result exceeds maxLimit is not tested.",
+      "evidence": ["suite.list-bounds"]
     },
     {
       "id": "core-export-binding",
@@ -1047,14 +1062,14 @@
       "lines": [335, 341],
       "sha256": "1bb3cdb4a21a99bba92edc236d1dbd6e687359dbf13feef7552bef183cc7c374",
       "requires": ["operation:core/export"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "suite.export",
         "http.streams-whole-backup-that-imports",
         "http.buffers-limited-segment-behind-link",
-        "suite.export-pages"
-      ],
-      "reason": "No test checks that a Call of core/export is refused. Verifying the closing record before reporting success binds the client."
+        "suite.export-pages",
+        "suite.bound-operations"
+      ]
     },
     {
       "id": "core-import-binding",
@@ -1062,13 +1077,13 @@
       "lines": [355, 363],
       "sha256": "492820b76629f5b91383222e68d96942e1379f738a8dc4c9d54a93794eec0018",
       "requires": ["operation:core/import"],
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "suite.import",
         "http.streams-whole-backup-that-imports",
-        "import.reports-what-current-state-would"
-      ],
-      "reason": "No test checks that a Call of core/import is refused before dispatch. Reconciling an interrupted upload binds the client."
+        "import.reports-what-current-state-would",
+        "suite.bound-operations"
+      ]
     },
     {
       "id": "write-scope",
@@ -1076,8 +1091,9 @@
       "lines": [371, 376],
       "sha256": "762068512d4c7c1fa0d25b248212c78d219713e8b791b5fe33eeb758b744ca73",
       "requires": ["operation:core/create"],
-      "status": "gap",
-      "reason": "No test addresses an update or delete at a target in another scope, or stores a foreign reference in a body. targetSchema (src/contracts/calls.ts:118-124) refuses a scoped target."
+      "status": "partial",
+      "reason": "A target in another scope is refused before dispatch. No test stores a foreign reference in a body.",
+      "evidence": ["suite.write-refusals"]
     },
     {
       "id": "write-atomic",
@@ -1102,9 +1118,12 @@
       "lines": [398, 410],
       "sha256": "e4c725c3c65bc20f1797c7406dd891c9165e582f5c00c78bf9eef16756678bdd",
       "requires": ["operation:core/update|operation:core/delete"],
-      "status": "partial",
-      "evidence": ["suite.update-guard"],
-      "reason": "No test reads the limits published on update and delete (ifAbsent, ifRevision and precondition all true) or checks that a failed precondition returns a 412 Reply. Every guard is supported, so the 501 refusal is vacuous."
+      "status": "covered",
+      "evidence": [
+        "suite.update-guard",
+        "suite.write-refusals",
+        "suite.unversioned-guard"
+      ]
     },
     {
       "id": "write-type-resolution",
@@ -1151,9 +1170,10 @@
         "suite.call-reply",
         "suite.call-fault-status",
         "core-writes.refuses-service-s-own-identities",
-        "core-writes.fills-creation-defaults-names-authority"
+        "core-writes.fills-creation-defaults-names-authority",
+        "suite.round-trip"
       ],
-      "reason": "No test creates with requestedId omitted, creates at a retired ID (that refusal is tested only on the pure transition), or validates a create that omits the body."
+      "reason": "Allocation of an omitted ID is tested. A create at a retired ID is tested only on the pure transition, and one that omits the body is not tested."
     },
     {
       "id": "write-type-change",
@@ -1183,7 +1203,8 @@
         "edits.applies-all-operations-or-none",
         "core-writes.checks-what-caller-wrote-before",
         "core-writes.refuses-member-only-service-writes",
-        "suite.update-guard"
+        "suite.update-guard",
+        "graph-scope.writes-application-records"
       ],
       "reason": "Edit semantics are tested on applyEdit directly. Through a Call, no test refuses a managed-field assignment on revival, an edit addressing a computed property on update, or final metadata that is not a record."
     },
@@ -1197,9 +1218,10 @@
       "evidence": [
         "import.round-trips-whole-history-deletions",
         "resource-lifecycle.decides-every-state-command-tla",
-        "resource-lifecycle.carries-resource-each-transition-starts"
+        "resource-lifecycle.carries-resource-each-transition-starts",
+        "suite.write-refusals"
       ],
-      "reason": "Defect: ifAbsent combined with ifRevision, precondition or no upsert is refused after dispatch, as a 400 Reply fault from the updateArgumentsSchema refine (src/contracts/calls.ts:138-145, reached at src/engine/core-writes.ts:283), not as a bare Problem before dispatch. No Call test checks ifAbsent on a live target, a typeless upsert, JSON Patch without a live target, or a revival's inception, createdAt and cleared state."
+      "reason": "Untested through a Call: ifAbsent on a live target, a typeless upsert, JSON Patch without a live target, and a revival's inception, createdAt and cleared state."
     },
     {
       "id": "write-delete",
@@ -1214,7 +1236,8 @@
         "suite.tombstone",
         "annotation.cascade",
         "annotation.restricted-cascade",
-        "annotation.limit"
+        "annotation.limit",
+        "graph-scope.follows-delete-policy"
       ],
       "reason": "Deletion policy belongs to the built-in packages, and none of their types registers a delete, so running one once per resource is not exercised. Per-resource permission to delete does not exist here."
     },
@@ -1303,7 +1326,8 @@
         "suite.call-replay",
         "storage.forgets-key-only-after-window",
         "storage.rolls-back-every-effect-frame",
-        "worker.replays-keyed-call-resumes-log"
+        "worker.replays-keyed-call-resumes-log",
+        "graph-scope.refuses-unsaved-key"
       ],
       "reason": "No test binds a key to the authenticated caller, replays a result under another response format, or refuses an unrecoverable result with 503."
     },
@@ -1439,8 +1463,12 @@
       "source": "model.lumen.md",
       "lines": [188, 231],
       "sha256": "9efc19e11faf40ce7ba2af3d618e88bd963a427d0c9dbd1865def22da454e7fe",
-      "status": "gap",
-      "reason": "Defect: generators here widen types they cannot represent. The graph scope turns JSON Schema with propertyNames, $ref, allOf, not or prefixItems into `any` (src/adapters/graph-scope/package.ts:221-233). It also silently drops keywords it does not read and any pattern its matcher refuses (package.ts:206-218, 303-318). The test 'describes embeddings, open records and the endpoints of an edge' asserts this widening for a z.record. The installer widens too: a bead type or relationship body that declares typed additionalProperties is reflected as a plain open record, and extra keys of any type are accepted (src/domain/packages/catalog.ts:228, lowering.ts:238, relationships.ts:162). Probed: `{additionalProperties:{type:string}}` admits `{extra:5}`. The Distribution language has no JsonType declaration form, so neither path can emit a faithful `json-type`."
+      "status": "partial",
+      "reason": "The graph scope publishes a kind's $ref, keyed records and enums as declarations. Its allOf and not, tuple positions and any pattern its matcher refuses are widened, because the Distribution language declares no json-type.",
+      "evidence": [
+        "graph-scope.describes-embeddings-open-records-endpoints",
+        "package-installation.refuses-typed-extra-members"
+      ]
     },
     {
       "id": "relationship-definition",
@@ -1536,9 +1564,12 @@
         "schema-values.coerces-nothing-fills-nothing-in",
         "package-installation.refuses-facet-another-scalar",
         "package-installation.refuses-inverted-bound",
-        "core-writes.refuses-target-another-type"
+        "core-writes.refuses-target-another-type",
+        "package-installation.refuses-optional-set-key",
+        "package-installation.refuses-absent-set-key",
+        "package-installation.refuses-typed-extra-members"
       ],
-      "reason": "Defect: a set's `on` keys are never checked, so unknown or optional element properties are accepted as keys (src/domain/packages/lowering.ts:301-307; probed). A bead body with typed additionalProperties admits extra keys of any type (catalog.ts:228, lowering.ts:238). Untested: refusing empty unions, empty or payload-redeclaring DUs, and reporting an opaque schema that cannot be evaluated instead of substituting `any`."
+      "reason": "Untested: refusing empty unions, empty or payload-redeclaring DUs, and reporting an opaque schema that cannot be evaluated instead of substituting `any`."
     },
     {
       "id": "type-refinement",
@@ -1621,21 +1652,22 @@
       "status": "partial",
       "evidence": [
         "package-installation.reflects-every-member-ancestry-package",
-        "suite.types-index"
+        "suite.types-index",
+        "graph-scope.derives-authority"
       ],
-      "reason": "Not implemented: an authority-less package cannot be installed, because the distribution schema requires `authority` (src/domain/packages/distribution.ts:172), so no authority is supplied from the installation. Untested: `packageAuthority` and `memberName` on served Operation descriptors, and a local binding that changes the address."
+      "reason": "An omitted authority is derived from the definition, and a changed definition gets another. A local binding that changes the address is not tested."
     },
     {
       "id": "operation-is-resource",
       "source": "model.lumen.md",
       "lines": [566, 568],
       "sha256": "e9e3281e90b4165f410c540463693ae464719383357c0584b62723ff239c4c5e",
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "suite.operations-index",
-        "package-installation.reflects-every-member-ancestry-package"
-      ],
-      "reason": "No test GETs an Operation at its own installed ID; only the operations index and the installed descriptor set are checked."
+        "package-installation.reflects-every-member-ancestry-package",
+        "suite.operation-descriptors"
+      ]
     },
     {
       "id": "operation-effect-markers",
@@ -1713,8 +1745,12 @@
       "lines": [693, 726],
       "sha256": "9a3f92422d68c2fcabe01e13f814f7bf34aa0df23e2757e90a5195bf579872e6",
       "status": "partial",
-      "evidence": ["suite.types-index", "suite.operations-index"],
-      "reason": "Whole-representation agreement is checked only between BeadType point reads and their index, and between the JSON and JSONL operations index. No test compares an Operation's point read with its discovery entry or checks `limitsFor`/`limits` there. Untested: that an Operation's revision changes when its limits change."
+      "evidence": [
+        "suite.types-index",
+        "suite.operations-index",
+        "suite.operation-descriptors"
+      ],
+      "reason": "Point reads equal the index entry and limits come with limitsFor. That limitsFor names the defining package version is not checked."
     },
     {
       "id": "operation-limits-call",
@@ -1722,8 +1758,13 @@
       "lines": [728, 751],
       "sha256": "3803c9221cef7ef122f765b5d4e205bbbf91d58c1074a6110fe1cc9bd668d73d",
       "requires": ["basis:call"],
-      "status": "gap",
-      "reason": "No test makes a Call that violates a published restriction. For example, `limit` above maxLimit is refused before dispatch by src/engine/reads.ts:105-110, and nothing checks that refusal or the search mode restriction."
+      "status": "partial",
+      "reason": "List, query, search-mode, graph-depth and revision-guard restrictions are refused before dispatch. A restriction a host package declares is not tested.",
+      "evidence": [
+        "suite.list-bounds",
+        "suite.query-bounds",
+        "suite.unversioned-guard"
+      ]
     },
     {
       "id": "member-path",
@@ -1773,8 +1814,9 @@
       "source": "model.lumen.md",
       "lines": [870, 879],
       "sha256": "18fdaaf5d1e1b0ce7639cbb5eeaf1c3263b707dc62d236bf03a560f013a124df",
-      "status": "gap",
-      "reason": "No test checks Package withholding. Graph and nicia withhold sys/packages/core because they hide Core's other operations (src/engine/installation.ts:104-110), and nothing asserts that. TypeGraph scopes have no per-resource visibility to exercise."
+      "status": "partial",
+      "reason": "A read-only graph scope withholds the operations it does not offer. No scope hides one resource from one caller.",
+      "evidence": ["graph-scope.offers-safe-operations-alone"]
     },
     {
       "id": "package-reflection",
@@ -1786,9 +1828,10 @@
         "suite.types-index",
         "suite.operations-index",
         "http.indexes-installed-types-operations-markdown",
-        "graph-scope.offers-reads-alone-no-pinned"
+        "graph-scope.offers-safe-operations-alone",
+        "suite.operation-descriptors"
       ],
-      "reason": "Untested: an Operation's point read matching its index entry, and preservation of parameter order, return metadata and unknown annotations in served descriptors."
+      "reason": "Point reads equal their index entries for types and operations. Preservation of parameter order, return metadata and unknown annotations is not asserted."
     },
     {
       "id": "package-write-registration",
@@ -1849,7 +1892,7 @@
         "package-installation.refuses-list-unknown-property",
         "package-installation.reflects-every-member-ancestry-package"
       ],
-      "reason": "Not implemented: an omitted authority is refused, not bound at installation (src/domain/packages/distribution.ts:172). The service takes only assembled front matter as a host object and parses no Markdown, so the duplicate-key and prose/fence rules cannot be exercised. Untested: refusing an author-supplied `supertypes` chain, which the strict schema rejects."
+      "reason": "The service takes only assembled front matter as a host object and parses no Markdown, so the duplicate-key and prose or fence rules cannot be exercised. Untested: refusing an author-supplied `supertypes` chain, which the strict schema rejects."
     },
     {
       "id": "package-metadata",
@@ -1897,14 +1940,14 @@
       "source": "distribution.lumen.md",
       "lines": [245, 260],
       "sha256": "8144f9826e93a7629ace023d81df0efb991b992050ba9e11e8180e50609f9662",
-      "status": "partial",
+      "status": "covered",
       "evidence": [
         "schema-values.admits-recursive-value",
         "schema-values.names-place-deep-mistake",
         "schema-values.agrees-with-json-schema-publishes",
-        "graph-scope.describes-embeddings-open-records-endpoints"
-      ],
-      "reason": "Defect: an input-free alias cycle (A names B, B names A) is not refused at installation. It lowers to a self-referential `json-type`, and checking any value against it overflows the stack (src/domain/packages/lowering.ts:168-172; probed)."
+        "graph-scope.describes-embeddings-open-records-endpoints",
+        "package-installation.refuses-alias-cycle"
+      ]
     },
     {
       "id": "package-bundle",
@@ -1952,8 +1995,8 @@
       "lines": [29, 44],
       "sha256": "b0a34964605395b8388d8eeb6fbff4d4313df831cdb0a296c8b3147b9572c97d",
       "requires": ["operation:stdlib/query"],
-      "status": "gap",
-      "reason": "No test sends a top-level arguments.scope to a Stdlib read. bindArguments in src/engine/call.ts refuses it before dispatch as an unknown argument with a bare 400."
+      "status": "covered",
+      "evidence": ["suite.call-arguments"]
     },
     {
       "id": "stdlib-faults",
@@ -1965,9 +2008,10 @@
       "evidence": [
         "suite.query",
         "query-language.refuses-path-no-installed-type",
-        "query-language.refuses-malformed-regex-before-reading"
+        "query-language.refuses-malformed-regex-before-reading",
+        "suite.query-bounds"
       ],
-      "reason": "Only malformed-query is refused through a Call. query-capability-unsupported is tested on the compiled predicate, and search-mode-unsupported and graph-depth-exceeded are untested."
+      "reason": "match-mode-unsupported cannot arise, since every match mode is offered. An invalid branch below a via is not tested."
     },
     {
       "id": "stdlib-field-cost",
@@ -1989,9 +2033,10 @@
       "evidence": [
         "suite.query",
         "query-language.matches-negated-branch",
-        "query-language.matches-outgoing-path"
+        "query-language.matches-outgoing-path",
+        "suite.query-bounds"
       ],
-      "reason": "Only all and cond are decoded from a Call. any, not and via are tested as decoded values, and the flat-filter equivalence is not checked."
+      "reason": "all, any, not, cond and via are decoded from a Call. The equivalence with a flat filter is not checked."
     },
     {
       "id": "queryexpr-conditions",
@@ -2038,8 +2083,8 @@
       "lines": [257, 259],
       "sha256": "287b01d9699829be55edcb7e463e360bdc093b257ffc4a5d1d86e8d0c2824387",
       "requires": ["operation:stdlib/query"],
-      "status": "gap",
-      "reason": "No test checks that a query leaves resources and the change log unchanged."
+      "status": "covered",
+      "evidence": ["suite.query-bounds"]
     },
     {
       "id": "query-result",
@@ -2048,8 +2093,12 @@
       "sha256": "ea22f4cee4a4ace44a00caedcfa28fd8ee44a60d81595c89cff711983402fd90",
       "requires": ["operation:stdlib/query"],
       "status": "partial",
-      "evidence": ["suite.query", "query-language.orders-by-keys-across-json"],
-      "reason": "No test refuses a zero limit, cuts a result at a supplied limit, or faults limit-exceeded for an unbounded result over the maximum."
+      "evidence": [
+        "suite.query",
+        "query-language.orders-by-keys-across-json",
+        "suite.query-bounds"
+      ],
+      "reason": "A zero limit is refused and a supplied limit cuts the result. An unbounded result over the maximum is not tested."
     },
     {
       "id": "query-combinators",
@@ -2092,8 +2141,8 @@
       "lines": [359, 361],
       "sha256": "d7036bdbf774bd927930a4882df9fb37fdedf4015efd34da7ce2d73956a8b93e",
       "requires": ["operation:stdlib/search"],
-      "status": "gap",
-      "reason": "No test calls search. src/engine/reads.ts returns a ranked array cut at limit with no continuation."
+      "status": "covered",
+      "evidence": ["suite.search-hits"]
     },
     {
       "id": "search-modes",
@@ -2101,9 +2150,12 @@
       "lines": [363, 365],
       "sha256": "b7cc2ebed9922275c14f461191ea9efa69f9bdcdc1b29589e5c2051c5df7571f",
       "requires": ["operation:stdlib/search"],
-      "status": "partial",
-      "evidence": ["query-language.ranks-rarer-denser-terms-higher"],
-      "reason": "Lexical ranking is tested on rank() alone. No test calls search, and the search-mode-unsupported refusal of semantic or hybrid is untested."
+      "status": "covered",
+      "evidence": [
+        "query-language.ranks-rarer-denser-terms-higher",
+        "suite.search-hits",
+        "suite.query-bounds"
+      ]
     },
     {
       "id": "search-score-scope",
@@ -2120,8 +2172,11 @@
       "sha256": "4ad2f66e392bc0847c30ec05e472639b0f5d6ea385196d28d31f56aef5d7960c",
       "requires": ["operation:stdlib/graph"],
       "status": "partial",
-      "evidence": ["query-language.walks-breadth-first-each-node"],
-      "reason": "The traversal test graph has no cycle, so keeping cycle-closing edges is unchecked, and no test calls the graph operation."
+      "evidence": [
+        "query-language.walks-breadth-first-each-node",
+        "graph-scope.walks-cycle"
+      ],
+      "reason": "Cycle-closing edges are kept through a Call on the graph scope. The walk is the same code everywhere, but no other scope is called."
     },
     {
       "id": "graph-visible-neighborhood",
@@ -2130,8 +2185,11 @@
       "sha256": "a40842acab9bab766be742b5920e6e59bf03cef601e6d687b318accad034ac20",
       "requires": ["operation:stdlib/graph"],
       "status": "partial",
-      "evidence": ["query-language.walks-breadth-first-each-node"],
-      "reason": "Isolated roots, self-links and counting an occurrence once when both of its ends are reached are untested, and no test calls the graph operation."
+      "evidence": [
+        "query-language.walks-breadth-first-each-node",
+        "graph-scope.walks-cycle"
+      ],
+      "reason": "Incoming and outgoing walks over a cycle and a self-link are tested on the graph scope. An isolated root is not."
     },
     {
       "id": "graph-selection",
@@ -2139,8 +2197,9 @@
       "lines": [478, 489],
       "sha256": "f912403561aec105cbc560144d703dae406ec434f977ab02bef91ffb31203d8e",
       "requires": ["operation:stdlib/graph"],
-      "status": "gap",
-      "reason": "No test calls graph with select, rootSelect or neighborSelect. runGraph (src/engine/reads.ts:285-329) applies them as the clause requires."
+      "status": "partial",
+      "reason": "rootSelect without a neighbor selector is tested on the graph scope. The fallback to select and an empty selector are not.",
+      "evidence": ["graph-scope.walks-cycle"]
     },
     {
       "id": "graph-result-bounds",
@@ -2148,8 +2207,9 @@
       "lines": [491, 497],
       "sha256": "8ef4ddb166be4620b9e08f1d89aeb532f2c175945de1fd3df7917d61ff24e2d3",
       "requires": ["operation:stdlib/graph"],
-      "status": "gap",
-      "reason": "No test exceeds maxNodes or maxEdges. runGraph faults limit-exceeded with no graph when either is exceeded."
+      "status": "partial",
+      "reason": "The walk stops at the first node past its maximum. No Call exceeds maxNodes or maxEdges.",
+      "evidence": ["query-language.stops-past-maximum"]
     },
     {
       "id": "graph-depth-bound",
@@ -2157,8 +2217,8 @@
       "lines": [499, 501],
       "sha256": "ea592c53cd91bc1365d24cf19b17e5ab64897b742ad2fddc4b41634a7e4f3b56",
       "requires": ["operation:stdlib/graph"],
-      "status": "gap",
-      "reason": "No test requests a depth above maxGraphDepth. The graph operation refuses one before dispatch with graph-depth-exceeded."
+      "status": "covered",
+      "evidence": ["suite.query-bounds"]
     },
     {
       "id": "graph-breadth-first",
@@ -2167,8 +2227,11 @@
       "sha256": "f2209ca9bc9157dc3a2016926a9480586bd85c75aa9b241afde4a72e3894fe21",
       "requires": ["operation:stdlib/graph"],
       "status": "partial",
-      "evidence": ["query-language.walks-breadth-first-each-node"],
-      "reason": "Breadth-first order and single visits are tested only on an acyclic graph. Termination on a cycle and keeping its closing edge are untested."
+      "evidence": [
+        "query-language.walks-breadth-first-each-node",
+        "graph-scope.walks-cycle"
+      ],
+      "reason": "Order, single visits, termination and cycle edges are tested through a Call on the graph scope alone."
     },
     {
       "id": "count-predicate",

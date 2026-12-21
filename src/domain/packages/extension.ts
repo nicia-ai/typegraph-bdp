@@ -34,13 +34,18 @@ export type Invariant = (
   view: ComputedView,
 ) => Fault | undefined;
 
+// Whether a resource is retired with what one of its properties names.
+export type RetiresWith = (
+  link: Readonly<{ property: string; target: LiveResource }>,
+) => boolean;
+
 export type PackageExtension = Readonly<{
   computed?: ComputedProperties;
   // By bead type. A refinement keeps its ancestors' invariants as well.
   invariants?: Readonly<Record<string, Invariant>>;
-  // The property of a bead type whose target takes the resource with it when
-  // it is retired.
-  retiresWith?: Readonly<Record<string, string>>;
+  // By bead type, which links take their owner along when their target is
+  // retired. A refinement follows its ancestors' links as well.
+  retiresWith?: Readonly<Record<string, RetiresWith>>;
   relationshipTags?: RelationshipTags;
 }>;
 

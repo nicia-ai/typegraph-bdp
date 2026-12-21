@@ -21,7 +21,7 @@ import {
 } from "./core-writes.ts";
 import { retirementFault, retirementSet } from "./graph-policy.ts";
 import { compileGuards } from "./guards.ts";
-import { nextRevision, type Workspace } from "./workspace.ts";
+import { nextState, type Workspace } from "./workspace.ts";
 
 // Core's delete over a workspace.
 
@@ -85,14 +85,12 @@ async function retireResource(
       `Deleting ${current.id.id} also retires ${affected.value.length - 1} attached to it, which needs cascade`,
     );
   const tombstones = affected.value.map((prior) =>
-    nextRevision({
-      id: prior.id.id,
-      prior,
-      state: "retired",
-      facts: workspace.facts,
-    }),
+    nextState(workspace, { id: prior.id.id, prior, state: "retired" }),
   );
-  for (const tombstone of tombstones) await workspace.stage(tombstone);
+  for (const tombstone of tombstones) {
+    const kept = await workspace.stage(tombstone);
+    if (!kept.ok) return kept;
+  }
   return ok({
     affected: tombstones.map(({ id }) => toJson(id) ?? null),
     cascadeRequired,

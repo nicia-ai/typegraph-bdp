@@ -1,44 +1,51 @@
 import type { GraphDef, NodeType } from "@nicia-ai/typegraph";
-import { getEmbeddingDimensions } from "@nicia-ai/typegraph/core";
-import { z } from "zod";
 
 import { localNameSchema, SET1_VERSION } from "../../contracts.ts";
 import { MODEL } from "../../domain/packages/authorities.ts";
 import {
-  ARRAY_FACETS,
   type Declaration,
   type Distribution,
   distributionSchema,
-  SCALAR_FACETS,
 } from "../../domain/packages/distribution.ts";
-import { compileRegex } from "../../domain/pattern.ts";
+import type { RetiresWith } from "../../domain/packages/extension.ts";
 import { isReservedId } from "../../domain/resource-id.ts";
 import { ValidationError } from "../../errors.ts";
+import { replayNodes } from "../../graph.ts";
 import { parseWith } from "../../parsing.ts";
+import { declareKind } from "./json-schema.ts";
 
 // A TypeGraph graph as one BDP package: a bead type per exposed node kind, and
-// one per edge kind with its endpoints as typed references.
+// one per edge kind that holds its endpoints as managed links.
 
 export type PackageIdentity = Readonly<{
   // The root prefix its types are installed under.
   name: string;
-  // The absolute URI that names this one definition. A graph that changes its
-  // kinds publishes them under a new authority.
-  authority: string;
+  // The absolute URI that names this one definition, for a graph that shares
+  // it. Left out, it is derived from the definition, so a graph that changes
+  // its kinds never publishes them under the old name.
+  authority?: string;
   version: string;
 }>;
 
 type Pair = Readonly<{ from: string; to: string }>;
+type ExposedNode = Readonly<{
+  kind: string;
+  type: NodeType;
+  // The exposed kind this one is declared a subclass of, if it is only one.
+  parent: string | undefined;
+  // Whether deleting a node leaves its edges to block it.
+  restricts: boolean;
+}>;
+type ExposedEdge = Readonly<{
+  kind: string;
+  schema: NodeType["schema"];
+  description: string | undefined;
+  // Every pair of exposed kinds an edge can join, subclasses included.
+  pairs: ReadonlyArray<Pair>;
+}>;
 export type Exposure = Readonly<{
-  nodes: ReadonlyArray<Readonly<{ kind: string; type: NodeType }>>;
-  edges: ReadonlyArray<
-    Readonly<{
-      kind: string;
-      schema: NodeType["schema"];
-      description: string | undefined;
-      pairs: ReadonlyArray<Pair>;
-    }>
-  >;
+  nodes: ReadonlyArray<ExposedNode>;
+  edges: ReadonlyArray<ExposedEdge>;
 }>;
 
 type EdgeTargets = GraphDef["edges"][string]["to"];
@@ -50,15 +57,41 @@ function isTargetList(
   return Array.isArray(targets);
 }
 
+// Where a scope can save replies, which is no part of what it serves.
+export const keepsReplies = ({ nodes }: GraphDef): boolean =>
+  Object.entries(replayNodes).every(
+    ([kind, { type }]) => nodes[kind]?.type === type,
+  );
+
+const SUBCLASS = "subClassOf";
+
+// The kinds each kind is declared a direct subclass of.
+function superclasses(
+  graph: GraphDef,
+): ReadonlyMap<string, ReadonlyArray<string>> {
+  const found = new Map<string, string[]>();
+  for (const { metaEdge, from, to } of graph.ontology) {
+    if (metaEdge.name !== SUBCLASS) continue;
+    const [child, parent] = [from, to].map((end) =>
+      typeof end === "string" ? end : end.kind,
+    );
+    if (child === undefined || parent === undefined) continue;
+    found.set(child, [...(found.get(child) ?? []), parent]);
+  }
+  return found;
+}
+
 // The kinds a scope serves, and the endpoints of each edge kind among them.
 export function exposureOf(
   graph: GraphDef,
   kinds: ReadonlyArray<string> | undefined,
 ): Exposure {
-  const known = new Set([
-    ...Object.keys(graph.nodes),
-    ...Object.keys(graph.edges),
-  ]);
+  const own = keepsReplies(graph) ? Object.keys(replayNodes) : [];
+  const known = new Set(
+    [...Object.keys(graph.nodes), ...Object.keys(graph.edges)].filter(
+      (kind) => !own.includes(kind),
+    ),
+  );
   const unknown = kinds?.find((kind) => !known.has(kind));
   if (unknown !== undefined)
     throw new ValidationError(`The graph has no node or edge kind ${unknown}`);
@@ -73,27 +106,47 @@ export function exposureOf(
   );
   if (shared !== undefined)
     throw new ValidationError(`${shared} names both a node and an edge kind`);
+  const parents = superclasses(graph);
+  const isA = (kind: string, ancestor: string): boolean =>
+    kind === ancestor ||
+    (parents.get(kind) ?? []).some((parent) => isA(parent, ancestor));
+  // TypeGraph takes a subclass wherever an edge names its superclass.
+  const admitted = (declared: string): ReadonlyArray<string> =>
+    Object.keys(graph.nodes).filter(
+      (kind) => exposed.has(kind) && isA(kind, declared),
+    );
   const nodes = Object.entries(graph.nodes)
     .filter(([kind]) => exposed.has(kind))
-    .map(([kind, registration]) => ({ kind, type: registration.type }));
-  const edges = Object.entries(graph.edges)
-    .filter(([kind]) => exposed.has(kind))
-    .map(([kind, registration]) => {
-      const { to } = registration;
-      const targetsOf = (source: string): ReadonlyArray<NodeType> =>
-        isTargetList(to) ? to : (to[source] ?? []);
+    .map(([kind, { type, onDelete = "restrict" }]) => {
+      const [parent, ...others] = (parents.get(kind) ?? []).filter((name) =>
+        exposed.has(name),
+      );
       return {
         kind,
-        schema: registration.type.schema,
-        description: registration.type.description,
-        pairs: registration.from
-          .flatMap((source) =>
-            targetsOf(source.kind).map((target) => ({
-              from: source.kind,
-              to: target.kind,
-            })),
-          )
-          .filter((pair) => exposed.has(pair.from) && exposed.has(pair.to)),
+        type,
+        parent: others.length === 0 ? parent : undefined,
+        restricts: onDelete === "restrict",
+      };
+    });
+  const edges = Object.entries(graph.edges)
+    .filter(([kind]) => exposed.has(kind))
+    .map(([kind, { from, to, type }]) => {
+      const pairs = from.flatMap((source) =>
+        (isTargetList(to) ? to : (to[source.kind] ?? [])).flatMap((target) =>
+          admitted(source.kind).flatMap((start) =>
+            admitted(target.kind).map((end) => ({ from: start, to: end })),
+          ),
+        ),
+      );
+      return {
+        kind,
+        schema: type.schema,
+        description: type.description,
+        pairs: [
+          ...new Map(
+            pairs.map((pair) => [`${pair.from} ${pair.to}`, pair] as const),
+          ).values(),
+        ],
       };
     });
   const stranded = edges.find(({ pairs }) => pairs.length === 0);
@@ -104,215 +157,123 @@ export function exposureOf(
   return { nodes, edges };
 }
 
-const ENDPOINTS = ["source", "target"] as const;
+export const SOURCE = "source";
+export const TARGET = "target";
+const ENDPOINTS = [
+  [SOURCE, "from"],
+  [TARGET, "to"],
+] as const;
+const ANY_BEAD = "model.Bead";
 
+// The nearest kind every one of these is, or is declared here to refine.
+function commonKind(
+  kinds: ReadonlyArray<string>,
+  refines: ReadonlyMap<string, string>,
+): string | undefined {
+  const lineage = (kind: string): ReadonlyArray<string> => {
+    const parent = refines.get(kind);
+    return parent === undefined ? [kind] : [kind, ...lineage(parent)];
+  };
+  const [first, ...others] = kinds.map(lineage);
+  return first?.find((kind) => others.every((other) => other.includes(kind)));
+}
+
+// `refines` names the parent of each node kind that can be read as one.
 export function packageOf(
   identity: PackageIdentity,
-  { nodes, edges }: Exposure,
+  input: Readonly<{
+    exposure: Exposure;
+    refines: ReadonlyMap<string, string>;
+  }>,
 ): Distribution {
   const { name, authority, version } = identity;
+  const { exposure, refines } = input;
+  const schemas: [string, Declaration][] = [];
+  const beadType = (
+    kind: string,
+    {
+      type,
+      about,
+    }: Readonly<{
+      type: Pick<NodeType, "schema">;
+      about: string | undefined;
+    }>,
+  ): Declaration => {
+    const { members, schemas: named } = declareKind(kind, type.schema);
+    schemas.push(...Object.entries(named));
+    return {
+      refines: refines.get(kind) ?? ANY_BEAD,
+      ...members,
+      ...(about === undefined ? {} : { about }),
+    };
+  };
+  const nodes = exposure.nodes.map(
+    ({ kind, type }) =>
+      [kind, beadType(kind, { type, about: type.description })] as const,
+  );
+  const edges = exposure.edges.map((edge) => {
+    const { kind, schema, description, pairs } = edge;
+    const clash = ENDPOINTS.find(([end]) => Object.hasOwn(schema.shape, end));
+    if (clash !== undefined)
+      throw new ValidationError(
+        `Edge kind ${kind} has a ${clash[0]} property, which names an endpoint here`,
+      );
+    const links = ENDPOINTS.map(([end, side]) => {
+      const relationship = `${kind}_${end}`;
+      const kinds = [...new Set(pairs.map((pair) => pair[side]))];
+      const target = referenceTo(commonKind(kinds, refines) ?? ANY_BEAD);
+      schemas.push([
+        relationship,
+        {
+          refines: "model.Relationship",
+          properties: {
+            source: { ...referenceTo(kind), access: "computed" },
+            target,
+          },
+        },
+      ]);
+      return [
+        end,
+        { ...target, $metadata: { "extern.bdp.relationship": relationship } },
+      ] as const;
+    });
+    const type = beadType(kind, { type: { schema }, about: description });
+    return [
+      kind,
+      {
+        ...type,
+        properties: { ...Object.fromEntries(links), ...type.properties },
+      },
+    ] as const;
+  });
   const distribution = parseWith(distributionSchema, {
     package: name,
     version,
-    authority,
+    ...(authority === undefined ? {} : { authority }),
     imports: { model: { authority: MODEL, version: SET1_VERSION } },
-    beadTypes: Object.fromEntries<Declaration>([
-      ...nodes.map(
-        ({ kind, type }) =>
-          [
-            kind,
-            beadType({ kind, schema: type.schema, about: type.description }),
-          ] as const,
-      ),
-      ...edges.map(({ kind, schema, description, pairs }) => {
-        const clash = ENDPOINTS.find((end) => Object.hasOwn(schema.shape, end));
-        if (clash !== undefined)
-          throw new ValidationError(
-            `Edge kind ${kind} has a ${clash} property, which names an endpoint here`,
-          );
-        return [
-          kind,
-          beadType({
-            kind,
-            schema,
-            about: description,
-            endpoints: {
-              source: referenceTo(pairs.map(({ from }) => from)),
-              target: referenceTo(pairs.map(({ to }) => to)),
-            },
-          }),
-        ] as const;
-      }),
-    ]),
+    beadTypes: Object.fromEntries<Declaration>([...nodes, ...edges]),
+    ...(schemas.length === 0 ?
+      {}
+    : { beadSchemas: Object.fromEntries(schemas) }),
   });
   if (!distribution.ok) throw new ValidationError(distribution.error);
   return distribution.value;
 }
 
-function referenceTo(kinds: ReadonlyArray<string>): Declaration {
-  const [only, ...others] = [...new Set(kinds)].map((type): Declaration => ({
-    type: "ref",
-    arguments: [{ type }],
-  }));
-  return only === undefined || others.length > 0 ?
-      { anyOf: only === undefined ? [] : [only, ...others] }
-    : only;
-}
-
-function beadType(
-  input: Readonly<{
-    kind: string;
-    schema: z.ZodObject;
-    about: string | undefined;
-    endpoints?: Readonly<Record<string, Declaration>>;
-  }>,
-): Declaration {
-  const { kind, schema, about, endpoints = {} } = input;
-  const { properties = {}, additionalProperties } = declarationOf(
-    storedSchema(schema, kind),
-  );
-  return {
-    refines: "model.Bead",
-    properties: { ...endpoints, ...properties },
-    ...(additionalProperties === undefined ? {} : { additionalProperties }),
-    ...(about === undefined ? {} : { about }),
-  };
-}
-
-// Describes the value TypeGraph stores, which is the schema's parsed output. A
-// TypeGraph embedding is a fixed-length number array. Any other type with no
-// JSON Schema equivalent refuses the kind.
-const storedSchema = (schema: z.ZodObject, kind: string): unknown =>
-  z.toJSONSchema(schema, {
-    io: "output",
-    unrepresentable: ({ zodSchema, path }) => {
-      const dimensions =
-        zodSchema instanceof z.ZodType ?
-          getEmbeddingDimensions(zodSchema)
-        : undefined;
-      if (dimensions === undefined)
-        throw new ValidationError(
-          `${[kind, ...path.filter((step) => step !== "properties")].join(".")} has no JSON representation`,
-        );
-      return {
-        type: "array",
-        items: { type: "number" },
-        minItems: dimensions,
-        maxItems: dimensions,
-      };
-    },
-  });
-
-const jsonSchemaSchema = z.looseObject({
-  type: z.union([z.string(), z.array(z.string())]).optional(),
-  description: z.string().optional(),
-  const: z.json().optional(),
-  enum: z.array(z.json()).optional(),
-  anyOf: z.array(z.unknown()).optional(),
-  oneOf: z.array(z.unknown()).optional(),
-  properties: z.record(z.string(), z.unknown()).optional(),
-  required: z.array(z.string()).optional(),
-  additionalProperties: z.unknown().optional(),
-  items: z.unknown().optional(),
-  pattern: z.string().optional(),
+const referenceTo = (type: string): Declaration => ({
+  type: "ref",
+  arguments: [{ type }],
 });
-type JsonSchema = z.output<typeof jsonSchemaSchema>;
 
-const ANY: Declaration = { type: "any" };
-// Keywords with no counterpart among BDP declarations.
-const INEXPRESSIBLE = ["$ref", "allOf", "not", "prefixItems", "propertyNames"];
-
-// A JSON Schema as a declaration. One that a declaration cannot express widens
-// to `any`, so every stored value still satisfies its published type.
-function declarationOf(source: unknown): Declaration {
-  const schema = jsonSchemaSchema.safeParse(source);
-  if (
-    !schema.success ||
-    INEXPRESSIBLE.some((name) => Object.hasOwn(schema.data, name))
-  )
-    return ANY;
-  const { const: constant, enum: values, anyOf, oneOf } = schema.data;
-  if (constant !== undefined) return { const: constant };
-  if (values !== undefined)
-    return { anyOf: values.map((value) => ({ const: value })) };
-  const options = anyOf ?? oneOf;
-  if (options !== undefined) return { anyOf: options.map(declarationOf) };
-  const { type } = schema.data;
-  return Array.isArray(type) ?
-      { anyOf: type.map((one) => typedDeclaration(schema.data, one)) }
-    : typedDeclaration(schema.data, type);
-}
-
-function typedDeclaration(
-  schema: JsonSchema,
-  type: string | undefined,
-): Declaration {
-  switch (type) {
-    case "string":
-    case "number":
-    case "integer":
-      return { type, ...facetsOf(schema, SCALAR_FACETS) };
-    case "boolean":
-      return { type: "bool" };
-    case "null":
-      return { const: null };
-    case "array":
-      return {
-        type: "array",
-        items: schema.items === undefined ? ANY : declarationOf(schema.items),
-        ...facetsOf(schema, ARRAY_FACETS),
-      };
-    case "object":
-      return recordDeclaration(schema);
-    case undefined:
-    default:
-      return ANY;
-  }
-}
-
-function recordDeclaration(schema: JsonSchema): Declaration {
-  const { properties = {}, required = [], additionalProperties } = schema;
-  const needed = new Set(required);
-  return {
-    properties: Object.fromEntries(
-      Object.entries(properties).map(([name, property]) => {
-        const description =
-          jsonSchemaSchema.safeParse(property).data?.description;
-        return [
-          name,
-          {
-            ...declarationOf(property),
-            ...(needed.has(name) ? {} : { optional: true }),
-            ...(description === undefined ? {} : { about: description }),
-          },
-        ];
-      }),
-    ),
-    ...(additionalProperties === false ?
-      {}
-    : {
-        additionalProperties:
-          additionalProperties === undefined ? ANY : (
-            declarationOf(additionalProperties)
-          ),
-      }),
-  };
-}
-
-// The facets a schema sets, less a pattern BDP's matcher does not accept.
-const facetsOf = (
-  schema: JsonSchema,
-  names: ReadonlyArray<string>,
-): Readonly<Record<string, unknown>> =>
-  Object.fromEntries(
-    names.flatMap((name) => {
-      const value = schema[name];
-      return (
-          value === undefined ||
-            (name === "pattern" &&
-              (typeof value !== "string" || !compileRegex(value).ok))
-        ) ?
-          []
-        : [[name, value]];
-    }),
+// Every edge kind goes with an endpoint whose kind TypeGraph deletes along with
+// its edges. An endpoint that restricts keeps them, and they block it.
+export function retirementOf({
+  nodes,
+  edges,
+}: Exposure): Readonly<Record<string, RetiresWith>> {
+  const restricting = new Set(
+    nodes.filter(({ restricts }) => restricts).map(({ kind }) => kind),
   );
+  const follows: RetiresWith = ({ target }) => !restricting.has(target.type);
+  return Object.fromEntries(edges.map(({ kind }) => [kind, follows]));
+}

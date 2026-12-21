@@ -363,7 +363,7 @@ async function callTurn(
   size: number,
 ): Promise<Result<Turn, Fault>> {
   const { key, fingerprint, offset } = position;
-  const saved = await exchange.scope.store.call?.saved({ key, fingerprint });
+  const saved = await exchange.scope.store.call?.saved?.({ key, fingerprint });
   if (saved === undefined) return EXPIRED;
   if (!saved.ok) return saved;
   const { reply, contract } = saved.value;

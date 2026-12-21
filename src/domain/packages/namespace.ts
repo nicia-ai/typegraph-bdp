@@ -1,7 +1,7 @@
 import { ValidationError } from "../../errors.ts";
 import type {
+  BoundDistribution,
   Declaration,
-  Distribution,
   Module,
   OperationDeclaration,
 } from "./distribution.ts";
@@ -37,7 +37,7 @@ export function invalidPackage(name: string, detail: string): ValidationError {
 // Indexes a package's members. Every import must already be open, at the exact
 // version and authority it names.
 export function openNamespace(
-  distribution: Distribution,
+  distribution: BoundDistribution,
   installed: ReadonlyMap<string, Namespace>,
 ): Namespace {
   const name = distribution.package;

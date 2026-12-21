@@ -198,8 +198,9 @@ const moduleSchema: z.ZodType<Module> = z.lazy(() =>
     .readonly(),
 );
 
-// The authority is required: an assembled package names the one immutable
-// definition it publishes. `includes` belongs to unassembled documents.
+// The authority names the one immutable definition a package publishes. A
+// package that omits it is given one by whoever installs it. `includes` belongs
+// to unassembled documents.
 export const distributionSchema = z
   .strictObject({
     package: localNameSchema,
@@ -209,7 +210,7 @@ export const distributionSchema = z
         /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u,
         "Expected an exact semantic version",
       ),
-    authority: absoluteUriSchema,
+    authority: absoluteUriSchema.optional(),
     imports: z
       .record(
         localNameSchema,
@@ -225,3 +226,9 @@ export const distributionSchema = z
   })
   .readonly();
 export type Distribution = z.output<typeof distributionSchema>;
+
+export const boundDistributionSchema = distributionSchema
+  .unwrap()
+  .extend({ authority: absoluteUriSchema })
+  .readonly();
+export type BoundDistribution = z.output<typeof boundDistributionSchema>;

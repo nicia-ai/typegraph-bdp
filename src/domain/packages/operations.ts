@@ -124,10 +124,12 @@ export function installOperation(
     id: string;
     scopeOf: (declaration: Declaration) => Scoped;
     binding: OperationBinding;
+    // Whether the scope keeps the reply each idempotency key earned.
+    idempotency: boolean;
     relationships: RelationshipSchemas;
   }>,
 ): InstalledOperation {
-  const { member, id, scopeOf, binding, relationships } = input;
+  const { member, id, scopeOf, binding, idempotency, relationships } = input;
   const { declaration, space, path } = member;
   const refuse = (detail: string): Error =>
     invalidPackage(space.name, `operation ${path} ${detail}`);
@@ -208,9 +210,8 @@ export function installOperation(
       ...(pure === undefined ? {} : { pure }),
       ...(isSafe === undefined ? {} : { safe: isSafe }),
       ...(idempotent === undefined ? {} : { idempotent }),
-      // Every Call runs in one transaction with its replay record, so each one
-      // honors a key and commits whole or not at all.
-      idempotency: binding.kind === "call",
+      idempotency: idempotency && binding.kind === "call",
+      // Every Call runs in one transaction, so it commits whole or not at all.
       ...(isSafe === true ? {} : { atomic: true }),
       ...(declaration.limits === undefined ? {} : { limitsFor: space.version }),
     },

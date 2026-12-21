@@ -15,7 +15,7 @@ import {
   WRITE_ACTIONS,
   type WriteAction,
 } from "./descriptors.ts";
-import type { Declaration, Distribution } from "./distribution.ts";
+import type { BoundDistribution, Declaration } from "./distribution.ts";
 import type { ComputeProperty, PackageExtension } from "./extension.ts";
 import { instantiate, parentOf, type Scoped } from "./instances.ts";
 import { bodyRecord, defaultsOf, recordSchema, typeRefOf } from "./lowering.ts";
@@ -71,14 +71,17 @@ export type BindingOf = (
 // throws and installs none.
 export function installPackages(
   input: Readonly<{
-    distributions: ReadonlyArray<Distribution>;
+    distributions: ReadonlyArray<BoundDistribution>;
     bindingOf: BindingOf;
     // What the host supplies beside each distribution, by its authority.
     extensions?: ReadonlyMap<string, PackageExtension>;
+    // Whether a Call can carry an idempotency key.
+    idempotency: boolean;
     digest: Digest;
   }>,
 ): Catalog {
-  const { distributions, bindingOf, digest, extensions = new Map() } = input;
+  const { distributions, bindingOf, idempotency, digest } = input;
+  const { extensions = new Map() } = input;
   const spaces = new Map<string, Namespace>();
   const names = new Set<string>();
   for (const distribution of distributions) {
@@ -127,6 +130,7 @@ export function installPackages(
         member,
         id,
         binding,
+        idempotency,
         scopeOf: (declaration: Declaration): Scoped => ({
           declaration,
           space,

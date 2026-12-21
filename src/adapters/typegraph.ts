@@ -13,7 +13,11 @@ import { compareCodePoints } from "../domain/compare.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { byId } from "../domain/sort.ts";
 import type { HostPackage } from "../engine/implementation.ts";
-import { install, type Installation } from "../engine/installation.ts";
+import {
+  install,
+  type Installation,
+  VERSIONED_OFFER,
+} from "../engine/installation.ts";
 import {
   presentCurrent,
   presentEach,
@@ -21,18 +25,17 @@ import {
   presenterOf,
   viewerOf,
 } from "../engine/presenting.ts";
+import {
+  callEngineOf,
+  type CallHooks,
+  type TransactionMode,
+} from "../engine/run-call.ts";
 import { AppError } from "../errors.ts";
 import type { graph, GraphTransaction } from "../graph.ts";
 import { BUILT_IN_PACKAGES } from "../packages/index.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
 import type { BdpStore, RevisionPage } from "../store.ts";
-import {
-  callContract,
-  type CallHooks,
-  isReadOnly,
-  runCall,
-  savedReply,
-} from "./typegraph/calls.ts";
+import { callTransactionOf } from "./typegraph/calls.ts";
 import { decodeCursor, encodeCursor } from "./typegraph/cursor.ts";
 import {
   eventsAfter,
@@ -58,8 +61,6 @@ import { openExport, runImport } from "./typegraph/transfer.ts";
 // them. The revision log is also the changefeed. Every read is one read_only
 // transaction, so it sees one snapshot, and a paged read of a fixed cut signs
 // the ordinal it read at into its cursor.
-
-type TransactionMode = "read_only" | "read_write";
 
 // What a storage engine contributes: how its TypeGraph store runs a transaction,
 // how each call against it is retried and classified, and its lifecycle. A commit
@@ -129,6 +130,7 @@ export async function createTypeGraphStore(
     backend.call("transaction", () => backend.transaction(run, mode));
   try {
     const installation = install({
+      offer: VERSIONED_OFFER,
       packages: [...BUILT_IN_PACKAGES, ...packages],
     });
     await materializeIndexes(backend);
@@ -159,7 +161,16 @@ function assemble(
   }>,
 ): TypeGraphStore {
   const { installation, scope, transaction, hooks, close } = input;
-  const { catalog } = installation;
+  const { catalog, descriptors } = installation;
+  const calls = callEngineOf({
+    installation,
+    hooks,
+    transact: (mode, run) => {
+      const inScope = (tx: GraphTransaction) =>
+        run(callTransactionOf(tx, installation));
+      return mode === "read_only" ? read(inScope) : committing(inScope);
+    },
+  });
   // Shows what one read transaction found, computed from its own snapshot.
   const presenting = (tx: GraphTransaction): Reading => ({
     tx,
@@ -186,7 +197,7 @@ function assemble(
   return {
     catalog,
     capabilities: CAPABILITIES,
-    descriptors: catalog.descriptors,
+    descriptors,
     scope,
     revisionModel: "versioned",
     get: (request) => read((tx) => readResource(presenting(tx), request)),
@@ -202,20 +213,11 @@ function assemble(
         }),
       next: follow.next,
     },
-    call: {
-      contract: (request) =>
-        read((tx) => callContract(tx, { ...request, installation })),
-      call: (request) => {
-        const run = (tx: GraphTransaction) =>
-          runCall(tx, { ...request, ...hooks, installation });
-        return isReadOnly(installation, request) ? read(run) : committing(run);
-      },
-      saved: (request) => read((tx) => savedReply(tx, request)),
-    },
+    call: calls,
     export: (request) => openExport(read, request),
     import: (request) => {
       const run = (tx: GraphTransaction) =>
-        runImport(tx, { ...hooks, installation, request });
+        runImport(tx, { hooks, installation, request });
       return request.dryRun ? read(run) : committing(run);
     },
     close: follow.close,

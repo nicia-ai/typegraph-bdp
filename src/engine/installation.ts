@@ -9,30 +9,27 @@ import {
   updateArgumentsSchema,
 } from "../contracts/calls.ts";
 import { packageBodySchema } from "../contracts/model.ts";
-import { toJsonObject } from "../domain/json.ts";
-import {
-  CORE,
-  coreMember,
-  modelMember,
-  STDLIB,
-} from "../domain/packages/authorities.ts";
+import { canonicalJson, toJson, toJsonObject } from "../domain/json.ts";
+import { CORE, coreMember, STDLIB } from "../domain/packages/authorities.ts";
 import {
   type BindingOf,
   type Catalog,
   installPackages,
 } from "../domain/packages/catalog.ts";
 import {
-  type Descriptor,
   operationId,
   SYSTEM_PACKAGES,
+  WRITE_ACTIONS,
   type WriteAction,
 } from "../domain/packages/descriptors.ts";
 import {
+  type BoundDistribution,
+  boundDistributionSchema,
   type Distribution,
-  distributionSchema,
 } from "../domain/packages/distribution.ts";
 import { invalidPackage } from "../domain/packages/namespace.ts";
 import { typeKey } from "../domain/packages/relationships.ts";
+import { ValidationError } from "../errors.ts";
 import set1 from "../packages/set1.json" with { type: "json" };
 import { parseWith } from "../parsing.ts";
 import { err, ok } from "../result.ts";
@@ -42,13 +39,44 @@ import type {
   TypeWrites,
 } from "./implementation.ts";
 import { count, graph, groupCount, list, query, search } from "./reads.ts";
+import type { RevisionModel } from "./workspace.ts";
 
-// What a versioned scope installs: the three packages of Set 1, then the
-// host's own, each operation paired with the code that carries it out.
+// What a scope installs: the packages of Set 1 it can carry out, then the
+// host's own, each operation paired with its code.
 
-const SET1: ReadonlyArray<Distribution> = z
-  .array(distributionSchema)
+const digest = (text: string): string =>
+  createHash("sha256").update(text).digest("hex");
+
+// Names a package that names no authority by what it defines, so a changed
+// definition is never served under the authority of the old one.
+export const bindAuthority = (
+  distribution: Distribution,
+): BoundDistribution => ({
+  ...distribution,
+  authority:
+    distribution.authority ??
+    `urn:bdp:definition:${digest(canonicalJson(toJson(distribution) ?? null))}:${distribution.package}`,
+});
+
+const SET1: ReadonlyArray<BoundDistribution> = z
+  .array(boundDistributionSchema)
   .parse(set1);
+
+// What a scope can do for its callers, which decides what it installs.
+export type Offer = Readonly<{
+  revisionModel: RevisionModel;
+  // Which operations a caller can invoke. A scope of `none` serves its
+  // intrinsic reads and no Call.
+  calls: "none" | "safe" | "all";
+  // Whether it keeps the reply each idempotency key earned.
+  idempotency: boolean;
+}>;
+
+export const VERSIONED_OFFER: Offer = {
+  revisionModel: "versioned",
+  calls: "all",
+  idempotency: true,
+};
 
 // Show, export and import keep their fixed HTTP routes.
 const INTRINSICS: ReadonlySet<string> = new Set([
@@ -56,6 +84,14 @@ const INTRINSICS: ReadonlySet<string> = new Set([
   coreMember.export,
   coreMember.import,
 ]);
+// The Core members each kind of scope leaves out. A Package whose member is
+// left out is left out itself, since it would bind what nobody can read.
+const WRITES: ReadonlyArray<string> = [...WRITE_ACTIONS, coreMember.import];
+const WITHHELD: Readonly<Record<Offer["calls"], ReadonlyArray<string>>> = {
+  none: [...WRITES, coreMember.list, coreMember.export],
+  safe: WRITES,
+  all: [],
+};
 
 const WRITE_ARGUMENTS: Readonly<Record<WriteAction, z.ZodType>> = {
   create: createArgumentsSchema,
@@ -76,17 +112,18 @@ const write = (action: WriteAction, limits?: Metadata): Implementation => ({
   },
 });
 
-const CORE_OPERATIONS: Readonly<Record<string, Implementation>> = {
-  list,
-  create: write("create"),
-  update: write("update", {
-    ifAbsent: true,
-    ifRevision: true,
-    precondition: true,
-  }),
-  delete: write("delete", { ifRevision: true, precondition: true }),
-};
-const STDLIB_OPERATIONS: Readonly<Record<string, Implementation>> = {
+type Operations = Readonly<Record<string, Implementation>>;
+
+function coreOperations(revisionModel: RevisionModel): Operations {
+  const ifRevision = revisionModel === "versioned";
+  return {
+    list,
+    create: write("create"),
+    update: write("update", { ifAbsent: true, ifRevision, precondition: true }),
+    delete: write("delete", { ifRevision, precondition: true }),
+  };
+}
+const STDLIB_OPERATIONS: Operations = {
   query,
   search,
   graph,
@@ -94,43 +131,8 @@ const STDLIB_OPERATIONS: Readonly<Record<string, Implementation>> = {
   groupCount,
 };
 
-const sha256 = (text: string): string =>
-  createHash("sha256").update(text).digest("hex");
-
-// What a scope without Call installs: Model and Core's types, Core's Show, and
-// the host's own types. An unversioned scope pins none of them.
-export type Reflection = Readonly<{
-  catalog: Catalog;
-  descriptors: ReadonlyArray<LiveResource>;
-}>;
-
-const READ_ONLY_SET1 = SET1.filter(({ authority }) => authority !== STDLIB);
-
-export function reflect(
-  input: Readonly<{ packages?: ReadonlyArray<Distribution> }> = {},
-): Reflection {
-  const { packages = [] } = input;
-  const catalog = installPackages({
-    distributions: [...READ_ONLY_SET1, ...packages],
-    bindingOf: () => ({ kind: "intrinsic" }),
-    digest: sha256,
-  });
-  const show = operationId("core", coreMember.show);
-  return {
-    catalog,
-    // Core's other operations are not offered, and a Package that binds a
-    // withheld member is itself withheld.
-    descriptors: catalog.descriptors
-      .filter(
-        ({ id, type }) =>
-          id.id !== `${SYSTEM_PACKAGES}/core` &&
-          (type !== modelMember.operation || id.id === show),
-      )
-      .map(unpinned),
-  };
-}
-
-function unpinned({ id, body, ...descriptor }: Descriptor): LiveResource {
+// An unversioned scope pins no descriptor, nor what a Package imports.
+function unpinned({ id, body, ...descriptor }: LiveResource): LiveResource {
   const definition = packageBodySchema.safeParse(body);
   return {
     ...descriptor,
@@ -152,13 +154,19 @@ function unpinned({ id, body, ...descriptor }: Descriptor): LiveResource {
 
 export type Installation = Readonly<{
   catalog: Catalog;
+  // The installed types, operations and packages as this scope serves them.
+  descriptors: ReadonlyArray<LiveResource>;
+  revisionModel: RevisionModel;
+  idempotency: boolean;
   implementations: ReadonlyMap<string, Implementation>;
   // The writes hosts carry out, by the type they belong to.
   writes: ReadonlyMap<string, TypeWrites[string]>;
 }>;
 
+type BoundPackage = HostPackage & Readonly<{ distribution: BoundDistribution }>;
+
 function hostedWrites(
-  packages: ReadonlyArray<HostPackage>,
+  packages: ReadonlyArray<BoundPackage>,
   { types }: Catalog,
 ): Installation["writes"] {
   return new Map(
@@ -184,12 +192,46 @@ function hostedWrites(
   );
 }
 
+// Leaves out what the scope does not offer. A host's operation has to fit: one
+// that writes cannot be installed where nothing is written.
+function offered(catalog: Catalog, { calls, revisionModel }: Offer) {
+  const withheld = new Set(
+    WITHHELD[calls].map((member) => operationId("core", member)),
+  );
+  const unsafe = [...catalog.operations.values()].find(
+    ({ id, body }) => body.safe !== true && !withheld.has(id),
+  );
+  if (calls !== "all" && unsafe !== undefined)
+    throw new ValidationError(
+      `${unsafe.id} writes, and this scope only serves reads`,
+    );
+  if (withheld.size > 0) withheld.add(`${SYSTEM_PACKAGES}/core`);
+  const descriptors = catalog.descriptors.filter(
+    ({ id }) => !withheld.has(id.id),
+  );
+  return {
+    catalog: {
+      ...catalog,
+      operations: new Map(
+        [...catalog.operations].filter(([id]) => !withheld.has(id)),
+      ),
+    },
+    descriptors:
+      revisionModel === "versioned" ? descriptors : descriptors.map(unpinned),
+  };
+}
+
 export function install(
-  input: Readonly<{ packages?: ReadonlyArray<HostPackage> }> = {},
+  input: Readonly<{ offer: Offer; packages?: ReadonlyArray<HostPackage> }>,
 ): Installation {
-  const { packages = [] } = input;
-  const operations = new Map<string, Readonly<Record<string, Implementation>>>([
-    [CORE, CORE_OPERATIONS],
+  const { offer } = input;
+  const { revisionModel, idempotency } = offer;
+  const packages = (input.packages ?? []).map((item): BoundPackage => ({
+    ...item,
+    distribution: bindAuthority(item.distribution),
+  }));
+  const operations = new Map<string, Operations>([
+    [CORE, coreOperations(revisionModel)],
     [STDLIB, STDLIB_OPERATIONS],
     ...packages.map(
       ({ distribution, operations: hosted }) =>
@@ -214,19 +256,28 @@ export function install(
       );
   };
   const distributions = [
-    ...SET1,
+    ...SET1.filter(
+      ({ authority }) => offer.calls !== "none" || authority !== STDLIB,
+    ),
     ...packages.map(({ distribution }) => distribution),
   ];
-  const catalog = installPackages({
-    distributions,
-    bindingOf,
-    extensions: new Map(
-      packages.map((item) => [item.distribution.authority, item] as const),
-    ),
-    digest: sha256,
-  });
+  const { catalog, descriptors } = offered(
+    installPackages({
+      distributions,
+      bindingOf,
+      extensions: new Map(
+        packages.map((item) => [item.distribution.authority, item] as const),
+      ),
+      idempotency,
+      digest,
+    }),
+    offer,
+  );
   return {
     catalog,
+    descriptors,
+    revisionModel,
+    idempotency,
     writes: hostedWrites(packages, catalog),
     implementations: new Map(
       distributions.flatMap(({ authority, package: name }) =>

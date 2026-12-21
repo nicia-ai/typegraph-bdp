@@ -9,7 +9,7 @@ An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.7
 | `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount); the Annotation, Issue and Memory packages; and any host package's types and operations |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same, from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
 | `nicia` | Unversioned, reusable IDs | Show of a Brain record by point read, with a Nicia Brain receipt on each read |
-| Graph scope (package only) | Unversioned, reusable IDs | Show and List over an existing TypeGraph graph, with each node and edge kind installed as a bead type |
+| Graph scope (package only) | Unversioned, reusable IDs | Your own TypeGraph graph, read-only or writable: each node and edge kind is a bead type, with Core and Stdlib operations, export, import and your own packages |
 
 The versioned modes run the same TypeGraph scope on different engines: a SQLite file, an embedded PGlite
 data directory, a PostgreSQL server you already run, or a Cloudflare Durable Object.
@@ -192,12 +192,48 @@ and Memory packages. `createPostgresStore` takes either a `connectionString`, wh
 closes and whose idle-connection faults it reports, or a `pg` `Pool` that the caller owns, listens on for `error`
 events, and closes after the store.
 
-`createGraphScope` from `@nicia-ai/typegraph-bdp/graph-scope` serves an existing TypeGraph store read-only, under a
-package you name (`name`, `authority`, `version`). Each node kind and edge kind becomes a bead type refining
-`model.Bead`, its properties generated from its Zod schema; an edge's body also carries `source` and `target`
-references. Each record is the resource `{kind}/{key}`. A record whose ID, or either endpoint's, is not a BDP resource
-identifier, such as a node with key `..`, is neither listed nor served. A Zod type that no BDP declaration can express,
-such as a keyed record, is published as `any`. Reads go through the store's `query()` API, so List holds no snapshot.
+### Expose your own TypeGraph graph
+
+`createGraphScope` from `@nicia-ai/typegraph-bdp/graph-scope` serves a TypeGraph graph you already have as a BDP scope,
+over the records your application reads and writes:
+
+```ts
+import { createBdpHandler } from "@nicia-ai/typegraph-bdp";
+import { createGraphScope } from "@nicia-ai/typegraph-bdp/graph-scope";
+
+const scope = createGraphScope({
+  store, // any TypeGraph store
+  package: { name: "crm", version: "1.0.0" },
+  engine: "embedded", // or "server" for PostgreSQL
+  access: "write", // or "read"
+});
+const handle = createBdpHandler({
+  baseUrl: "https://example.com/crm/",
+  store: scope,
+  authorize, // your check of the caller's token
+});
+```
+
+Without `authorize` the scope is open, and with `access: "write"` anyone who reaches it can change your graph.
+
+- **Types.** Each node and edge kind becomes a bead type, generated from its Zod schema. An edge also carries `source`
+  and `target` as managed links. A `subClassOf` kind refines its superclass where its schema allows, so a query for the
+  superclass finds it. `kinds` exposes only some of them.
+- **Resources.** A record is `{kind}/{key}`, listed once under its own kind. A key that BDP cannot address, such as
+  `..`, is neither listed nor served, and nor is an edge that joins one.
+- **Operations.** Both kinds of access offer Show, List, query, search, graph, count, groupCount and a whole-file export.
+  `access: "write"` adds create, update, delete and an atomic import. Writes go through TypeGraph's collections in one
+  serializable transaction, so your schemas, unique constraints, cardinalities and `onDelete` policies decide what is
+  stored. A write that breaks one is refused and leaves nothing behind.
+- **Your own operations.** `packages` installs further operations over the same resources. `writes` and `invariants` add
+  code and rules to the graph's own kinds.
+- **Idempotency keys.** Add `replayNodes` and `replayIndexes` from the same module to your graph definition, and the scope
+  saves the reply each key earned. Without them it refuses a key with `501`.
+
+The scope is unversioned: it has no revisions, history, change log or `ifRevision` guard. Guard a write with
+`precondition` instead. A record holds no BDP metadata, an edge cannot change its endpoints, and a caller's `provenance`
+reaches your operations but is not recorded. Leave out `package.authority` and it is derived from the definition, so a
+changed graph never publishes its new types under the old name.
 
 The packed package installs the `typegraph-bdp` binary with the same argument and environment contract as
 `pnpm start`. Run `typegraph-bdp --help` to see its usage.

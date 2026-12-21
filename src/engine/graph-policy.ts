@@ -236,12 +236,13 @@ export async function retirementSet(
 ): Promise<Result<ReadonlyArray<LiveResource>, Fault>> {
   const { catalog } = workspace;
   const affected = new Map([[root.id.id, root]]);
-  for (const { id } of affected.values())
-    for (const owner of await owners(workspace, id.id)) {
+  for (const target of affected.values()) {
+    const { id } = target.id;
+    for (const owner of await owners(workspace, id)) {
       const { retiresWith = [], writes } =
         installedTypeOf(catalog, owner) ?? {};
-      const follows = linksTo(workspace, owner, id.id).some(({ path }) =>
-        retiresWith.includes(path),
+      const follows = linksTo(workspace, owner, id).some(({ path }) =>
+        retiresWith.some((follow) => follow({ property: path, target })),
       );
       if (!follows || affected.has(owner.id.id)) continue;
       const registered = writes?.delete;
@@ -260,6 +261,7 @@ export async function retirementSet(
           detail: `More than ${LIMITS.resultMaximum} resources would be retired`,
         });
     }
+  }
   return ok([...affected.values()]);
 }
 

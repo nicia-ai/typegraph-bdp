@@ -118,7 +118,7 @@ it("refuses a hosted delete of a type that retires with its target", () => {
     hosting(
       { beadTypes: { A: { properties: { target: { type: "string" } } } } },
       {
-        retiresWith: { A: "target" },
+        retiresWith: { A: () => true },
         writes: { A: { delete: { prepare: () => ok(() => settled) } } },
       },
     ),

@@ -41,7 +41,7 @@ import { NESTING_DEPTH_ERROR, nestsTooDeep, parseWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
 import { graphProblem } from "./graph-policy.ts";
 import { compileGuards } from "./guards.ts";
-import { nextRevision, stateKey, type Workspace } from "./workspace.ts";
+import { nextState, stateKey, type Workspace } from "./workspace.ts";
 
 // Core's three writes over a workspace. Each works out the state it would
 // leave, picks the implementation the resulting type registers, and leaves the
@@ -98,6 +98,14 @@ async function present(
   return err(problem?.fault ?? shown.error);
 }
 
+async function stageAndPresent(
+  workspace: Workspace,
+  resource: Resource,
+): Promise<Result<JsonValue, Fault>> {
+  const kept = await workspace.stage(resource);
+  return kept.ok ? present(workspace, kept.value) : kept;
+}
+
 export const invalid = (detail: string): Result<never, Fault> =>
   refuse("invalid-parameter", detail);
 
@@ -132,7 +140,10 @@ export async function planCreate(
   if (!resolved.ok) return resolved;
   const definition = checkCreatable(resolved.value);
   if (!definition.ok) return definition;
-  const id = allocateId(parsed.value.requestedId, workspace);
+  const id = allocateId(workspace, {
+    requested: parsed.value.requestedId,
+    prefix: workspace.model.prefixFor?.(typeOf(definition.value)),
+  });
   if (!id.ok) return id;
   const transition = planTransition(await workspace.head(id.value), {
     kind: "create",
@@ -178,16 +189,20 @@ function checkAssigned(
       );
 }
 
-// The exact requested identity, or a fresh one beneath the requested prefix.
+// The exact requested identity, or a fresh one beneath the requested prefix or
+// the one its type is kept under.
 function allocateId(
-  requested: CreateArguments["requestedId"],
   { facts }: Workspace,
+  input: Readonly<{
+    requested: CreateArguments["requestedId"];
+    prefix: string | undefined;
+  }>,
 ): Result<string, Fault> {
+  const { requested } = input;
   if (requested?.kind === "exact") return checkWritable(requested.value);
+  const prefix = requested?.value ?? input.prefix;
   const id = resourceIdSchema.safeParse(
-    requested === undefined ?
-      facts.mint()
-    : `${requested.value}/${facts.mint()}`,
+    prefix === undefined ? facts.mint() : `${prefix}/${facts.mint()}`,
   );
   return id.success ?
       checkWritable(id.data)
@@ -219,14 +234,10 @@ async function createResource(
     metadata,
   });
   if (!state.ok) return state;
-  const resource = nextRevision({
-    id,
-    prior: retired,
-    state: state.value,
-    facts: workspace.facts,
-  });
-  await workspace.stage(resource);
-  return present(workspace, resource);
+  return stageAndPresent(
+    workspace,
+    nextState(workspace, { id, prior: retired, state: state.value }),
+  );
 }
 
 // Declared creation defaults fill only the members the caller left out. An
@@ -495,13 +506,13 @@ async function updateResource(
   if (!state.ok) return state;
   if (stateKey(state.value) === stateKey(current))
     return present(workspace, current);
-  const resource = nextRevision({
-    id,
-    prior: current,
-    state: state.value,
-    facts: workspace.facts,
-    ...(recorded === undefined ? {} : { metadata: recorded }),
-  });
-  await workspace.stage(resource);
-  return present(workspace, resource);
+  return stageAndPresent(
+    workspace,
+    nextState(workspace, {
+      id,
+      prior: current,
+      state: state.value,
+      ...(recorded === undefined ? {} : { metadata: recorded }),
+    }),
+  );
 }

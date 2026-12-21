@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { compareCodeUnits } from "../../src/domain/compare.ts";
-import { type Case, cases as suiteCases } from "./conformance-cases.ts";
+import { cases as suiteCases } from "./conformance-cases.ts";
+import type { Case } from "./conformance-client.ts";
 import { type Harness, harnesses } from "./conformance-harnesses.ts";
 import {
   applicability,

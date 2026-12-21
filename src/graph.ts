@@ -88,6 +88,23 @@ export const ReplayPart = defineNode("BdpReplayPart", {
   schema: replayPartProps.unwrap(),
 });
 
+// Where saved replies are kept, for this graph and for any other whose scope is
+// to honor idempotency keys.
+export const replayNodes = {
+  BdpReplay: { type: Replay },
+  BdpReplayPart: { type: ReplayPart },
+} as const;
+export const replayIndexes = [
+  defineNodeIndex(Replay, {
+    name: "bdp_replay_accepted",
+    fields: ["acceptedAt"],
+  }),
+  defineNodeIndex(ReplayPart, {
+    name: "bdp_replay_part",
+    fields: ["replayKey", "index"],
+  }),
+] as const;
+
 // Every descriptor revision this scope has ever served, so a pin outlives the
 // package that installed it.
 export const descriptorProps = z
@@ -138,8 +155,7 @@ export const graph = defineGraph({
     BdpResource: { type: ResourceHead },
     BdpReference: { type: Reference },
     BdpCallFrame: { type: Frame },
-    BdpReplay: { type: Replay },
-    BdpReplayPart: { type: ReplayPart },
+    ...replayNodes,
     BdpDescriptor: { type: ArchivedDescriptor },
     BdpScopeState: { type: State },
   },
@@ -170,14 +186,7 @@ export const graph = defineGraph({
       name: "bdp_call_frame_ordinal",
       fields: ["ordinal"],
     }),
-    defineNodeIndex(Replay, {
-      name: "bdp_replay_accepted",
-      fields: ["acceptedAt"],
-    }),
-    defineNodeIndex(ReplayPart, {
-      name: "bdp_replay_part",
-      fields: ["replayKey", "index"],
-    }),
+    ...replayIndexes,
     defineNodeIndex(ArchivedDescriptor, {
       name: "bdp_descriptor_history",
       fields: ["resourceId", "sequence"],

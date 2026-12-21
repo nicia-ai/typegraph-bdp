@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import { distributionSchema } from "../../domain/packages/distribution.ts";
+import { boundDistributionSchema } from "../../domain/packages/distribution.ts";
 import type { RelationshipTags } from "../../domain/packages/extension.ts";
 import { requireDefined } from "../../result.ts";
 import type { OwnType } from "../operation.ts";
 import distribution from "./distribution.json" with { type: "json" };
 
-export const ISSUE_PACKAGE = distributionSchema.parse(distribution);
+export const ISSUE_PACKAGE = boundDistributionSchema.parse(distribution);
 
 const typeRef = (type: string): OwnType => ({
   authority: ISSUE_PACKAGE.authority,

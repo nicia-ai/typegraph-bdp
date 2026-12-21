@@ -14,8 +14,12 @@ import { ok, type Result } from "../result.ts";
 // Shows stored resources as one read serves them. The store around them is
 // loaded once, and only when a resource declares something to compute from it.
 
+// The keys of the types one read is about.
+export type TypeKeys = ReadonlySet<string>;
+
 export type SnapshotReader = Readonly<{
-  live: () => Promise<ReadonlyArray<LiveResource>>;
+  // Every current resource, or at least those of the named types.
+  live: (types?: TypeKeys) => Promise<ReadonlyArray<LiveResource>>;
   origins: () => Promise<ReadonlyMap<string, Origin>>;
 }>;
 

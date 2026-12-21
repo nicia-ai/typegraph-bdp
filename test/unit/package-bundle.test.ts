@@ -6,8 +6,8 @@ import { z } from "zod";
 import { type JsonValue, metadataSchema } from "../../src/contracts.ts";
 import { canonicalJson, isJsonObject } from "../../src/domain/json.ts";
 import {
-  type Distribution,
-  distributionSchema,
+  type BoundDistribution,
+  boundDistributionSchema,
 } from "../../src/domain/packages/distribution.ts";
 import { instantiate } from "../../src/domain/packages/instances.ts";
 import { createSchemaEmitter } from "../../src/domain/packages/json-schema.ts";
@@ -74,7 +74,8 @@ function emitted(): Readonly<Record<string, unknown>> {
   const emitter = createSchemaEmitter();
   const operationSchemas: Record<string, unknown> = {};
   for (const source of packages) {
-    const distribution: Distribution = distributionSchema.parse(source);
+    const distribution: BoundDistribution =
+      boundDistributionSchema.parse(source);
     const space = openNamespace(distribution, spaces);
     spaces.set(space.authority, space);
     for (const member of space.members.values()) {
@@ -128,7 +129,7 @@ describe("the pinned package bundle", () => {
   // the built-in, which upstream still resolves to Core's.
   const inlineReference = createSchemaEmitter().schemaOf({
     space: openNamespace(
-      distributionSchema.parse(requireDefined(packages[0], "Model")),
+      boundDistributionSchema.parse(requireDefined(packages[0], "Model")),
       new Map(),
     ),
     module: [],

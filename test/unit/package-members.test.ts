@@ -9,7 +9,7 @@ import { compareCodeUnits } from "../../src/domain/compare.ts";
 import { isJsonObject, toJson } from "../../src/domain/json.ts";
 import { MODEL } from "../../src/domain/packages/authorities.ts";
 import { typeKey } from "../../src/domain/packages/relationships.ts";
-import { install } from "../../src/engine/installation.ts";
+import { install, VERSIONED_OFFER } from "../../src/engine/installation.ts";
 import { BUILT_IN_PACKAGES } from "../../src/packages/index.ts";
 import { parseJsonWith } from "../../src/parsing.ts";
 import { requireDefined } from "../../src/result.ts";
@@ -56,6 +56,7 @@ function readUpstream<T>(name: string, schema: z.ZodType<T>): T {
 }
 
 const { catalog } = install({
+  offer: VERSIONED_OFFER,
   packages: BUILT_IN_PACKAGES,
 });
 const packages = BUILT_IN_PACKAGES.map(({ distribution }) => distribution);
@@ -207,7 +208,8 @@ function effective(
 }
 
 describe.each(packages)("the installed $package package", (distribution) => {
-  const { authority, package: name } = distribution;
+  const { package: name } = distribution;
+  const authority = requireDefined(distribution.authority, name);
   const upstream = readUpstream(`${name}.members`, z.array(descriptorSchema));
   const ours = new Map(oursOf(authority).map((item) => [nameOf(item), item]));
   const types = new Map(

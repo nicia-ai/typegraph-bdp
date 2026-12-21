@@ -25,6 +25,7 @@ import { err, ok, requireDefined, type Result } from "../result.ts";
 import { planDelete } from "./core-delete.ts";
 import { planCreate, type PlannedWrite, planUpdate } from "./core-writes.ts";
 import { graphProblem } from "./graph-policy.ts";
+import { refusedGuard } from "./guards.ts";
 import {
   faulted,
   type Implementation,
@@ -149,6 +150,11 @@ export function prepareCall(
   const { catalog, implementations } = installation;
   const bound = bindArguments({ ...input, catalog });
   if (!bound.ok) return bound;
+  const refused =
+    writeOf(catalog, operation) === undefined ? undefined : (
+      refusedGuard(installation.revisionModel, bound.value)
+    );
+  if (refused !== undefined) return err(refused);
   const run = requireDefined(
     implementations.get(operation.id),
     `${operation.id} has no implementation`,
@@ -231,6 +237,15 @@ function registeredAction(
   );
 }
 
+// The Core write an operation is, whether Core's own or a type's.
+const writeOf = (
+  catalog: Catalog,
+  { authority, member, id }: InstalledOperation,
+): WriteAction | undefined =>
+  authority === CORE ?
+    WRITE_ACTIONS.find((action) => action === member)
+  : registeredAction(catalog, id);
+
 const UNREGISTERED = faulted({
   code: "capability-not-supported",
   detail: "Only a registered write can proceed to Core's",
@@ -248,9 +263,9 @@ function contextOf(
     at: workspace.facts.at,
     provenance: workspace.facts.provenance,
     view: () => workspace.view(),
-    resources: async () => {
+    resources: async (types) => {
       const shown: LiveResource[] = [];
-      for (const resource of await workspace.live())
+      for (const resource of await workspace.live(types))
         shown.push(await presentCurrent(workspace.present, resource));
       return shown;
     },
@@ -260,6 +275,7 @@ function contextOf(
           presentCurrent(workspace.present, resource)
         );
     },
+    referrers: workspace.referrers,
     create: (args) => runWrite(session, { action: "create", args }),
     update: (args) => runWrite(session, { action: "update", args }),
     delete: (args) => runWrite(session, { action: "delete", args }),

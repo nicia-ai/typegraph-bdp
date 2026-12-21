@@ -81,20 +81,27 @@ This and the delete-preview question are drafted in [bdp-feedback-drafts.md](./b
   it alone refuses every stored dependency.
 - **List on a point-read scope.** Protocol §7.1 requires List of every HTTP scope. A gateway like Nicia, whose upstream
   cannot walk every record, can only offer Show.
-- **No declaration form for arbitrary JSON Schema.** A graph scope's Zod kinds can need `propertyNames`, `$ref`,
-  `allOf`, `not` or `prefixItems`, which no `BeadSchema` arm or distribution declaration expresses. Model forbids
-  widening to `Any`, so the graph scope's `bead-schema-native` outcome stays partial.
+- **No declaration form for arbitrary JSON Schema.** A graph scope's Zod kinds can need `allOf`, `not` or
+  `prefixItems`, which no `BeadSchema` arm or distribution declaration expresses. Model forbids widening to `Any`, so
+  the graph scope's `bead-schema-native` outcome stays partial.
 
 ### On our side
 
 - Nicia offers Show alone, which §7.1 does not allow (see above).
 - Nothing evaluates Model's `BeadExpression` and `GraphExpression` trees; Stdlib query keeps its own encoding, and no
   Set 1 operation accepts an expression.
-- A package without an authority cannot be installed; Distribution says to bind one at installation.
 - Who a caller is comes from the provenance it sends. No scope here ties a token to a principal, so claims and comment
   authorship guard against mistakes and not against a caller who lies.
-- An upstream failure during a Call answers a bare `502` Problem, not a fault Reply. It is unclear whether a storage
-  backend counts as another service under `upstream-outcome`.
+- A failure of the PostgreSQL store during a Call answers a fault Reply with `upstream-failure`, on the reading that a
+  storage server is another service under `upstream-outcome`. A failure of the process itself stays a bare `500`.
+
+### For TypeGraph
+
+A graph scope could offer more if TypeGraph had public APIs for these:
+
+- **Listing a record's versions, and commits in order.** Without them a graph scope cannot be versioned or offer
+  revisions and a change log.
+- **Reviving a soft-deleted edge.** `create` revives a deleted node but refuses a deleted edge's key.
 
 ## Pinned source and automated evidence
 
@@ -122,7 +129,7 @@ implementation serves, which the suite compares with the live documents.
 
 Most evidence is one shared HTTP conformance suite. It runs every case that an implementation's profile admits against
 SQLite, PGlite, PostgreSQL, the Cloudflare Durable Object, the Nicia gateway and the graph scope. The Nicia gateway's
-upstream answers come from Brain response fixtures, the graph scope reads a seeded SQLite graph, and the Durable Object
+upstream answers come from Brain response fixtures, the graph scope serves a writable SQLite graph, and the Durable Object
 runs in a local workerd. The rest is storage, trace and adapter tests for the implementations they name. The gate
 rejects:
 

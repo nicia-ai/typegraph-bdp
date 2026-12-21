@@ -9,6 +9,19 @@ import {
 } from "../../src/contracts/transfer.ts";
 import { compareCodePoints } from "../../src/domain/compare.ts";
 import { requireDefined } from "../../src/result.ts";
+import { callCases } from "./conformance-call-cases.ts";
+import {
+  call,
+  type Case,
+  core,
+  createNote,
+  getJson,
+  isNote,
+  postJson,
+  show,
+  stdlib,
+  successOf,
+} from "./conformance-client.ts";
 import type { ConformanceScope } from "./conformance-harnesses.ts";
 import {
   bodyOf,
@@ -26,11 +39,8 @@ import {
 // implementation whose profile meets the requirements its registry entry
 // names, and reaches the scope only as a client does.
 
-export type Case = (scope: ConformanceScope) => Promise<void>;
-
 const MARKDOWN_TYPE = "text/markdown; charset=utf-8";
 const rows = z.array(resourceSchema);
-const asJson = { headers: { accept: JSON_TYPE } };
 const asMarkdown = { headers: { accept: "text/markdown" } };
 const descriptorSchema = z.looseObject({
   version: z.string(),
@@ -39,67 +49,6 @@ const descriptorSchema = z.looseObject({
     changes: z.string().optional(),
   }),
 });
-
-const getJson = (scope: ConformanceScope, path: string): Promise<Response> =>
-  scope.send(path, asJson);
-
-const postJson = (
-  scope: ConformanceScope,
-  path: string,
-  body: unknown,
-  accept = JSON_TYPE,
-): Promise<Response> =>
-  scope.send(path, {
-    method: "POST",
-    headers: { "content-type": JSON_TYPE, accept },
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
-
-// A Call with a JSON reply, settled however it settles.
-async function call(
-  scope: ConformanceScope,
-  operation: string,
-  request: Readonly<Record<string, unknown>>,
-) {
-  return bodyOf(await postJson(scope, operation, request), replySchema);
-}
-
-const core = (
-  scope: ConformanceScope,
-  member: string,
-  args: Readonly<Record<string, unknown>>,
-) => call(scope, callPath(member), { arguments: args });
-
-const stdlib = (
-  scope: ConformanceScope,
-  member: string,
-  args: Readonly<Record<string, unknown>>,
-) => call(scope, `sys/packages/stdlib/${member}/-/call`, { arguments: args });
-
-function successOf(reply: z.output<typeof replySchema>): unknown {
-  expect(reply.outcome.kind).toBe("success");
-  return reply.outcome.kind === "success" ? reply.outcome.value : undefined;
-}
-
-async function createNote(
-  scope: ConformanceScope,
-  id: string,
-  body: Readonly<Record<string, unknown>> = { title: id },
-) {
-  return resourceSchema.parse(
-    successOf(
-      await core(scope, "create", {
-        type: "note",
-        body,
-        requestedId: { kind: "exact", value: id },
-      }),
-    ),
-  );
-}
-
-async function show(scope: ConformanceScope, id: string) {
-  return bodyOf(await getJson(scope, id), resourceSchema);
-}
 
 const operationIds = (scope: ConformanceScope): ReadonlyArray<string> =>
   scope.profile.operations
@@ -331,25 +280,26 @@ const listWindow: Case = async (scope) => {
 };
 
 const callReply: Case = async (scope) => {
+  const id = scope.idOf("called/one");
   const reply = await postJson(scope, callPath("create"), {
     arguments: {
-      type: "note",
+      ...scope.note,
       body: { n: 1 },
-      requestedId: { kind: "exact", value: "called/one" },
+      requestedId: { kind: "exact", value: id },
     },
   });
   expect(reply.status).toBe(200);
   expect(reply.headers.get("cache-control")).toMatch(/no-store/u);
   const settled = await bodyOf(reply, replySchema);
   expect(settled.transaction).toEqual(expect.any(String));
-  expect(resourceSchema.parse(successOf(settled)).id.id).toBe("called/one");
-  expect((await show(scope, "called/one")).body).toStrictEqual({ n: 1 });
+  expect(resourceSchema.parse(successOf(settled)).id.id).toBe(id);
+  expect((await show(scope, id)).body).toStrictEqual({ n: 1 });
 };
 
 const callFaultStatus: Case = async (scope) => {
   const reply = await postJson(scope, callPath("create"), {
     arguments: {
-      type: "note",
+      ...scope.note,
       body: {},
       requestedId: { kind: "exact", value: scope.sample.id },
     },
@@ -366,9 +316,9 @@ const callFaultStatus: Case = async (scope) => {
 const callReplay: Case = async (scope) => {
   const request = {
     arguments: {
-      type: "note",
+      ...scope.note,
       body: { once: true },
-      requestedId: { kind: "exact", value: "replayed" },
+      requestedId: { kind: "exact", value: scope.idOf("replayed") },
     },
     idempotencyKey: "conformance-key",
   };
@@ -422,7 +372,7 @@ const callFormats: Case = async (scope) => {
       callPath("list"),
       {
         arguments: {
-          where: [{ kind: "is-type", type: { type: scope.sample.type } }],
+          where: [isNote(scope)],
         },
       },
       accept,
@@ -550,7 +500,7 @@ const changesTransaction: Case = async (scope) => {
   expect(created).toMatchObject({
     callId: enter?.callId,
     lastInTransaction: true,
-    subject: { id: "logged" },
+    subject: { id: scope.idOf("logged") },
   });
   expect(leave).toMatchObject({ outcome: { kind: "success" } });
   expect(events.map(({ ordinal }) => ordinal)).toStrictEqual([
@@ -633,6 +583,17 @@ const importReport: Case = async (scope) => {
   expect((await show(scope, scope.sample.id)).body).toMatchObject({
     title: "Sample",
   });
+  await expectProblem(
+    await scope.send("-/import", {
+      method: "POST",
+      headers: { "content-type": JSONL_TYPE },
+      body: '{"kind":"export-end","count":0}\n',
+    }),
+    { status: 400, code: "malformed-request" },
+  );
+};
+
+const importHistory: Case = async (scope) => {
   // A replayed history covers every revision again and writes none.
   const history = await (await scope.send("-/export?history=true")).text();
   const covered = history
@@ -654,14 +615,47 @@ const importReport: Case = async (scope) => {
     identities: new Set(covered.map(({ id }) => id.id)).size,
     revisions: covered.length,
   });
+};
+
+const exportSnapshot: Case = async (scope) => {
+  const { basis } = scope.profile.capabilities;
+  const file = await linesOf(await scope.send("-/export"), z.looseObject({}));
+  expect(file[0]).toMatchObject({ kind: "export-begin" });
+  expect(file[0]?.["history"]).not.toBe(true);
+  // A file names a place in the change log only where there is one.
+  expect("changeOrdinal" in (file[0] ?? {})).toBe("changes" in basis);
+  expect(file.at(-1)).toStrictEqual({
+    kind: "export-end",
+    count: file.length - 2,
+  });
+  const ids = file.slice(1, -1).map((line) => resourceSchema.parse(line).id.id);
+  expect(ids).toContain(scope.sample.id);
+  for (const [feature, query] of [
+    ["history", "history=true"],
+    ["continuation", "limit=1"],
+  ] as const)
+    if (basis["export"]?.[feature] !== true)
+      await expectProblem(
+        await scope.send(`-/export?${query}`),
+        { status: 400, code: "invalid-parameter" },
+        query,
+      );
+};
+
+const unversionedGuard: Case = async (scope) => {
   await expectProblem(
-    await scope.send("-/import", {
-      method: "POST",
-      headers: { "content-type": JSONL_TYPE },
-      body: '{"kind":"export-end","count":0}\n',
+    await postJson(scope, callPath("update"), {
+      arguments: {
+        target: { id: scope.sample.id },
+        body: { kind: "merge", value: { title: "Never" } },
+        ifRevision: "r1",
+      },
     }),
-    { status: 400, code: "malformed-request" },
+    { status: 501, code: "capability-not-supported" },
   );
+  expect((await show(scope, scope.sample.id)).body).toMatchObject({
+    title: "Sample",
+  });
 };
 
 const stdlibQuery: Case = async (scope) => {
@@ -675,7 +669,7 @@ const stdlibQuery: Case = async (scope) => {
           of: [
             {
               kind: "cond",
-              condition: { kind: "is-type", type: { type: "note" } },
+              condition: isNote(scope),
             },
             {
               kind: "cond",
@@ -691,13 +685,15 @@ const stdlibQuery: Case = async (scope) => {
       }),
     ),
   );
-  expect(value.map(({ id }) => id.id)).toStrictEqual(["queried/one"]);
+  expect(value.map(({ id }) => id.id)).toStrictEqual([
+    scope.idOf("queried/one"),
+  ]);
   expect(
     successOf(
       await stdlib(scope, "count", {
         where: {
           kind: "cond",
-          condition: { kind: "is-type", type: { type: "note" } },
+          condition: isNote(scope),
         },
       }),
     ),
@@ -873,7 +869,7 @@ const callPages: Case = async (scope) => {
   await createNote(scope, "result/one");
   await createNote(scope, "result/two");
   const request = {
-    arguments: { where: [{ kind: "is-type", type: { type: "note" } }] },
+    arguments: { where: [isNote(scope)] },
   };
   const whole = z
     .array(z.unknown())
@@ -890,7 +886,7 @@ const callPages: Case = async (scope) => {
   });
   await expectProblem(
     await postJson(scope, `${callPath("create")}?pageSize=1`, {
-      arguments: { type: "note", body: {} },
+      arguments: { ...scope.note, body: {} },
     }),
     { status: 400, code: "invalid-parameter" },
   );
@@ -1054,6 +1050,7 @@ const memoryLinks: Case = async (scope) => {
 };
 
 export const cases: Readonly<Record<string, Case>> = {
+  ...callCases,
   "suite.format-control": formatControl,
   "suite.index-pages": indexPages,
   "suite.list-pages": listPages,
@@ -1090,6 +1087,9 @@ export const cases: Readonly<Record<string, Case>> = {
   "suite.changes-sse": changesSse,
   "suite.export": exportRound,
   "suite.import": importReport,
+  "suite.import-history": importHistory,
+  "suite.export-snapshot": exportSnapshot,
+  "suite.unversioned-guard": unversionedGuard,
   "suite.query": stdlibQuery,
   "suite.annotations": annotations,
   "suite.issue-workflow": issueWorkflow,

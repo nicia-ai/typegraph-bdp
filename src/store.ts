@@ -90,8 +90,8 @@ export type CallEngine = Readonly<{
     }>,
   ) => Promise<Result<CallResult, Fault>>;
   // The reply a key earned from the request with this fingerprint, without
-  // running anything.
-  saved: (
+  // running anything. A scope that saves no reply honors no key.
+  saved?: (
     input: Readonly<{ key: IdempotencyKey; fingerprint: string }>,
   ) => Promise<Result<Omit<CallResult, "format">, Fault>>;
 }>;
@@ -110,7 +110,7 @@ export type ExportRequest = Readonly<{
 }>;
 export type ExportSegment = Readonly<{
   // Present only at the start of the file.
-  opening?: Readonly<{ cursor: string; changeOrdinal: number }>;
+  opening?: Readonly<{ cursor: string; changeOrdinal?: number }>;
   records: AsyncIterable<ReadonlyArray<Resource>>;
   // Known once `records` is exhausted: where the next segment starts, or the
   // count that closes the file.

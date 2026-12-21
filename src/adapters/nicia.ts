@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { HTTP_STATUS, resourceSchema } from "../contracts.ts";
-import { reflect } from "../engine/installation.ts";
+import { install, type Offer } from "../engine/installation.ts";
 import {
   AppError,
   guardUpstream,
@@ -141,6 +141,11 @@ type NiciaOptions = Readonly<{
 
 // A Brain key reads one record by its address. The API has no bounded walk over
 // every record, so this scope cannot offer List, which BDP requires.
+const OFFER = {
+  revisionModel: "unversioned",
+  calls: "none",
+  idempotency: false,
+} as const satisfies Offer;
 const CAPABILITIES = {
   scope: {
     storageClasses: ["durable"],
@@ -223,14 +228,14 @@ export async function openNiciaStore(options: NiciaOptions): Promise<BdpStore> {
       "The configured Brain ID could not be verified.",
     );
   }
-  const reflection = reflect();
-  const reflected = reflection.descriptors;
+  const { catalog, descriptors } = install({ offer: OFFER });
   return {
-    ...reflection,
+    catalog,
+    descriptors,
     capabilities: CAPABILITIES,
     revisionModel: "unversioned",
     async get({ id }) {
-      const descriptor = reflected.find((item) => item.id.id === id);
+      const descriptor = descriptors.find((item) => item.id.id === id);
       if (descriptor !== undefined) return ok(descriptor);
       const recordId = niciaRecordId.safeParse(id);
       if (!recordId.success) return err({ code: "resource-not-found" });
