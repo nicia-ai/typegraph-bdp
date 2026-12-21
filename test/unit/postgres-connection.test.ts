@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server, type Socket } from "node:net";
 
+import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createPostgresStore } from "../../src/adapters/typegraph/postgres.ts";
+import {
+  createPostgresStore,
+  guardPool,
+} from "../../src/adapters/typegraph/postgres.ts";
 import { resourceIdSchema } from "../../src/contracts.ts";
 import { type FaultReport, UpstreamError } from "../../src/errors.ts";
 import { requireDefined } from "../../src/result.ts";
@@ -14,6 +18,14 @@ import { postgresDatabases } from "./storage-engines.ts";
 const LOOPBACK = "127.0.0.1";
 const AUTHENTICATION_OK = message("R", Buffer.from([0, 0, 0, 0]));
 const READY_FOR_QUERY = message("Z", Buffer.from("I"));
+// The answer to any query that returns no rows, sent as an extended query.
+const EMPTY_RESULT = Buffer.concat([
+  message("1", Buffer.alloc(0)),
+  message("2", Buffer.alloc(0)),
+  message("n", Buffer.alloc(0)),
+  message("C", Buffer.from("SELECT 0\0")),
+  READY_FOR_QUERY,
+]);
 function message(type: string, payload: Buffer): Buffer {
   const header = Buffer.alloc(5);
   header.write(type, 0, "latin1");
@@ -22,17 +34,22 @@ function message(type: string, payload: Buffer): Buffer {
 }
 
 // Speaks just enough of the PostgreSQL protocol to admit a connection, then
-// drops it when the first query arrives, as a server that restarts would.
-async function droppingServer(): Promise<
-  Readonly<{ url: string; close: () => Promise<void> }>
-> {
+// drops it as a server that restarts would: at its first query, or where a
+// transaction begins, every query before that having found no rows.
+async function droppingServer(
+  at: "query" | "transaction",
+): Promise<Readonly<{ url: string; close: () => Promise<void> }>> {
   const sockets = new Set<Socket>();
   const server: Server = createServer((socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
     socket.once("data", () => {
       socket.write(Buffer.concat([AUTHENTICATION_OK, READY_FOR_QUERY]));
-      socket.once("data", () => socket.destroy());
+      socket.on("data", (sent) => {
+        if (at === "query" || /begin/iu.test(sent.toString("latin1")))
+          socket.destroy();
+        else socket.write(EMPTY_RESULT);
+      });
     });
   });
   server.listen(0, LOOPBACK);
@@ -56,7 +73,7 @@ afterEach(() => {
 
 describe("a PostgreSQL store's connections", () => {
   it("fails an open whose lock connection drops as an upstream fault, not a process crash", async () => {
-    const server = await droppingServer();
+    const server = await droppingServer("query");
     const pool = new pg.Pool({ connectionString: server.url });
     try {
       const failure = await createPostgresStore({
@@ -67,6 +84,55 @@ describe("a PostgreSQL store's connections", () => {
         message:
           "TypeGraph PostgreSQL open: Connection terminated unexpectedly",
       });
+    } finally {
+      await pool.end();
+      await server.close();
+    }
+  });
+
+  it("gets back a connection that drops as its transaction begins", async () => {
+    const server = await droppingServer("transaction");
+    const pool = new pg.Pool({ connectionString: server.url, max: 1 });
+    const crashes: unknown[] = [];
+    const onCrash = (error: unknown): void => {
+      crashes.push(error);
+    };
+    process.on("uncaughtException", onCrash);
+    try {
+      // The store guards its pool from the start, whether or not it opens.
+      const opened = await createPostgresStore({ connection: { pool } }).catch(
+        (error: unknown) => error,
+      );
+      expect(opened).toBeInstanceOf(UpstreamError);
+      // Only one connection fits, so a second attempt needs the first one back.
+      for (let attempt = 0; attempt < 2; attempt += 1)
+        await expect(
+          drizzle({ client: pool }).transaction(() => Promise.resolve()),
+        ).rejects.toMatchObject({
+          cause: { message: "Connection terminated unexpectedly" },
+        });
+      expect(crashes).toStrictEqual([]);
+      expect(pool.totalCount).toBe(0);
+    } finally {
+      process.off("uncaughtException", onCrash);
+      await server.close();
+    }
+    await pool.end();
+  });
+
+  it("takes a dropped connection's return from its borrower as well", async () => {
+    const server = await droppingServer("transaction");
+    const pool = new pg.Pool({ connectionString: server.url });
+    guardPool(pool);
+    guardPool(pool);
+    try {
+      const client = await pool.connect();
+      await expect(client.query("begin")).rejects.toThrow(
+        "Connection terminated unexpectedly",
+      );
+      expect(() => {
+        client.release();
+      }).not.toThrow();
     } finally {
       await pool.end();
       await server.close();
@@ -84,7 +150,7 @@ describe("a PostgreSQL store's connections", () => {
         }
       },
     );
-    const server = await droppingServer();
+    const server = await droppingServer("query");
     const reports: FaultReport[] = [];
     try {
       const failure = await createPostgresStore({

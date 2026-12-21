@@ -231,9 +231,11 @@ Without `authorize` the scope is open, and with `access: "write"` anyone who rea
   saves the reply each key earned. Without them it refuses a key with `501`.
 
 The scope is unversioned: it has no revisions, history, change log or `ifRevision` guard. Guard a write with
-`precondition` instead. A record holds no BDP metadata, an edge cannot change its endpoints, and a caller's `provenance`
-reaches your operations but is not recorded. Leave out `package.authority` and it is derived from the definition, so a
-changed graph never publishes its new types under the old name.
+`precondition` instead. A record holds no BDP metadata, an edge cannot change its endpoints, and a caller's
+`provenance` reaches your operations but is not recorded. On PostgreSQL, pass your `pg` pool to `guardPool` from
+`@nicia-ai/typegraph-bdp/postgres`: without it, a connection that drops during a transaction can end the process or
+never return to the pool. Leave out `package.authority` and it is derived from the definition, so a changed graph
+never publishes its new types under the old name.
 
 The packed package installs the `typegraph-bdp` binary with the same argument and environment contract as
 `pnpm start`. Run `typegraph-bdp --help` to see its usage.
