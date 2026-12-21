@@ -203,7 +203,7 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
         totalChildren: 2,
         closedChildren: 0,
         closeable: false,
-        createdBy: "Ada",
+        createdBy: ADA.id,
         updatedAt: NOW.toISOString(),
       });
     });

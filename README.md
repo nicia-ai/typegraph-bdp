@@ -6,7 +6,7 @@ An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.7
 
 | Mode | Scope | Offers |
 | --- | --- | --- |
-| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount), plus any host package's types and operations |
+| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount); the Annotation, Issue and Memory packages; and any host package's types and operations |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same, from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
 | `nicia` | Unversioned, reusable IDs | Show of a Brain record by point read, with a Nicia Brain receipt on each read |
 | Graph scope (package only) | Unversioned, reusable IDs | Show and List over an existing TypeGraph graph, with each node and edge kind installed as a bead type |
@@ -162,6 +162,23 @@ The shared handler applies these limits on every runtime, so a Worker holds them
 | Stdlib result | 1000 resources or hits, as a `limit` or a whole result; graph walks to depth 32 | `400 invalid-parameter` for a `limit` or depth past it; a `limit-exceeded` fault for a whole result past it |
 
 The ID and type lengths keep every storage index entry under PostgreSQL's B-tree limit.
+
+## Built-in packages
+
+Every versioned scope installs three domain packages beside Set 1. Call an operation at
+`sys/packages/{package}/{operation}/-/call`; `/-/operations` lists each with its signature.
+
+| Package | Bead types | Operations |
+| --- | --- | --- |
+| `annotation` | Labels and comments on any resource | Add, remove, rename and propagate labels; add and list comments |
+| `issue` | Tasks, bugs, epics, milestones and other issues, with typed dependencies | Ready and blocked work, claims, closing, deferral, and the dependency graph |
+| `memory` | Memories, policies and other constraints | Remember, recall, search and forget; supersession, references, requirements and governance |
+
+An operation acts as the `id` of the first principal in the request's `provenance`, which the service records but
+cannot verify. A
+claim needs one, and lasts 30 minutes unless renewed with `issue/heartbeatIssue`. A plain Core edit follows the same
+rules as the operations: one that closes a blocked issue is refused. Deleting a resource that has labels or comments
+retires them too, and needs `cascade: true`; `dryRun: true` lists them first.
 
 ## Use the package
 

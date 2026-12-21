@@ -944,16 +944,17 @@ const groupCounts: Case = async (scope) => {
   );
 };
 
+const ADA = "urn:people:ada";
 const member = (
   scope: ConformanceScope,
   path: string,
   args: Readonly<Record<string, unknown>>,
-  actor = "ada",
+  actor = ADA,
 ) =>
   call(scope, `sys/packages/${path}/-/call`, {
     arguments: args,
     provenance: {
-      principals: [{ id: `urn:people:${actor}`, displayName: actor }],
+      principals: [{ id: actor, displayName: "Worker" }],
     },
   });
 const created = async (
@@ -985,7 +986,7 @@ const annotations: Case = async (scope) => {
   );
   expect(
     successOf(await member(scope, "annotation/listComments", { ref: target })),
-  ).toMatchObject([{ body: { author: "ada", body: "First" } }]);
+  ).toMatchObject([{ body: { author: ADA, body: "First" } }]);
   expect((await core(scope, "delete", { target })).outcome).toMatchObject({
     problem: { code: "referential-integrity" },
   });
@@ -1012,10 +1013,11 @@ const issueWorkflow: Case = async (scope) => {
   ).toMatchObject([{ id: { id: "first" } }]);
   expect(
     successOf(await member(scope, "issue/claimNextIssue", {})),
-  ).toMatchObject({ id: { id: "first" }, body: { assignee: "ada" } });
+  ).toMatchObject({ id: { id: "first" }, body: { assignee: ADA } });
   const issue = { id: "first" };
   expect(
-    (await member(scope, "issue/claimIssue", { issue }, "bob")).outcome,
+    (await member(scope, "issue/claimIssue", { issue }, "urn:people:bob"))
+      .outcome,
   ).toEqual({ kind: "failure", error: { kind: "already-claimed" } });
   expect(
     (await member(scope, "issue/closeIssue", { issue: { id: "second" } }))

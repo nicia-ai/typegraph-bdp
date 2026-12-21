@@ -11,7 +11,15 @@ import {
 import { memberOf, toJsonObject } from "../../src/domain/json.ts";
 import { requireDefined } from "../../src/result.ts";
 import { core, exported, idOf, problemCode, resourceOf } from "./core-calls.ts";
-import { idsIn, issue, ref, type Scope, withScope } from "./package-calls.ts";
+import {
+  ADA,
+  BOB,
+  idsIn,
+  issue,
+  ref,
+  type Scope,
+  withScope,
+} from "./package-calls.ts";
 import { storageEngines, success } from "./storage-engines.ts";
 
 const affectedBy = (reply: unknown) =>
@@ -45,18 +53,19 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       await create("Memory", "m", { body: "" });
       await changed();
       const add = (target: string, body: string) =>
-        value("annotation/addComment", { target: ref(target), body }, "ada");
+        value("annotation/addComment", { target: ref(target), body }, ADA);
       const first = one(await add("t", "same"));
       const other = one(await add("m", "elsewhere"));
       const second = one(await add("t", "same"));
       expect(await scope.body(first)).toMatchObject({
-        author: "ada",
+        author: ADA,
         body: "same",
       });
       expect(await changed()).toEqual([first, other, second]);
-      expect(await scope.merge(first, { body: "edited" }, "bob")).toMatchObject(
-        { kind: "success", value: { body: { author: "ada" } } },
-      );
+      expect(await scope.merge(first, { body: "edited" }, BOB)).toMatchObject({
+        kind: "success",
+        value: { body: { author: ADA } },
+      });
       expect(
         idsIn(await value("annotation/listComments", { ref: ref("t") })),
       ).toEqual([first, second]);
@@ -67,7 +76,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       ]);
       const refused = (args: object, actor?: string) =>
         refusal("annotation/addComment", { body: "x", ...args }, actor);
-      expect(await refused({ target: ref("t"), author: "bob" }, "ada")).toBe(
+      expect(await refused({ target: ref("t"), author: BOB }, ADA)).toBe(
         "forbidden",
       );
       expect(await refused({ target: ref("gone") })).toBe("resource-not-found");
@@ -75,7 +84,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
         problemCode(
           await core(scope.store, "create", {
             type: "Comment",
-            body: { target: ref("t"), body: "x", author: "bob" },
+            body: { target: ref("t"), body: "x", author: BOB },
           }),
         ),
       ).toBe("validation-failed");

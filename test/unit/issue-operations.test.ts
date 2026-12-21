@@ -11,6 +11,8 @@ import { schedulingCycles } from "../../src/packages/issue/cycles.ts";
 import { requireDefined } from "../../src/result.ts";
 import { idOf } from "./core-calls.ts";
 import {
+  ADA,
+  BOB,
   idsIn,
   issue,
   type Members,
@@ -46,44 +48,44 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       const act = (member: string, actor?: string, rest: Members = {}) =>
         refusal(`issue/${member}`, { issue: ref("t"), ...rest }, actor);
       expect(await act("claimIssue")).toBe("invalid-parameter");
-      expect(await act("heartbeatIssue", "ada")).toEqual({
+      expect(await act("heartbeatIssue", ADA)).toEqual({
         kind: "not-claimed",
       });
-      expect(await act("releaseIssue", "ada")).toEqual({ kind: "not-claimed" });
+      expect(await act("releaseIssue", ADA)).toEqual({ kind: "not-claimed" });
       expect(
-        await value("issue/claimIssue", { issue: ref("t") }, "ada"),
+        await value("issue/claimIssue", { issue: ref("t") }, ADA),
       ).toMatchObject({
         body: {
-          assignee: "ada",
+          assignee: ADA,
           status: "in_progress",
           startedAt: at(0),
           heartbeatAt: at(0),
           leaseExpiresAt: at(CLAIM_LEASE_MS),
         },
       });
-      expect(await act("claimIssue", "bob")).toEqual({
+      expect(await act("claimIssue", BOB)).toEqual({
         kind: "already-claimed",
       });
-      expect(await act("heartbeatIssue", "bob")).toEqual({ kind: "not-owner" });
-      for (const rest of [{}, { ifAssignee: "ada" }, { ifAssignee: "bob" }])
-        expect(await act("releaseIssue", "bob", rest)).toEqual({
+      expect(await act("heartbeatIssue", BOB)).toEqual({ kind: "not-owner" });
+      for (const rest of [{}, { ifAssignee: ADA }, { ifAssignee: BOB }])
+        expect(await act("releaseIssue", BOB, rest)).toEqual({
           kind: "not-owner",
         });
       advance(1000);
-      await value("issue/heartbeatIssue", { issue: ref("t") }, "ada");
+      await value("issue/heartbeatIssue", { issue: ref("t") }, ADA);
       expect(await body("t")).toMatchObject({
         startedAt: at(0),
         leaseExpiresAt: at(1000 + CLAIM_LEASE_MS),
       });
       advance(CLAIM_LEASE_MS);
-      expect(await act("heartbeatIssue", "ada")).toEqual({
+      expect(await act("heartbeatIssue", ADA)).toEqual({
         kind: "lease-expired",
       });
       // An expired claim protects nothing.
-      await value("issue/claimIssue", { issue: ref("t") }, "bob");
+      await value("issue/claimIssue", { issue: ref("t") }, BOB);
       const freed = z
         .looseObject({ body: z.looseObject({}) })
-        .parse(await value("issue/releaseIssue", { issue: ref("t") }, "bob"));
+        .parse(await value("issue/releaseIssue", { issue: ref("t") }, BOB));
       expect(freed.body).toMatchObject({ status: "open", startedAt: at(0) });
       for (const name of ["assignee", ...LEASE])
         expect(freed.body).not.toHaveProperty(name);
@@ -96,13 +98,9 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       await create("Task", "low", issue("L", { priority: 3 }));
       await create("Task", "first", issue("1", { priority: 1 }));
       await create("Bug", "second", issue("2", { priority: 1 }));
-      await create(
-        "Task",
-        "taken",
-        issue("T", { priority: 0, assignee: "bob" }),
-      );
+      await create("Task", "taken", issue("T", { priority: 0, assignee: BOB }));
       const next = (args: Members = {}) =>
-        value("issue/claimNextIssue", args, "ada");
+        value("issue/claimNextIssue", args, ADA);
       expect(idsIn(await value("issue/listReadyWork"))).toEqual([
         "taken",
         "first",
@@ -113,12 +111,12 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       expect(idsIn([await next()])).toEqual(["first"]);
       expect(idsIn([await next()])).toEqual(["low"]);
       expect(await value("issue/countReadyWork")).toBe(1);
-      expect(await refusal("issue/claimNextIssue", {}, "ada")).toEqual({
+      expect(await refusal("issue/claimNextIssue", {}, ADA)).toEqual({
         kind: "none-ready",
       });
-      expect(
-        await refusal("issue/claimNextIssue", { type: "Nope" }, "ada"),
-      ).toBe("invalid-parameter");
+      expect(await refusal("issue/claimNextIssue", { type: "Nope" }, ADA)).toBe(
+        "invalid-parameter",
+      );
     });
   });
 
@@ -130,10 +128,10 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       await create("Task", "under", issue("U", { parent: ref("blocked") }));
       await create("Task", "waiting", issue("W"));
       for (const id of ["blocked", "waiting"]) await add(scope, id, "blocker");
-      await value("issue/claimIssue", { issue: ref("held") }, "ada");
+      await value("issue/claimIssue", { issue: ref("held") }, ADA);
       const close = (id: string, actor?: string) =>
         refusal("issue/closeIssue", { issue: ref(id) }, actor);
-      expect(await close("held", "bob")).toEqual({ kind: "not-assignee" });
+      expect(await close("held", BOB)).toEqual({ kind: "not-assignee" });
       expect(await close("blocked")).toEqual({
         kind: "direct-blockers",
         blockers: [ref("blocker")],
@@ -143,7 +141,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
         openChildren: 1,
       });
       for (const edit of [{ status: "closed" }, { closedAt: at(5) }]) {
-        expect(await merge("held", edit, "bob")).toMatchObject({
+        expect(await merge("held", edit, BOB)).toMatchObject({
           problem: { code: "forbidden" },
         });
         for (const id of ["waiting", "parent"])
@@ -159,7 +157,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       await value(
         "issue/closeIssue",
         { issue: ref("held"), closeReason: "done" },
-        "ada",
+        ADA,
       );
       const held = await body("held");
       expect(held).toMatchObject({
@@ -170,7 +168,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       for (const name of LEASE) expect(held).not.toHaveProperty(name);
       expect(await close("held")).toEqual({ kind: "already-closed" });
       expect(
-        await refusal("issue/claimIssue", { issue: ref("held") }, "ada"),
+        await refusal("issue/claimIssue", { issue: ref("held") }, ADA),
       ).toEqual({ kind: "closed" });
       expect(
         await value("issue/closeIssue", { issue: ref("blocked"), force: true }),
@@ -185,16 +183,16 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       expect(await body("born")).toMatchObject({ closedAt: at(0) });
       await tasks(scope, "t", "u");
       for (const id of ["t", "u"]) {
-        await value("issue/claimIssue", { issue: ref(id) }, "ada");
+        await value("issue/claimIssue", { issue: ref(id) }, ADA);
         advance(1000);
       }
-      await merge("t", { closedAt: "2020-01-01T00:00:00Z" }, "ada");
+      await merge("t", { closedAt: "2020-01-01T00:00:00Z" }, ADA);
       expect(await body("t")).toMatchObject({
         status: "closed",
         closedAt: at(2000),
-        assignee: "ada",
+        assignee: ADA,
       });
-      await value("issue/closeIssue", { issue: ref("u") }, "ada");
+      await value("issue/closeIssue", { issue: ref("u") }, ADA);
       // Still done, it cannot lose the time it closed.
       expect(
         await scope.outcome("core/update", {
@@ -273,34 +271,34 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
     await withScope(engine, async (scope) => {
       const { value, refusal, merge, body } = scope;
       await tasks(scope, "t", "later", "never");
-      await value("issue/claimIssue", { issue: ref("t") }, "ada");
+      await value("issue/claimIssue", { issue: ref("t") }, ADA);
       for (const edit of [
-        { assignee: "bob" },
+        { assignee: BOB },
         { assignee: null },
         { deferUntil: at(9000) },
         { status: "deferred" },
       ])
-        expect(await merge("t", edit, "bob")).toMatchObject({
+        expect(await merge("t", edit, BOB)).toMatchObject({
           problem: { code: "forbidden" },
         });
-      expect(
-        await refusal("issue/deferIssue", { issue: ref("t") }, "bob"),
-      ).toBe("forbidden");
-      expect(await merge("t", { status: "review" }, "bob")).toMatchObject({
+      expect(await refusal("issue/deferIssue", { issue: ref("t") }, BOB)).toBe(
+        "forbidden",
+      );
+      expect(await merge("t", { status: "review" }, BOB)).toMatchObject({
         value: {
-          body: { assignee: "ada", leaseExpiresAt: at(CLAIM_LEASE_MS) },
+          body: { assignee: ADA, leaseExpiresAt: at(CLAIM_LEASE_MS) },
         },
       });
-      await merge("t", { deferUntil: at(9000) }, "ada");
+      await merge("t", { deferUntil: at(9000) }, ADA);
       const deferred = await body("t");
       for (const name of ["assignee", ...LEASE])
         expect(deferred).not.toHaveProperty(name);
 
-      await value("issue/claimIssue", { issue: ref("later") }, "ada");
+      await value("issue/claimIssue", { issue: ref("later") }, ADA);
       await value(
         "issue/deferIssue",
         { issue: ref("later"), until: at(5000) },
-        "ada",
+        ADA,
       );
       await value("issue/deferIssue", { issue: ref("never") });
       expect(await body("later")).toMatchObject({
@@ -327,9 +325,9 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       await tasks(scope, "a", "live");
       await create("Bug", "b", issue("B"));
       for (const id of ["a", "b"])
-        await value("issue/claimIssue", { issue: ref(id) }, "ada");
+        await value("issue/claimIssue", { issue: ref(id) }, ADA);
       advance(CLAIM_LEASE_MS);
-      await value("issue/claimIssue", { issue: ref("live") }, "ada");
+      await value("issue/claimIssue", { issue: ref("live") }, ADA);
       expect(
         idsIn(
           await value("issue/reclaimIssues", {
@@ -338,7 +336,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
         ),
       ).toEqual(["b"]);
       expect(idsIn(await value("issue/reclaimIssues"))).toEqual(["a"]);
-      expect(await body("live")).toMatchObject({ assignee: "ada" });
+      expect(await body("live")).toMatchObject({ assignee: ADA });
       expect(await body("a")).toMatchObject({ status: "open" });
     });
   });
@@ -581,7 +579,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
     await withScope(engine, async (scope) => {
       const { value, create } = scope;
       await tasks(scope, "a", "b");
-      await create("Bug", "bug", issue("B", { assignee: "ada" }));
+      await create("Bug", "bug", issue("B", { assignee: ADA }));
       await create("Task", "under", issue("U", { parent: ref("a") }));
       await add(scope, "a", "b");
       const ready = async (args: Members = {}) =>
@@ -589,16 +587,14 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       expect(await ready()).toEqual(["b", "bug"]);
       expect(await ready({ limit: 1 })).toEqual(["b"]);
       expect(await ready({ type: "Issue", excludeType: "Bug" })).toEqual(["b"]);
-      expect(await ready({ assignee: "ada" })).toEqual(["bug"]);
+      expect(await ready({ assignee: ADA })).toEqual(["bug"]);
       expect(await value("issue/countReadyWork", { type: "Bug" })).toBe(1);
       expect(idsIn(await value("issue/listBlockedIssues"))).toEqual([
         "a",
         "under",
       ]);
-      expect(
-        await value("issue/getContext", { assignee: "ada" }),
-      ).toMatchObject({
-        body: { assignee: "ada", assigned: [ref("bug")], ready: [ref("b")] },
+      expect(await value("issue/getContext", { assignee: ADA })).toMatchObject({
+        body: { assignee: ADA, assigned: [ref("bug")], ready: [ref("b")] },
       });
       expect(await value("issue/getStats")).toMatchObject({
         body: {
@@ -608,7 +604,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
           ready: 2,
           blocked: 2,
           byType: { Bug: 1, Task: 3 },
-          byAssignee: { ada: 1 },
+          byAssignee: { [ADA]: 1 },
         },
       });
     });

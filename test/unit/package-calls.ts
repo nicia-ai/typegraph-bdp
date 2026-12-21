@@ -19,8 +19,10 @@ import { fullPage, success, withStore } from "./storage-engines.ts";
 export type Members = Readonly<Record<string, unknown>>;
 type Outcome = Reply["outcome"];
 
+// Two actors, whom only their IDs tell apart.
+export const ADA = "urn:people:ada";
+export const BOB = "urn:people:bob";
 export const START = Date.parse("2026-06-01T12:00:00.000Z");
-const PRINCIPAL = "urn:people:";
 
 export type Scope = Readonly<{
   store: TypeGraphStore;
@@ -69,9 +71,7 @@ export async function withScope(
             {}
           : {
               provenance: {
-                principals: [
-                  { id: `${PRINCIPAL}${actor}`, displayName: actor },
-                ],
+                principals: [{ id: actor, displayName: "Same name" }],
               },
             }),
         });

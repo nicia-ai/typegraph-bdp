@@ -6,7 +6,10 @@
 | Paged reads | [TypeGraph cursors](../src/adapters/typegraph/cursor.ts), [Engine reads](../src/engine/reads.ts), [HTTP reads](../src/http/reads.ts), [change log](../src/http/changes.ts), [export](../src/http/transfer.ts) | First window, continuation bound to its read and cut, List resumed after an ID, change log resumed after an ordinal | Revisions, export, List, change log read, interleaved Call | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
 | Racing Calls | [TypeGraph Calls](../src/adapters/typegraph/calls.ts), [Replay records](../src/adapters/typegraph/replay.ts) | Pending Calls, durable winner, delivered reply or retryable outcome | Race keyed creates, conflicting keys or guarded updates; drop a reply, roll back, restart, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
 | PGlite data directory lock | [Data directory lock](../src/adapters/typegraph/data-dir-lock.ts), [PGlite store](../src/adapters/typegraph/pglite.ts) | Free, held, stale with a dead holder, reclaim in progress through succession files | Acquire, publish, probe, succeed, verify, evict, tidy, release, crash, restart | [TLA+ model](../specs/DataDirLock.tla), [file-system traces](../test/unit/data-dir-lock-conformance.ts) |
+| Issue claim and closing | [Issue lifecycle](../src/domain/issue-lifecycle.ts), [operations](../src/packages/issue/transitions.ts), [Core edits](../src/packages/issue/writes.ts) | Unassigned, assigned, claimed, lapsed, closed | Claim, heartbeat, release, reclaim, close, reopen, defer, reassign | [Transition matrix and generated runs](../test/unit/issue-lifecycle.test.ts), [operation tests](../test/unit/issue-operations.test.ts) |
 | Control-plane store | [Store lifecycle](../src/domain/store-lifecycle.ts), [Store shell](../src/control-plane/store-shell.ts), [Store object](../src/control-plane/store.ts) | Starting, absent, opening for a start, create, or request, open, failed | Start, create, open, fail to open, request, destroy, evict | [TLA+ model](../specs/StoreLifecycle.tla), [shell traces](../test/unit/store-lifecycle-conformance.ts), [transition matrix](../test/unit/store-lifecycle.test.ts), [workerd store tests](../test/unit/control-plane.test.ts) |
+
+An issue's claim has no model of its own: each event is one Call, so a race is the one Racing Calls covers.
 
 Each TLA+ model has an exhaustive bound, mutation checks, an API action mapping, and a non-trivia TypeScript
 [AST lock](../specs/spec-lock.json). The trace tests exercise the public port or HTTP wire at `hidden: 0`. A
@@ -29,6 +32,9 @@ Its action properties: the log is append-only; a Call settles once; a rollback l
 original reply, and a key binds that reply; a create never reuses an ID; reading an absent or retired ID says which;
 guards (`ifRevision`, preconditions, `ifAbsent`) hold; an unchanged write, a dry run and a refusal log nothing beyond
 their frames; and an import never overwrites without `replace`. The exhaustive check explores three revisions per ID.
+
+The model leaves out a delete that retires annotations with their target, and package operations that write several
+resources in one Call. The [package tests](../test/unit/annotation-operations.test.ts) check those.
 
 The trace driver runs Calls through the SQLite store port, reads persisted history and the change log, maps opaque
 revision tokens to history positions and transactions to ordinals, and checks scripted and generated runs: guarded

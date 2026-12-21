@@ -42,7 +42,7 @@ Upstream closed every thread we had open between December 17 and 21. These are t
 ### Open, awaiting upstream
 
 - **Guarding a delete preview** ([#951](https://github.com/gastownhall/bdp/pull/951#discussion_r4934720550)). A
-  dependent added between preview and execution is still deleted without the caller's consent. Core says a preview
+  dependent added between preview and a `cascade` delete is deleted though the caller never saw it. Core says a preview
   "confers no rights or reservation" and has no plan token. No reply, and the pull request has merged, so a new issue
   is needed to reopen it. Annotation makes it concrete, since deleting a target retires its Comments, and marks
   consent as still under review.
@@ -65,6 +65,20 @@ This and the delete-preview question are drafted in [bdp-feedback-drafts.md](./b
 - **"Overlay lookup" is undefined.** Core's `alias-single-hop` names it, and nothing else in the pinned sources does.
 - **Graph depth: fault or refusal?** `graph-depth-bound` says a deep request "faults"; `stdlib-faults` refuses it before
   dispatch with a bare `400`. This provider follows `stdlib-faults`.
+- **`forget` cannot consent to a cascade.** A Memory with a label or comment can be deleted only with `cascade`, which
+  `forget` has no parameter for. This provider refuses it with `referential-integrity`.
+- **`reopenIssue` has nowhere to put its reason.** Issue declares no member for it. This provider records it in the
+  revision's provenance metadata as `bdp.issue.reopenReason`.
+- **`getContext` and `getStats` return `rep<any>` without saying what they hold.** Neither the body nor the ID is
+  specified. This provider uses the reserved IDs `sys/issue/context` and `sys/issue/stats`, which name no resource.
+- **The lease length is unspecified.** Nothing advertises it before a claim, so a worker can plan its heartbeats only
+  from `leaseExpiresAt`. This provider grants 30 minutes.
+- **Indefinite deferral has no stored form.** `deferIssue` without `until` leaves `deferUntil` with nothing to hold.
+  This provider sets the status to `deferred`.
+- **An unattributed Call.** `createdBy` is required, and a claim needs an actor, but a Call may name no principal. This
+  provider leaves `createdBy` empty and refuses the claim.
+- **The `kind` tag of a stored dependency is only in prose.** The YAML declares no such property, so a schema built from
+  it alone refuses every stored dependency.
 - **List on a point-read scope.** Protocol §7.1 requires List of every HTTP scope. A gateway like Nicia, whose upstream
   cannot walk every record, can only offer Show.
 - **No declaration form for arbitrary JSON Schema.** A graph scope's Zod kinds can need `propertyNames`, `$ref`,
@@ -77,6 +91,8 @@ This and the delete-preview question are drafted in [bdp-feedback-drafts.md](./b
 - Nothing evaluates Model's `BeadExpression` and `GraphExpression` trees; Stdlib query keeps its own encoding, and no
   Set 1 operation accepts an expression.
 - A package without an authority cannot be installed; Distribution says to bind one at installation.
+- Who a caller is comes from the provenance it sends. No scope here ties a token to a principal, so claims and comment
+  authorship guard against mistakes and not against a caller who lies.
 - An upstream failure during a Call answers a bare `502` Problem, not a fault Reply. It is unclear whether a storage
   backend counts as another service under `upstream-outcome`.
 

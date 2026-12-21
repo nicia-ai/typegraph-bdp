@@ -70,7 +70,9 @@ also needs its sources in `SPEC_SOURCES` in `test/unit/spec-lock.ts`, its `.tla`
 registry. `test/unit/storage.test.ts` keeps only the store behavior the traces leave out: UTF-8 byte order across windows,
 installed descriptors across upgrade and reopen, refusal of an altered package authority, signed cursor binding, key
 expiry and sweeping, rollback, concurrent opens, followers, and releasing the backend once. Domain and engine suites
-cover package installation, lowering and values, edits, the query language, Markdown, Core writes and import.
+cover package installation, lowering and values, edits, the query language, Markdown, Core writes and import. Each
+built-in package has `test/unit/<name>-operations.test.ts`, which runs its operations on every storage engine through
+`package-calls.ts`, with a named actor and a clock the test moves.
 
 The read probe and the create/read/restart commands are in the [README](../README.md). The probe writes nothing, so it
 can run against any deployment. The pin gate checks the source, projections, and named test references. Live Nicia

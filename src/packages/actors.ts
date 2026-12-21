@@ -1,12 +1,10 @@
 import type { CallerProvenance, Provenance } from "../contracts.ts";
 
-// The native string a principal is attributed by.
+// Who a Call acts as: the ID of its first principal. A display name can be
+// shared, and a claim must tell two workers of one name apart.
 
 const UNATTRIBUTED = "";
 
-export function actorOf(
+export const actorOf = (
   provenance: CallerProvenance | Provenance | undefined,
-): string {
-  const [principal] = provenance?.principals ?? [];
-  return principal?.displayName ?? principal?.id ?? UNATTRIBUTED;
-}
+): string => provenance?.principals?.[0]?.id ?? UNATTRIBUTED;

@@ -67,9 +67,10 @@ absent. Three stores implement it:
 | `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages; `reflect` the descriptors of a read-only scope |
 | `call.ts` | Dispatch a Call: bind and check its arguments against the signature, run the operation, check its result |
 | `guards.ts` | Test a write's guards against the resource as a read in its transaction would show it |
-| `core-writes.ts` | Core create, update and delete: type resolution, edits, guards, protected members, managed relationships |
+| `core-writes.ts` | Core create and update: type resolution, edits, guards, protected members, managed relationships |
+| `core-delete.ts` | Core delete, its preview, and consent for the resources that retire with the target |
 | `implementation.ts` | The context a host operation runs in, inside its Call's transaction, over staged state |
-| `graph-policy.ts` | Uniqueness, acyclicity and `restrict` over the graph a transaction would leave |
+| `graph-policy.ts` | Uniqueness, acyclicity, `restrict` and package invariants over the graph a transaction would leave, and what retires with a target |
 | `workspace.ts` | What one transaction has read and staged; nothing reaches storage until it is accepted |
 | `presenting.ts` | Show stored resources as one read serves them, with link sources and computed properties from that read's snapshot |
 | `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
@@ -86,17 +87,25 @@ A `HostPackage` (`implementation.ts`) is a distribution with the code its declar
   property nothing derives. Every read applies them, pinned reads included, and no write, export or import holds one.
 - `relationshipTags` says which concrete relationship each `kind` tag selects, where a type links to an abstract family.
 - `writes` completes the Core writes of a type that registers no operation for them.
+- `invariants` says what must hold of a type's resources and its refinements'. It is checked on the final state of every
+  Call and import, history restores included.
+- `retiresWith` names the property whose target a type does not outlive. Deleting that target retires it too, once the
+  caller passes `cascade`.
 
 Inside its Call an operation reads and writes through `OperationContext`. `create`, `update` and `delete` are Core
-writes as a caller would make them. `maintain` updates a resource of the package's own types and may set members only
-the service writes; the operation answers for that type's rules.
+writes as a caller would make them. `maintain` updates a resource of the package's own types and may set or drop members
+only the service writes; the operation answers for that type's rules. `view` is the stored state, for finding what
+links to what. An implementation of a Core write ends in `proceed`, which keeps the service's members that an edit left
+out, or in `complete`, which states the whole body.
 
 `src/packages/<name>/` holds each built-in package this way: `distribution.json` generated from the pinned YAML by
-`pnpm packages`, `types.ts`, `computed.ts`, `writes.ts` and `index.ts`. An operation missing from its `operations` record
-is installed through `src/packages/pending.ts` and refuses every Call with `capability-not-supported`.
+`pnpm packages`, `types.ts`, `writes.ts`, `index.ts` and a file for each group of operations. `operation.ts` and
+`writes.ts` beside them hold what the three share. An issue's claim and closing are one pure machine in
+`src/domain/issue-lifecycle.ts`, which the operations and plain Core edits both go through.
 
 A type with computed properties costs one read of the whole current store per request, because an inverse can come from
-any resource. A resource of any other type is served without it.
+any resource. So does each package operation, once before its first write and once after each write it reads past. A
+resource of any other type is served without it.
 
 ## Storage
 
