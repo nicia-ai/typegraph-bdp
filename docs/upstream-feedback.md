@@ -6,28 +6,28 @@ This provider implements Beads Protocol `0.2.3-rc.7.0` at
 latest commit on upstream `main`.
 
 This is the one place for what we think of the contract, what we have asked for and what came back. Earlier reviews of
-the draft and of the Basis split are in Git history. Nothing under [Ready to send](#ready-to-send) has been posted.
+the draft and of the Basis split are in Git history.
 
-Upstream published RC7 candidate 0 on December 21 and opened a round of issues against it. We have no thread of our
-own open. Fifty issues are open in all. The table below covers the ones that touch what we serve. Beads Common, the
-subject of [#1157](https://github.com/gastownhall/bdp/issues/1157) and
-[#1161](https://github.com/gastownhall/bdp/issues/1161), is a separate draft for Beads 1.5 that the published bundle
-leaves out.
+Upstream published RC7 candidate 0 on December 21 and opened a round of issues against it. On the same day we answered
+the eleven that touch what we serve and opened four of our own. None has a reply yet. Beads Common, the subject of
+[#1157](https://github.com/gastownhall/bdp/issues/1157) and [#1161](https://github.com/gastownhall/bdp/issues/1161),
+is a separate draft for Beads 1.5 that the published bundle leaves out.
 
-## Open upstream questions we have evidence on
+## Upstream questions we have answered
 
-Each was reproduced on December 21, 2026 against this provider on SQLite. Upstream compares two other providers, so a
-third answer helps to settle each one.
+Each was reproduced against this provider on SQLite and posted to the issue. Upstream compares two other providers, so
+a third answer helps to settle each one.
 
 | Question | What this provider does | Our view |
 | --- | --- | --- |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) Status for a Core edit that makes a scheduling cycle | `409 referential-integrity`, retry `after-state-change`. The others answer `412` and `400 invalid-parameter`. | Keep `412` for declared guards and name one code in Issue. |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) Closing an issue that open work blocks | `400 validation-failed`, retry `never` | `issue-close-transition` names this code for an invalid stored result. It should say whether that covers a refused close, and the retry advice, since closing the blocker makes it valid. |
-| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` with no principal, or several | Empty with none, the first listed with several | Make it optional. An empty string is our stopgap for a required member. |
-| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` after an import | Empty. The source provenance is kept in `bdp.import.source`. | Say whether the source's creator may be shown. |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) Status for a Core edit that makes a scheduling cycle | `409 referential-integrity`, retry `after-state-change`. The others answer `412` and `400 invalid-parameter`. | One named code, with retry advice that says whether a change elsewhere could make the request valid. Keep `412` for declared guards. |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) Closing an issue that open work blocks | `400 validation-failed`, retry `never` | The same rule. Our `never` misleads, since closing the blocker makes the request valid. |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) Importing a file that makes a cycle | A `200` report with a conflict on the record that closes it, and nothing stored | Say whether an import reports this or fails. |
+| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` with no principal, or several | Empty with none, the first listed with several. A claim by nobody is refused with `400`. | Make it optional and absent when there is no single creator. `ClaimError` needs an arm for a missing actor. |
+| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` after an import | Empty. The source provenance is kept in `bdp.import.source`. | Show the source's creator only when its record is provably the creation. |
 | [#1144](https://github.com/gastownhall/bdp/issues/1144) Keeping the caller's provenance | Keeps principals, `message` and `metadata`, and marks principals `writer-supplied` | Require it, or have the service refuse what it will not keep. |
 | [#1148](https://github.com/gastownhall/bdp/issues/1148) Importing a Comment's `author` | Accepts the stored value | Accept it. A current-state file that cannot restore its own comments is not a backup. |
-| [#1166](https://github.com/gastownhall/bdp/issues/1166) Importing a claimed Issue | Accepts it with its assignee, heartbeat and lease expiry | Keep them. The deadline is absolute, so a stale lease lapses on its own. |
+| [#1166](https://github.com/gastownhall/bdp/issues/1166) Importing a claimed Issue | Accepts it with its assignee and lease fields, expired or not | Keep them. The deadline is absolute, so a stale lease has lapsed and can be reclaimed. |
 | [#1153](https://github.com/gastownhall/bdp/issues/1153) Computed properties in a current-state file | The export carries them. The import ignores and recomputes them. | Specify that. |
 | [#1152](https://github.com/gastownhall/bdp/issues/1152) Whether `imported` counts unchanged records | It does: a replay of three reports `imported` 3 and `unchanged` 3 | Count accepted records and leave out skips. |
 | [#1164](https://github.com/gastownhall/bdp/issues/1164) One ID twice in a current-state file | The second is a conflict: nothing is imported by default, and `conflict=skip` keeps the first | Either rule works. A refusal is simpler for readers. |
@@ -35,81 +35,28 @@ third answer helps to settle each one.
 | [#1139](https://github.com/gastownhall/bdp/issues/1139) `forget` on an unversioned scope | Not installed there. On a versioned scope it returns the tombstone's revision. | Agree that it should wrap Core delete. That also gives it `cascade`, which it lacks: a Memory with a label or comment cannot be forgotten, and we refuse with `referential-integrity`. |
 | [#1163](https://github.com/gastownhall/bdp/issues/1163) Issue's integer bounds in the reflected schema | Serves `minimum` and `maximum` as constraints of the type | Agree that the bundle should too. |
 
-## Ready to send
+## Our open issues
 
-### New issue: consent for a previewed delete
+| Issue | Ask |
+| --- | --- |
+| [#1168](https://github.com/gastownhall/bdp/issues/1168) Consent for a previewed delete | A guard that refuses a `cascade` delete whose affected set changed since the preview. |
+| [#1169](https://github.com/gastownhall/bdp/issues/1169) Markdown for an informal type | Whether Show's Markdown default covers it. This provider answers Markdown with front matter only. |
+| [#1170](https://github.com/gastownhall/bdp/issues/1170) List on a scope that can only read by ID | Make List an advertised intrinsic. It is all that keeps the Nicia gateway from conforming. |
+| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | Ten small ones. |
 
-Reopens our [#951 comment](https://github.com/gastownhall/bdp/pull/951#discussion_r4934720550), which got no reply
-before the merge. Annotation now makes it concrete and marks consent as still under review.
-[#1154](https://github.com/gastownhall/bdp/issues/1154) is about the CLI default for a preview and does not cover it.
+What this provider does meanwhile about the gaps in [#1171](https://github.com/gastownhall/bdp/issues/1171):
 
-> **Core delete: let a caller refuse a delete whose affected set grew after the preview**
->
-> 1. Preview deleting issue A at r7. `affected` lists A and one Comment.
-> 2. Someone adds a second Comment. It has its own identity, so A stays at r7.
-> 3. Delete A with `cascade: true` and `ifRevision: r7`. Both Comments are retired, and the caller never saw the second.
->
-> `write-preview` says execution recomputes the set and a preview confers no reservation. That is right for a caller who
-> means "whatever depends on A". A person confirming a list has no way to say "only these".
->
-> Could `DeleteResult` carry an optional opaque token for the previewed set, accepted by `delete` as a guard? A
-> changed set would fail with `precondition-failed` and delete nothing. Like the other guards, a service could decline
-> it in `DeleteLimits`.
-
-### New issue: Markdown for an informal type
-
-> **Show: is a resource with an informal type covered by Markdown Projection?**
->
-> `show-media` offers Markdown for a resource "covered by Model Markdown Projection", and renders with "the installed
-> type's presentation metadata". A resource with an informal type has no installed type. Should `GET /{id}` without
-> `Accept` return Markdown with every property in front matter, or is the resource outside the rule and served as JSON?
-
-### New issue: List on a scope that can only read by ID
-
-> **Protocol §7.1: may a point-read gateway omit List?**
->
-> §7.1 requires `list` of every HTTP scope. A gateway whose upstream can fetch a record by ID but cannot walk them all
-> can offer Show, capabilities and both indexes, and nothing that `list` would honestly answer. Could `list` be
-> advertised like the other intrinsics, or is such a gateway not a BDP scope?
-
-This repeats a request on [#951](https://github.com/gastownhall/bdp/pull/951) that merged without a reply. It is what
-keeps the Nicia gateway from conforming.
-
-### New issue: gaps found while implementing RC7
-
-None of these has an upstream issue. They are small enough for one.
-
-In the published bundle:
-
-- **Change events carry an undeclared `kind`.** The schemas of `core.Created`, `core.Updated` and `core.Deleted` have a
-  `kind` constant that their Lumen source and `core.yaml` do not declare.
-- **A stored dependency's `kind` is only in prose.** The YAML declares no such property, so a schema built from it alone
-  refuses every stored dependency.
-- **`model.Bead` is closed in the YAML and open in prose.** Model says a Bead "has an open record body".
-- **`model.AbsoluteUri` is constrained only in the bundle.** Its `pattern` is in `set1.schema.json` and nowhere in the
-  sources.
-
-In Core, Model and Stdlib:
-
-- **Search's `select` has no valid result shape.** A selected hit no longer matches the declared `SearchHit`.
-- **"Overlay lookup" is undefined.** Core's `alias-single-hop` names it, and nothing else in the pinned sources does.
-- **Graph depth: fault or refusal?** `graph-depth-bound` says a deep request "faults". `stdlib-faults` refuses it before
-  dispatch with a bare `400`, which this provider follows.
-- **No declaration form for arbitrary JSON Schema.** A graph scope's Zod kinds can need `allOf`, `not` or
-  `prefixItems`, which no `BeadSchema` arm or distribution declaration expresses. Model forbids widening to `Any`, so
-  the graph scope's `bead-schema-native` outcome stays partial.
-
-In Issue:
-
-- **`reopenIssue` has nowhere to put its reason.** This provider records it in the revision's provenance metadata as
+- **`reopenIssue` has nowhere to put its reason.** Recorded in the revision's provenance metadata as
   `bdp.issue.reopenReason`.
-- **`getContext` and `getStats` return `rep<any>` without saying what they hold.** Neither the body nor the ID is
-  specified. This provider uses the reserved IDs `sys/issue/context` and `sys/issue/stats`, which name no resource.
-- **The lease length is unspecified.** Nothing advertises it before a claim, so a worker can plan its heartbeats only
-  from `leaseExpiresAt`. This provider grants 30 minutes.
-- **Indefinite deferral has no stored form.** `deferIssue` without `until` leaves `deferUntil` with nothing to hold.
-  This provider sets the status to `deferred`.
-- **A claim by nobody.** A claim needs an actor, but a Call may name no principal. This provider refuses the claim.
+- **`getContext` and `getStats` do not say what they hold.** They answer with the reserved IDs `sys/issue/context` and
+  `sys/issue/stats`, which name no resource.
+- **The lease length is not advertised.** It is 30 minutes.
+- **Indefinite deferral has no stored form.** The status becomes `deferred`.
+- **A stored dependency's `kind` is missing from `issue.yaml`.** Served as the prose requires.
+- **The package YAML has no form for `JsonType`.** A graph scope widens a Zod kind that needs `allOf`, `not` or
+  `prefixItems`, so its `bead-schema-native` outcome stays partial.
+- **Search's `select` has no valid result shape.** Refused with `400`.
+- **Graph depth is both a fault and a refusal.** Refused before dispatch with a bare `400`, as `stdlib-faults` says.
 
 ## Asked for and not adopted
 
