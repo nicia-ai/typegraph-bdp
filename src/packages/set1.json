@@ -1,0 +1,1797 @@
+[
+  {
+    "package": "model",
+    "version": "0.2.3",
+    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
+    "beadSchemas": {
+      "LocalName": {
+        "$metadata": {
+          "jsonschema": { "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" }
+        },
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+        "type": "string"
+      },
+      "TypeRef": {
+        "properties": {
+          "authority": { "type": "Authority", "optional": true },
+          "type": { "type": "PathString" }
+        }
+      },
+      "Markdown": { "type": "string" },
+      "Relationship": { "properties": {} },
+      "Content": { "properties": {} },
+      "BeadSchema": {
+        "arms": {
+          "scalar": {
+            "properties": {
+              "of": {
+                "anyOf": [
+                  { "const": "string" },
+                  { "const": "number" },
+                  { "const": "integer" },
+                  { "const": "bool" },
+                  { "const": "bytes" }
+                ]
+              },
+              "constraints": {
+                "properties": {
+                  "minimum": { "type": "number", "optional": true },
+                  "maximum": { "type": "number", "optional": true },
+                  "exclusiveMinimum": { "type": "number", "optional": true },
+                  "exclusiveMaximum": { "type": "number", "optional": true },
+                  "multipleOf": { "type": "number", "optional": true },
+                  "minLength": { "type": "integer", "optional": true },
+                  "maxLength": { "type": "integer", "optional": true },
+                  "pattern": { "type": "string", "optional": true },
+                  "format": { "type": "string", "optional": true }
+                },
+                "optional": true
+              }
+            }
+          },
+          "any": { "properties": {} },
+          "literal": { "properties": { "value": { "type": "any" } } },
+          "record": {
+            "properties": {
+              "properties": {
+                "type": "array",
+                "items": {
+                  "properties": {
+                    "name": { "type": "string" },
+                    "type": { "type": "BeadSchema" },
+                    "required": { "type": "bool" },
+                    "access": {
+                      "anyOf": [
+                        { "const": "computed" },
+                        { "const": "readonly" }
+                      ],
+                      "optional": true
+                    },
+                    "about": { "type": "Markdown", "optional": true },
+                    "metadata": { "type": "Metadata", "optional": true }
+                  }
+                }
+              },
+              "open": { "type": "bool" },
+              "title": { "type": "LocalName", "optional": true },
+              "body": { "type": "LocalName", "optional": true },
+              "show": {
+                "type": "array",
+                "items": { "type": "LocalName" },
+                "optional": true
+              },
+              "list": {
+                "type": "array",
+                "items": { "type": "LocalName" },
+                "optional": true
+              }
+            }
+          },
+          "d-u": {
+            "properties": {
+              "arms": {
+                "type": "array",
+                "items": {
+                  "properties": {
+                    "tag": { "type": "string" },
+                    "payload": { "type": "BeadSchema", "optional": true }
+                  }
+                }
+              }
+            }
+          },
+          "union": {
+            "properties": {
+              "options": { "type": "array", "items": { "type": "BeadSchema" } }
+            }
+          },
+          "array": {
+            "properties": {
+              "element": { "type": "BeadSchema" },
+              "constraints": {
+                "properties": {
+                  "minItems": { "type": "integer", "optional": true },
+                  "maxItems": { "type": "integer", "optional": true },
+                  "uniqueItems": { "type": "bool", "optional": true }
+                },
+                "optional": true
+              }
+            }
+          },
+          "sequence": { "properties": { "element": { "type": "BeadSchema" } } },
+          "stream": { "properties": { "element": { "type": "BeadSchema" } } },
+          "set": {
+            "properties": {
+              "element": { "type": "BeadSchema" },
+              "on": {
+                "type": "array",
+                "items": { "type": "LocalName" },
+                "optional": true
+              }
+            }
+          },
+          "ref": {
+            "properties": { "to": { "type": "TypeRef", "optional": true } }
+          },
+          "link": {
+            "properties": {
+              "relationship": { "type": "TypeRef" },
+              "compact": { "type": "bool" }
+            }
+          },
+          "json-type": {
+            "properties": {
+              "jsonSchema": { "type": "JsonSchemaSource" },
+              "id": { "type": "string", "optional": true }
+            }
+          }
+        }
+      },
+      "JsonSchemaSource": {
+        "arms": {
+          "inline": { "properties": { "text": { "type": "string" } } },
+          "url": { "properties": { "url": { "type": "string" } } }
+        }
+      },
+      "Signature": {
+        "properties": {
+          "parameters": {
+            "type": "array",
+            "items": { "type": "ParameterDeclaration" },
+            "optional": true
+          },
+          "success": { "type": "BeadSchema", "optional": true },
+          "failure": { "type": "BeadSchema", "optional": true },
+          "returns": {
+            "properties": {
+              "about": { "type": "Markdown", "optional": true },
+              "metadata": { "type": "Metadata", "optional": true }
+            },
+            "optional": true
+          },
+          "creates": { "type": "bool", "optional": true }
+        }
+      },
+      "ParameterDeclaration": {
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "type": "BeadSchema" },
+          "default": { "type": "any", "optional": true },
+          "required": { "type": "bool", "optional": true },
+          "about": { "type": "Markdown", "optional": true },
+          "metadata": { "type": "Metadata", "optional": true }
+        }
+      },
+      "AbsoluteUri": {
+        "$metadata": { "jsonschema": { "format": "uri" } },
+        "format": "uri",
+        "type": "string"
+      },
+      "BdpScope": { "type": "AbsoluteUri" },
+      "Scope": {
+        "$metadata": {
+          "description": "The decoder ring for every id — the namespace an `id` resolves in, and so how to read the `id`."
+        },
+        "anyOf": [
+          { "type": "null" },
+          { "type": "BdpScope" },
+          { "const": "uri" }
+        ]
+      },
+      "ResourceId": {
+        "properties": {
+          "scope": { "type": "Scope", "optional": true },
+          "id": { "type": "string" },
+          "rev": { "type": "Rev", "optional": true }
+        }
+      },
+      "ResourceRef": { "type": "ResourceId" },
+      "Rev": { "type": "string" },
+      "Metadata": {
+        "properties": {},
+        "additionalProperties": { "type": "any" }
+      },
+      "Authority": { "type": "AbsoluteUri" },
+      "integer": {
+        "$metadata": { "jsonschema": { "type": "integer" } },
+        "multipleOf": 1,
+        "type": "number"
+      },
+      "PathString": { "type": "string" },
+      "SemVer": { "type": "string" },
+      "Duration": {
+        "$metadata": {
+          "description": "A time span as an ISO 8601 duration, such as `P30D` or `PT15M`.",
+          "jsonschema": { "format": "duration" }
+        },
+        "format": "duration",
+        "type": "string"
+      },
+      "TransferFormat": {
+        "anyOf": [
+          { "const": "json" },
+          { "const": "jsonl" },
+          { "const": "sse" },
+          { "const": "markdown" }
+        ]
+      },
+      "LocalNode": {
+        "typeParameters": { "E": {} },
+        "arms": {
+          "literal": { "properties": { "value": { "type": "any" } } },
+          "field": {
+            "properties": {
+              "path": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "has": {
+            "properties": {
+              "path": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "isType": {
+            "properties": {
+              "type": { "type": "TypeRef" },
+              "match": { "anyOf": [{ "const": "exact" }, { "const": "is-a" }] }
+            }
+          },
+          "compare": {
+            "properties": {
+              "op": {
+                "anyOf": [
+                  { "const": "eq" },
+                  { "const": "ne" },
+                  { "const": "lt" },
+                  { "const": "le" },
+                  { "const": "gt" },
+                  { "const": "ge" }
+                ]
+              },
+              "left": { "type": "E" },
+              "right": { "type": "E" }
+            }
+          },
+          "all": {
+            "properties": {
+              "of": { "type": "array", "items": { "type": "E" } }
+            }
+          },
+          "any": {
+            "properties": {
+              "of": { "type": "array", "items": { "type": "E" } }
+            }
+          },
+          "not": { "properties": { "expr": { "type": "E" } } }
+        }
+      },
+      "BeadExpression": {
+        "type": "LocalNode",
+        "arguments": [{ "type": "BeadExpression" }]
+      },
+      "Traversal": {
+        "typeParameters": { "E": {} },
+        "arms": {
+          "via": {
+            "properties": {
+              "edge": { "type": "PathString" },
+              "direction": { "anyOf": [{ "const": "out" }, { "const": "in" }] },
+              "where": { "type": "E", "optional": true }
+            }
+          }
+        }
+      },
+      "GraphExpression": {
+        "anyOf": [
+          { "type": "LocalNode", "arguments": [{ "type": "GraphExpression" }] },
+          { "type": "Traversal", "arguments": [{ "type": "GraphExpression" }] }
+        ]
+      }
+    },
+    "beadTypes": {
+      "Bead": { "properties": {} },
+      "BeadType": {
+        "refines": "PackageMember",
+        "properties": {
+          "refines": { "type": "TypeRef", "optional": true },
+          "abstract": { "type": "bool", "optional": true },
+          "bodySchema": { "type": "BeadSchema" },
+          "supertypes": {
+            "type": "array",
+            "items": { "type": "TypeRef" },
+            "access": "computed"
+          }
+        }
+      },
+      "PackageMember": {
+        "refines": "Bead",
+        "properties": {
+          "packageAuthority": { "type": "Authority", "optional": true },
+          "memberName": { "type": "PathString" },
+          "about": { "type": "Markdown", "optional": true }
+        }
+      },
+      "Operation": {
+        "refines": "PackageMember",
+        "properties": {
+          "signature": { "type": "Signature" },
+          "limitsFor": { "type": "SemVer", "optional": true },
+          "limits": {
+            "anyOf": [
+              { "properties": {}, "additionalProperties": { "type": "any" } },
+              { "type": "null" }
+            ],
+            "optional": true
+          },
+          "pure": { "type": "bool", "optional": true },
+          "safe": { "type": "bool", "optional": true },
+          "idempotent": { "type": "bool", "optional": true },
+          "idempotency": { "type": "bool", "optional": true },
+          "atomic": { "type": "bool", "optional": true }
+        }
+      },
+      "Package": {
+        "refines": "Bead",
+        "properties": {
+          "name": { "type": "LocalName" },
+          "version": { "type": "SemVer" },
+          "packageAuthority": { "type": "Authority" },
+          "imports": {
+            "properties": {},
+            "additionalProperties": { "type": "ResourceRef" }
+          },
+          "members": {
+            "properties": {},
+            "additionalProperties": {
+              "properties": { "id": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "package": "core",
+    "version": "0.2.3",
+    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core",
+    "imports": {
+      "model": {
+        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
+        "version": "0.2.3"
+      }
+    },
+    "beadTypes": {
+      "Alias": {
+        "refines": "model.Bead",
+        "properties": {
+          "target": { "type": "ref", "arguments": [{ "type": "any" }] }
+        }
+      }
+    },
+    "beadSchemas": {
+      "AliasCaps": { "properties": {} },
+      "selector": {
+        "properties": {
+          "include": {
+            "type": "array",
+            "items": { "type": "JsonPointer" },
+            "optional": true
+          },
+          "omit": {
+            "type": "array",
+            "items": { "type": "JsonPointer" },
+            "optional": true
+          },
+          "expand": {
+            "type": "array",
+            "items": { "type": "model.LocalName" },
+            "optional": true
+          }
+        }
+      },
+      "JsonPointer": { "type": "string" },
+      "ProjectedResource": {
+        "$metadata": { "jsonschema": { "projected": true } },
+        "properties": {
+          "id": { "type": "model.ResourceId" },
+          "authority": { "type": "model.Authority", "optional": true },
+          "type": { "type": "model.PathString" },
+          "body": { "type": "any", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true },
+          "provenance": { "type": "Provenance", "optional": true },
+          "createdAt": { "type": "Timestamp", "optional": true },
+          "storageClass": { "type": "StorageClass", "optional": true },
+          "retired": { "type": "bool", "optional": true }
+        }
+      },
+      "Filter": { "type": "array", "items": { "type": "listCondition" } },
+      "listCondition": {
+        "arms": {
+          "compare": {
+            "properties": {
+              "field": { "type": "FieldPath" },
+              "op": {
+                "anyOf": [
+                  { "const": "eq" },
+                  { "const": "ne" },
+                  { "const": "lt" },
+                  { "const": "le" },
+                  { "const": "gt" },
+                  { "const": "ge" },
+                  { "const": "in" }
+                ]
+              },
+              "value": { "type": "any" }
+            }
+          },
+          "matches": {
+            "properties": {
+              "field": { "type": "FieldPath" },
+              "pattern": { "type": "string" },
+              "using": {
+                "anyOf": [
+                  { "const": "substring" },
+                  { "const": "glob" },
+                  { "const": "regex" }
+                ]
+              }
+            }
+          },
+          "has": { "properties": { "field": { "type": "FieldPath" } } },
+          "missing": { "properties": { "field": { "type": "FieldPath" } } },
+          "contains": {
+            "properties": {
+              "field": { "type": "FieldPath" },
+              "value": { "type": "any" }
+            }
+          },
+          "contains-any": {
+            "properties": {
+              "field": { "type": "FieldPath" },
+              "values": { "type": "array", "items": { "type": "any" } }
+            }
+          },
+          "excludes": {
+            "properties": {
+              "field": { "type": "FieldPath" },
+              "value": { "type": "any" }
+            }
+          },
+          "is-type": {
+            "properties": {
+              "type": { "type": "model.TypeRef" },
+              "match": {
+                "anyOf": [{ "const": "exact" }, { "const": "is-a" }],
+                "optional": true,
+                "default": "is-a"
+              }
+            }
+          },
+          "not": { "properties": { "condition": { "type": "listCondition" } } }
+        }
+      },
+      "FieldPath": { "type": "array", "items": { "type": "string" } },
+      "SortKey": {
+        "properties": {
+          "field": { "type": "FieldPath" },
+          "direction": {
+            "anyOf": [{ "const": "asc" }, { "const": "desc" }],
+            "optional": true
+          }
+        }
+      },
+      "ListLimits": {
+        "properties": {
+          "filterFields": {
+            "type": "array",
+            "items": { "type": "FieldPath" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "sortFields": {
+            "type": "array",
+            "items": { "type": "FieldPath" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "conditions": {
+            "type": "array",
+            "items": { "type": "ConditionKind" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "sort": { "type": "bool", "optional": true },
+          "selector": { "type": "bool", "optional": true },
+          "maxLimit": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          }
+        }
+      },
+      "ConditionKind": {
+        "anyOf": [
+          { "const": "compare" },
+          { "const": "matches" },
+          { "const": "has" },
+          { "const": "missing" },
+          { "const": "contains" },
+          { "const": "contains-any" },
+          { "const": "excludes" },
+          { "const": "is-type" },
+          { "const": "not" }
+        ]
+      },
+      "RequestedId": {
+        "properties": {
+          "kind": { "anyOf": [{ "const": "exact" }, { "const": "prefix" }] },
+          "value": { "type": "string" }
+        }
+      },
+      "Edit": {
+        "$metadata": { "jsonschema": { "open": true } },
+        "typeParameters": { "T": {} },
+        "arms": {
+          "replace": { "properties": { "value": { "type": "T" } } },
+          "merge": {
+            "properties": {
+              "value": {
+                "properties": {},
+                "additionalProperties": { "type": "any" }
+              }
+            }
+          },
+          "jsonpatch": {
+            "properties": { "operations": { "type": "JsonPatch" } }
+          }
+        }
+      },
+      "UpdateLimits": {
+        "properties": {
+          "ifAbsent": { "type": "bool", "optional": true },
+          "ifRevision": { "type": "bool", "optional": true },
+          "precondition": { "type": "bool", "optional": true }
+        }
+      },
+      "DeleteLimits": {
+        "properties": {
+          "ifRevision": { "type": "bool", "optional": true },
+          "precondition": { "type": "bool", "optional": true }
+        }
+      },
+      "DeleteResult": {
+        "properties": {
+          "affected": {
+            "type": "array",
+            "items": { "type": "ref", "arguments": [{ "type": "any" }] }
+          },
+          "cascadeRequired": { "type": "bool" },
+          "dryRun": { "type": "bool" }
+        }
+      },
+      "AbsoluteHttpUrl": {
+        "$metadata": { "jsonschema": { "format": "uri" } },
+        "format": "uri",
+        "type": "string"
+      },
+      "ref": { "typeParameters": { "T": {} }, "type": "model.ResourceRef" },
+      "rep": {
+        "typeParameters": { "T": {} },
+        "properties": {
+          "id": { "type": "model.ResourceId" },
+          "authority": { "type": "model.Authority", "optional": true },
+          "type": { "type": "model.PathString" },
+          "body": { "type": "T" },
+          "metadata": { "type": "model.Metadata", "optional": true },
+          "provenance": { "type": "Provenance", "optional": true },
+          "createdAt": { "type": "Timestamp", "optional": true },
+          "storageClass": { "type": "StorageClass", "optional": true },
+          "retired": { "type": "bool", "optional": true },
+          "current": { "type": "bool", "optional": true },
+          "transaction": { "type": "Transaction", "optional": true }
+        }
+      },
+      "Resource": { "type": "rep", "arguments": [{ "type": "any" }] },
+      "RevisionModel": {
+        "anyOf": [{ "const": "versioned" }, { "const": "unversioned" }]
+      },
+      "IdModel": {
+        "anyOf": [{ "const": "permanent" }, { "const": "reusable" }]
+      },
+      "pinned": {
+        "typeParameters": { "T": {} },
+        "refines": "ref",
+        "arguments": [{ "type": "T" }],
+        "properties": { "rev": { "type": "model.Rev" } }
+      },
+      "unpinned": {
+        "typeParameters": { "T": {} },
+        "refines": "ref",
+        "arguments": [{ "type": "T" }],
+        "properties": { "rev": { "type": "null", "optional": true } }
+      },
+      "StorageClass": {
+        "anyOf": [
+          { "const": "durable" },
+          { "const": "ephemeral" },
+          { "const": "intrinsic" }
+        ]
+      },
+      "Timestamp": {
+        "$metadata": { "jsonschema": { "format": "date-time" } },
+        "format": "date-time",
+        "type": "string"
+      },
+      "Provenance": {
+        "properties": {
+          "principals": { "type": "array", "items": { "type": "Principal" } },
+          "inception": {
+            "anyOf": [
+              { "const": "create" },
+              { "const": "import" },
+              { "const": "revive" },
+              { "const": "unknown" }
+            ]
+          },
+          "committedAt": { "type": "Timestamp" },
+          "previousRevision": { "type": "model.Rev", "optional": true },
+          "message": { "type": "string", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true }
+        }
+      },
+      "Principal": {
+        "properties": {
+          "id": { "type": "model.AbsoluteUri" },
+          "displayName": { "type": "string", "optional": true },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string" },
+            "optional": true
+          },
+          "basis": { "type": "IdentityBasis" },
+          "authority": { "type": "model.AbsoluteUri", "optional": true }
+        }
+      },
+      "IdentityBasis": {
+        "$metadata": { "jsonschema": { "open": true } },
+        "anyOf": [
+          { "const": "writer-supplied" },
+          { "const": "channel-authenticated" },
+          { "const": "unknown" }
+        ]
+      },
+      "Problem": {
+        "properties": {
+          "type": { "type": "model.AbsoluteUri" },
+          "title": { "type": "string" },
+          "status": { "type": "model.integer" },
+          "code": { "type": "ProblemCode" },
+          "retry": {
+            "anyOf": [
+              { "const": "never" },
+              { "const": "after-state-change" },
+              { "const": "after-delay" }
+            ]
+          },
+          "detail": { "type": "string", "optional": true },
+          "instance": { "type": "model.AbsoluteUri", "optional": true }
+        },
+        "additionalProperties": { "type": "any" }
+      },
+      "ProblemCode": {
+        "anyOf": [
+          { "const": "malformed-request" },
+          { "const": "invalid-parameter" },
+          { "const": "unauthenticated" },
+          { "const": "forbidden" },
+          { "const": "resource-not-found" },
+          { "const": "resource-erased" },
+          { "const": "revision-mismatch" },
+          { "const": "precondition-failed" },
+          { "const": "identity-taken" },
+          { "const": "referential-integrity" },
+          { "const": "validation-failed" },
+          { "const": "cursor-expired" },
+          { "const": "request-too-large" },
+          { "const": "unsupported-media-type" },
+          { "const": "limit-exceeded" },
+          { "const": "rate-limited" },
+          { "const": "capability-not-supported" },
+          { "const": "temporarily-unavailable" },
+          { "const": "not-acceptable" },
+          { "const": "committed-result-unavailable" },
+          { "const": "upstream-failure" }
+        ]
+      },
+      "ServiceDescriptor": {
+        "properties": {
+          "version": { "type": "model.SemVer" },
+          "about": { "type": "model.Markdown", "optional": true },
+          "revision": { "type": "model.Rev", "optional": true },
+          "supportedVersions": {
+            "type": "array",
+            "items": { "type": "SupportedVersion" },
+            "optional": true
+          },
+          "scope": { "type": "model.BdpScope", "optional": true },
+          "authentication": { "type": "Authentication", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true },
+          "links": { "type": "ServiceLinks" }
+        }
+      },
+      "Authentication": {
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "anyOf": [{ "type": "ManualBearer" }, { "type": "DeviceBearer" }]
+            },
+            "$metadata": {
+              "jsonschema": { "minItems": 1, "uniqueItems": true }
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "ManualBearer": {
+        "properties": {
+          "scheme": { "const": "Bearer" },
+          "flow": { "const": "manual" },
+          "instructions": { "type": "LoginUrl", "optional": true }
+        }
+      },
+      "DeviceBearer": {
+        "properties": {
+          "scheme": { "const": "Bearer" },
+          "flow": { "const": "oauth-device" },
+          "issuer": { "type": "LoginUrl" },
+          "clientId": {
+            "type": "string",
+            "$metadata": { "jsonschema": { "pattern": "[^ ]" } },
+            "pattern": "[^ ]"
+          },
+          "scope": {
+            "type": "string",
+            "optional": true,
+            "$metadata": { "jsonschema": { "pattern": "^[^ ]+( [^ ]+)*$" } },
+            "pattern": "^[^ ]+( [^ ]+)*$"
+          }
+        }
+      },
+      "LoginUrl": {
+        "$metadata": {
+          "jsonschema": {
+            "format": "uri",
+            "pattern": "^https://[^/?#@ ]+(/[^?# ]*)?$"
+          }
+        },
+        "format": "uri",
+        "pattern": "^https://[^/?#@ ]+(/[^?# ]*)?$",
+        "type": "string"
+      },
+      "SupportedVersion": {
+        "properties": {
+          "version": { "type": "model.SemVer" },
+          "spec": { "type": "AbsoluteHttpUrl" }
+        }
+      },
+      "ServiceLinks": {
+        "properties": {
+          "serviceMeta": { "type": "AbsoluteHttpUrl" },
+          "serviceDoc": { "type": "AbsoluteHttpUrl", "optional": true },
+          "changes": { "type": "AbsoluteHttpUrl", "optional": true }
+        }
+      },
+      "Cursor": { "type": "string" },
+      "Ordinal": { "type": "model.integer" },
+      "ChangeEvent": {
+        "anyOf": [
+          { "type": "Created" },
+          { "type": "Updated" },
+          { "type": "Deleted" },
+          { "type": "CallEnter" },
+          { "type": "CallLeave" }
+        ]
+      },
+      "ChangeEnvelope": {
+        "properties": {
+          "ordinal": { "type": "Ordinal" },
+          "at": { "type": "Timestamp" },
+          "cause": { "type": "Cause", "optional": true },
+          "causedBy": { "type": "Cause", "optional": true },
+          "callId": { "type": "CallId", "optional": true },
+          "calledBy": { "type": "CallId", "optional": true }
+        }
+      },
+      "ResourceChange": {
+        "refines": "ChangeEnvelope",
+        "properties": {
+          "transaction": { "type": "Transaction" },
+          "lastInTransaction": { "type": "bool" },
+          "subject": { "type": "model.ResourceId" },
+          "subjectType": { "type": "model.PathString", "optional": true },
+          "subjectAuthority": { "type": "model.Authority", "optional": true }
+        }
+      },
+      "Created": {
+        "refines": "ResourceChange",
+        "properties": { "representation": { "type": "Resource" } }
+      },
+      "Updated": {
+        "refines": "ResourceChange",
+        "properties": { "content": { "type": "ChangeContent" } }
+      },
+      "Deleted": {
+        "refines": "ResourceChange",
+        "properties": { "provenance": { "type": "Provenance" } }
+      },
+      "ChangeContent": {
+        "arms": {
+          "full": {
+            "properties": { "representation": { "type": "Resource" } }
+          },
+          "patch": {
+            "properties": {
+              "patch": { "type": "JsonPatch" },
+              "provenance": { "type": "Provenance" }
+            }
+          }
+        }
+      },
+      "JsonPatchOp": {
+        "properties": {
+          "op": {
+            "anyOf": [
+              { "const": "add" },
+              { "const": "remove" },
+              { "const": "replace" },
+              { "const": "move" },
+              { "const": "copy" },
+              { "const": "test" }
+            ]
+          },
+          "path": { "type": "string" },
+          "value": { "type": "any", "optional": true },
+          "from": { "type": "string", "optional": true }
+        }
+      },
+      "JsonPatch": { "type": "array", "items": { "type": "JsonPatchOp" } },
+      "Request": {
+        "properties": {
+          "arguments": {
+            "properties": {},
+            "additionalProperties": { "type": "any" }
+          },
+          "causedBy": { "type": "Cause", "optional": true },
+          "calledBy": { "type": "CallId", "optional": true },
+          "provenance": { "type": "CallerProvenance", "optional": true },
+          "idempotencyKey": { "type": "IdempotencyKey", "optional": true },
+          "metadata": { "type": "RequestMetadata", "optional": true }
+        }
+      },
+      "RequestMetadata": {
+        "properties": {},
+        "additionalProperties": { "type": "any" }
+      },
+      "CallerProvenance": {
+        "properties": {
+          "principals": {
+            "type": "array",
+            "items": { "type": "CallerPrincipal" },
+            "optional": true
+          },
+          "message": { "type": "string", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true }
+        }
+      },
+      "CallerPrincipal": {
+        "properties": {
+          "id": { "type": "model.AbsoluteUri" },
+          "displayName": { "type": "string", "optional": true },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string" },
+            "optional": true
+          }
+        }
+      },
+      "Result": {
+        "typeParameters": { "T": {}, "E": {} },
+        "arms": {
+          "success": { "properties": { "value": { "type": "T" } } },
+          "failure": { "properties": { "error": { "type": "E" } } }
+        }
+      },
+      "Outcome": {
+        "$metadata": { "jsonschema": { "open": true } },
+        "typeParameters": { "T": {}, "E": {} },
+        "anyOf": [
+          { "type": "Result", "arguments": [{ "type": "T" }, { "type": "E" }] },
+          {
+            "properties": {
+              "kind": { "const": "fault" },
+              "problem": { "type": "Problem" }
+            }
+          },
+          {
+            "properties": {
+              "kind": { "const": "canceled" },
+              "reason": { "type": "string", "optional": true }
+            }
+          }
+        ]
+      },
+      "Page": {
+        "typeParameters": { "T": {} },
+        "properties": {
+          "items": { "type": "array", "items": { "type": "T" } },
+          "next": { "type": "string", "optional": true }
+        }
+      },
+      "Reply": {
+        "properties": {
+          "outcome": {
+            "type": "Outcome",
+            "arguments": [{ "type": "any" }, { "type": "any" }]
+          },
+          "cause": { "type": "Cause" },
+          "callId": { "type": "CallId" },
+          "transaction": { "type": "Transaction", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true }
+        }
+      },
+      "Cause": { "type": "string" },
+      "CallId": { "type": "string" },
+      "Transaction": { "type": "string" },
+      "IdempotencyKey": {
+        "$metadata": { "jsonschema": { "pattern": "^[A-Za-z0-9_-]{1,256}$" } },
+        "pattern": "^[A-Za-z0-9_-]{1,256}$",
+        "type": "string"
+      },
+      "CallEnter": {
+        "refines": "ChangeEnvelope",
+        "properties": {
+          "operation": {
+            "type": "ref",
+            "arguments": [{ "type": "model.Operation" }]
+          }
+        }
+      },
+      "CallLeave": {
+        "refines": "ChangeEnvelope",
+        "properties": {
+          "streamed": { "type": "bool", "optional": true },
+          "outcome": {
+            "type": "Outcome",
+            "arguments": [{ "type": "any" }, { "type": "any" }]
+          }
+        }
+      },
+      "ExportBegin": {
+        "properties": {
+          "kind": { "const": "export-begin" },
+          "scope": { "type": "AbsoluteHttpUrl" },
+          "cursor": { "type": "Cursor" },
+          "history": { "type": "bool", "optional": true },
+          "changeOrdinal": { "type": "Ordinal", "optional": true }
+        }
+      },
+      "ExportRecord": {
+        "anyOf": [
+          { "type": "ExportBegin" },
+          { "type": "Resource" },
+          { "type": "ExportEnd" }
+        ]
+      },
+      "ExportEnd": {
+        "properties": {
+          "kind": { "const": "export-end" },
+          "count": { "type": "model.integer" }
+        }
+      },
+      "ImportPolicy": {
+        "anyOf": [
+          { "const": "fail" },
+          { "const": "skip" },
+          { "const": "replace" }
+        ]
+      },
+      "ImportConflict": {
+        "properties": {
+          "ordinal": { "type": "Ordinal" },
+          "id": {
+            "type": "ref",
+            "arguments": [{ "type": "any" }],
+            "optional": true
+          },
+          "revision": { "type": "model.Rev", "optional": true },
+          "reason": { "type": "string" }
+        }
+      },
+      "ImportReport": {
+        "properties": {
+          "imported": { "type": "model.integer" },
+          "skipped": { "type": "model.integer" },
+          "conflicts": {
+            "type": "array",
+            "items": { "type": "ImportConflict" }
+          },
+          "created": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "updated": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "unchanged": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "identities": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "revisions": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "acceptedThrough": { "type": "Ordinal", "optional": true }
+        }
+      },
+      "Capabilities": {
+        "properties": {
+          "scope": { "type": "ScopeCapabilities" },
+          "basis": { "type": "BasisCapabilities" },
+          "requestMetadata": {
+            "type": "array",
+            "items": { "type": "model.ParameterDeclaration" },
+            "optional": true
+          },
+          "replyMetadata": {
+            "type": "array",
+            "items": { "type": "model.ParameterDeclaration" },
+            "optional": true
+          }
+        }
+      },
+      "ScopeCapabilities": {
+        "properties": {
+          "storageClasses": {
+            "type": "array",
+            "items": { "type": "StorageClass" }
+          },
+          "revisionModel": { "type": "RevisionModel" },
+          "idModel": { "type": "IdModel" },
+          "aliases": { "type": "AliasCaps", "optional": true }
+        }
+      },
+      "ReadLimits": {
+        "properties": {
+          "maxLimit": { "type": "model.integer", "optional": true }
+        }
+      },
+      "BasisCapabilities": {
+        "properties": {
+          "show": { "properties": {} },
+          "list": { "type": "ReadLimits" },
+          "revisions": { "type": "ReadLimits", "optional": true },
+          "changes": {
+            "properties": {
+              "sse": { "type": "bool" },
+              "tracing": { "type": "bool", "optional": true }
+            },
+            "optional": true
+          },
+          "types": { "properties": {} },
+          "operations": { "properties": {} },
+          "export": {
+            "properties": {
+              "history": { "type": "bool" },
+              "continuation": { "type": "bool", "optional": true }
+            },
+            "optional": true
+          },
+          "import": {
+            "properties": {
+              "history": { "type": "bool" },
+              "atomic": { "type": "bool", "optional": true }
+            },
+            "optional": true
+          },
+          "call": { "properties": {}, "optional": true }
+        }
+      }
+    },
+    "operations": {
+      "show": {
+        "parameters": {
+          "target": { "type": "ref", "arguments": [{ "type": "any" }] },
+          "select": {
+            "type": "selector",
+            "optional": true,
+            "$metadata": { "extern.cli": { "flag": "select" } }
+          }
+        },
+        "success": { "type": "ProjectedResource" },
+        "safe": true,
+        "idempotent": true
+      },
+      "list": {
+        "parameters": {
+          "where": { "type": "Filter", "optional": true },
+          "sort": {
+            "type": "array",
+            "items": { "type": "SortKey" },
+            "optional": true
+          },
+          "limit": { "type": "model.integer", "optional": true },
+          "select": {
+            "type": "selector",
+            "optional": true,
+            "$metadata": { "extern.cli": { "flag": "select" } }
+          }
+        },
+        "success": {
+          "type": "sequence",
+          "items": { "type": "ProjectedResource" }
+        },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "ListLimits" }
+      },
+      "export": {
+        "parameters": { "history": { "type": "bool", "optional": true } },
+        "success": { "type": "sequence", "items": { "type": "ExportRecord" } },
+        "safe": true,
+        "idempotent": true
+      },
+      "import": {
+        "parameters": {
+          "records": {
+            "type": "sequence",
+            "items": { "type": "ExportRecord" }
+          },
+          "dryRun": { "type": "bool", "optional": true },
+          "conflict": { "type": "ImportPolicy", "optional": true }
+        },
+        "success": { "type": "ImportReport" }
+      },
+      "create": {
+        "parameters": {
+          "type": { "type": "model.PathString" },
+          "authority": {
+            "anyOf": [{ "type": "model.Authority" }, { "type": "null" }],
+            "optional": true
+          },
+          "body": { "type": "any", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true },
+          "requestedId": { "type": "RequestedId", "optional": true }
+        },
+        "success": { "type": "rep", "arguments": [{ "type": "any" }] }
+      },
+      "update": {
+        "parameters": {
+          "target": { "type": "unpinned", "arguments": [{ "type": "any" }] },
+          "type": {
+            "anyOf": [{ "type": "model.PathString" }, { "type": "null" }],
+            "optional": true
+          },
+          "authority": {
+            "anyOf": [{ "type": "model.Authority" }, { "type": "null" }],
+            "optional": true
+          },
+          "body": {
+            "type": "Edit",
+            "arguments": [{ "type": "any" }],
+            "optional": true
+          },
+          "metadata": {
+            "type": "Edit",
+            "arguments": [{ "type": "model.Metadata" }],
+            "optional": true
+          },
+          "ifRevision": {
+            "type": "model.Rev",
+            "optional": true,
+            "$metadata": { "extern.cli": { "flag": "if-revision" } }
+          },
+          "precondition": { "type": "Filter", "optional": true },
+          "upsert": { "type": "bool", "optional": true },
+          "ifAbsent": { "type": "bool", "optional": true }
+        },
+        "success": { "type": "rep", "arguments": [{ "type": "any" }] },
+        "limits": { "type": "UpdateLimits" }
+      },
+      "delete": {
+        "parameters": {
+          "target": { "type": "unpinned", "arguments": [{ "type": "any" }] },
+          "ifRevision": {
+            "type": "model.Rev",
+            "optional": true,
+            "$metadata": { "extern.cli": { "flag": "if-revision" } }
+          },
+          "precondition": { "type": "Filter", "optional": true },
+          "cascade": { "type": "bool", "optional": true },
+          "dryRun": { "type": "bool", "optional": true }
+        },
+        "success": { "type": "DeleteResult" },
+        "limits": { "type": "DeleteLimits" }
+      }
+    }
+  },
+  {
+    "package": "stdlib",
+    "version": "0.2.3",
+    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:stdlib",
+    "imports": {
+      "model": {
+        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
+        "version": "0.2.3"
+      },
+      "core": {
+        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core",
+        "version": "0.2.3"
+      }
+    },
+    "$metadata": { "extern.cli": { "mount": "/" } },
+    "beadSchemas": {
+      "QueryLimits": {
+        "properties": {
+          "filterFields": {
+            "type": "array",
+            "items": { "type": "core.FieldPath" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "sortFields": {
+            "type": "array",
+            "items": { "type": "core.FieldPath" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "conditions": {
+            "type": "array",
+            "items": { "type": "core.ConditionKind" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "matchModes": {
+            "type": "array",
+            "items": { "type": "MatchMode" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "via": { "type": "bool", "optional": true },
+          "sort": { "type": "bool", "optional": true },
+          "selector": { "type": "bool", "optional": true },
+          "maxLimit": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          }
+        }
+      },
+      "MatchMode": {
+        "anyOf": [
+          { "const": "substring" },
+          { "const": "glob" },
+          { "const": "regex" }
+        ]
+      },
+      "SearchLimits": {
+        "properties": {
+          "filterFields": {
+            "type": "array",
+            "items": { "type": "core.FieldPath" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "conditions": {
+            "type": "array",
+            "items": { "type": "core.ConditionKind" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "matchModes": {
+            "type": "array",
+            "items": { "type": "MatchMode" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "via": { "type": "bool", "optional": true },
+          "selector": { "type": "bool", "optional": true },
+          "maxLimit": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          },
+          "modes": {
+            "type": "array",
+            "items": { "type": "SearchMode" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          }
+        }
+      },
+      "GraphLimits": {
+        "properties": {
+          "maxGraphDepth": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          },
+          "maxNodes": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "maxEdges": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "selector": { "type": "bool", "optional": true }
+        }
+      },
+      "CountLimits": {
+        "properties": {
+          "filterFields": {
+            "type": "array",
+            "items": { "type": "core.FieldPath" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "conditions": {
+            "type": "array",
+            "items": { "type": "core.ConditionKind" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "matchModes": {
+            "type": "array",
+            "items": { "type": "MatchMode" },
+            "optional": true,
+            "$metadata": { "jsonschema": { "uniqueItems": true } },
+            "uniqueItems": true
+          },
+          "via": { "type": "bool", "optional": true },
+          "flatOnly": { "type": "bool", "optional": true }
+        }
+      },
+      "QueryExpr": {
+        "$metadata": {
+          "description": "A Boolean or traversal predicate built from Core [[core.lumen#Filter]] conditions."
+        },
+        "arms": {
+          "all": {
+            "properties": {
+              "of": { "type": "array", "items": { "type": "QueryExpr" } }
+            },
+            "$metadata": {
+              "description": "Conjunction — every sub-expression must hold (an empty `of` is vacuously true)."
+            }
+          },
+          "any": {
+            "properties": {
+              "of": { "type": "array", "items": { "type": "QueryExpr" } }
+            },
+            "$metadata": {
+              "description": "Disjunction — at least one sub-expression must hold."
+            }
+          },
+          "not": {
+            "properties": { "expr": { "type": "QueryExpr" } },
+            "$metadata": { "description": "Negation." }
+          },
+          "cond": {
+            "properties": { "condition": { "type": "core.listCondition" } },
+            "$metadata": {
+              "description": "A leaf — one base field condition ([[core.lumen#listCondition]])."
+            }
+          },
+          "via": {
+            "properties": {
+              "edge": { "type": "model.PathString" },
+              "direction": {
+                "anyOf": [{ "const": "out" }, { "const": "in" }],
+                "optional": true,
+                "default": "out"
+              },
+              "where": { "type": "QueryExpr", "optional": true }
+            },
+            "$metadata": {
+              "description": "Follow a declared reference and test the other endpoint."
+            }
+          }
+        }
+      },
+      "SearchMode": {
+        "$metadata": {
+          "description": "How a search matches — `lexical` (substring / full-text, the floor for any `search` service)."
+        },
+        "anyOf": [
+          {
+            "const": "lexical",
+            "$metadata": {
+              "description": "Substring or full-text. This is the floor for any `search` service."
+            }
+          },
+          {
+            "const": "semantic",
+            "$metadata": { "description": "Embedding similarity." }
+          },
+          { "const": "hybrid", "$metadata": { "description": "Both, fused." } }
+        ]
+      },
+      "SearchHit": {
+        "$metadata": {
+          "description": "One ranked search result — the matched resource."
+        },
+        "properties": {
+          "resource": {
+            "type": "core.ref",
+            "arguments": [{ "type": "core.Resource" }],
+            "$metadata": { "description": "The matched resource." }
+          },
+          "score": {
+            "type": "number",
+            "$metadata": {
+              "description": "Its relevance: higher is better. The scale is set by the service and is comparable only within one response."
+            }
+          },
+          "snippet": {
+            "type": "string",
+            "optional": true,
+            "$metadata": { "description": "An optional highlighted excerpt." }
+          }
+        }
+      },
+      "GraphNode": {
+        "$metadata": {
+          "description": "One resource reached by a traversal, with the fewest hops from any root at which it was found."
+        },
+        "properties": {
+          "resource": {
+            "type": "core.ref",
+            "arguments": [{ "type": "core.Resource" }],
+            "$metadata": { "description": "The resource." }
+          },
+          "depth": {
+            "type": "model.integer",
+            "$metadata": {
+              "description": "The fewest hops from any root at which it was found."
+            }
+          },
+          "representation": {
+            "type": "core.ProjectedResource",
+            "optional": true,
+            "$metadata": {
+              "description": "The selected representation of this node."
+            }
+          }
+        }
+      },
+      "GraphEdge": {
+        "properties": {
+          "pointer": {
+            "type": "string",
+            "$metadata": {
+              "description": "JSON Pointer into the source body at the read snapshot."
+            }
+          },
+          "type": {
+            "type": "model.PathString",
+            "$metadata": { "description": "Declared reference path." }
+          },
+          "source": {
+            "type": "core.ref",
+            "arguments": [{ "type": "core.Resource" }],
+            "$metadata": { "description": "Its source endpoint." }
+          },
+          "target": {
+            "type": "core.ref",
+            "arguments": [{ "type": "core.Resource" }],
+            "$metadata": { "description": "Its target endpoint." }
+          }
+        }
+      },
+      "Subgraph": {
+        "$metadata": {
+          "description": "The result of a `graph` traversal — the reachable nodes and the edges among them."
+        },
+        "properties": {
+          "nodes": { "type": "array", "items": { "type": "GraphNode" } },
+          "edges": { "type": "array", "items": { "type": "GraphEdge" } }
+        }
+      },
+      "CountGroup": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "bool" },
+              { "type": "null" }
+            ],
+            "$metadata": {
+              "description": "The visible scalar, or null for both missing and null."
+            }
+          },
+          "count": {
+            "type": "model.integer",
+            "$metadata": {
+              "description": "The number of matching resources in this bucket.",
+              "jsonschema": { "minimum": 1 }
+            },
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "operations": {
+      "query": {
+        "parameters": {
+          "where": {
+            "type": "QueryExpr",
+            "$metadata": { "description": "The predicate." }
+          },
+          "sort": {
+            "type": "array",
+            "items": { "type": "core.SortKey" },
+            "optional": true,
+            "$metadata": {
+              "description": "The sort keys, primary first, as core's `SortKey`."
+            }
+          },
+          "select": {
+            "type": "core.selector",
+            "optional": true,
+            "$metadata": {
+              "description": "Projects each resource.",
+              "extern.cli": { "flag": "select" }
+            }
+          },
+          "limit": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": {
+              "description": "Maximum number of matches to deliver."
+            }
+          }
+        },
+        "success": {
+          "type": "sequence",
+          "items": { "type": "core.ProjectedResource" }
+        },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "QueryLimits" },
+        "about": "Query current resources in order, with optional projection.",
+        "$metadata": { "extern.cli": { "name": "query" } },
+        "returns": {
+          "$metadata": { "description": "Matching resources in order." }
+        }
+      },
+      "search": {
+        "parameters": {
+          "text": {
+            "type": "string",
+            "$metadata": {
+              "description": "What to search for (positional).",
+              "extern.cli": { "positional": 0 }
+            }
+          },
+          "where": {
+            "type": "QueryExpr",
+            "optional": true,
+            "$metadata": {
+              "description": "Pre-filters the corpus, with the same predicate language as `query`.",
+              "extern.cli": { "flag": "where" }
+            }
+          },
+          "mode": {
+            "type": "SearchMode",
+            "optional": true,
+            "default": "lexical",
+            "$metadata": {
+              "description": "Lexical (the default), semantic or hybrid.",
+              "extern.cli": { "flag": "mode" }
+            }
+          },
+          "select": {
+            "type": "core.selector",
+            "optional": true,
+            "$metadata": {
+              "description": "Expands each hit's resource inline.",
+              "extern.cli": { "flag": "select" }
+            }
+          },
+          "limit": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": {
+              "description": "The most hits to return (`-n`).",
+              "extern.cli": { "short": "n" }
+            }
+          }
+        },
+        "success": { "type": "array", "items": { "type": "SearchHit" } },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "SearchLimits" },
+        "about": "Rank matching resource bodies in the addressed store, best first.",
+        "$metadata": { "extern.cli": { "name": "search" } },
+        "returns": {
+          "$metadata": { "description": "Up to `limit` hits, best first." }
+        }
+      },
+      "graph": {
+        "parameters": {
+          "roots": {
+            "type": "array",
+            "items": {
+              "type": "core.ref",
+              "arguments": [{ "type": "core.Resource" }]
+            },
+            "$metadata": {
+              "description": "Where to start (positional).",
+              "extern.cli": { "positional": 0 }
+            }
+          },
+          "edgeTypes": {
+            "type": "array",
+            "items": { "type": "model.PathString" },
+            "optional": true,
+            "$metadata": {
+              "description": "Reference paths to follow. Absent means all.",
+              "extern.cli": { "flag": "edge-types" }
+            }
+          },
+          "direction": {
+            "anyOf": [
+              { "const": "out" },
+              { "const": "in" },
+              { "const": "both" }
+            ],
+            "optional": true,
+            "default": "out",
+            "$metadata": {
+              "description": "`out` follows source to target (the default), `in` follows target to source, and `both` follows either.",
+              "extern.cli": { "flag": "direction" }
+            }
+          },
+          "depth": {
+            "type": "model.integer",
+            "optional": true,
+            "default": 1,
+            "$metadata": {
+              "description": "The most hops to take (`-d`). The default is 1.",
+              "extern.cli": { "flag": "depth", "short": "d" }
+            }
+          },
+          "select": {
+            "type": "core.selector",
+            "optional": true,
+            "$metadata": {
+              "description": "Expands each node's resource inline.",
+              "extern.cli": { "flag": "select" }
+            }
+          },
+          "rootSelect": {
+            "type": "core.selector",
+            "optional": true,
+            "$metadata": { "description": "Override select for roots." }
+          },
+          "neighborSelect": {
+            "type": "core.selector",
+            "optional": true,
+            "$metadata": {
+              "description": "Override select for all non-root nodes."
+            }
+          }
+        },
+        "success": { "type": "Subgraph" },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "GraphLimits" },
+        "about": "Follow declared references from one or more roots into a `Subgraph`.",
+        "$metadata": { "extern.cli": { "name": "graph" } },
+        "returns": { "$metadata": { "description": "The `Subgraph` reached." } }
+      },
+      "count": {
+        "parameters": {
+          "where": {
+            "type": "QueryExpr",
+            "optional": true,
+            "$metadata": {
+              "description": "The predicate (`--where`).",
+              "extern.cli": { "flag": "where" }
+            }
+          }
+        },
+        "success": { "type": "model.integer" },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "CountLimits" },
+        "about": "Count current resources matching the optional predicate.",
+        "$metadata": { "extern.cli": { "name": "count" } },
+        "returns": { "$metadata": { "description": "The count." } }
+      },
+      "groupCount": {
+        "parameters": {
+          "by": {
+            "type": "core.FieldPath",
+            "$metadata": {
+              "description": "The field to group by, starting at the envelope.",
+              "jsonschema": { "minItems": 1 }
+            },
+            "minItems": 1
+          },
+          "where": {
+            "type": "QueryExpr",
+            "optional": true,
+            "$metadata": { "description": "Restrict matches before grouping." }
+          }
+        },
+        "success": { "type": "array", "items": { "type": "CountGroup" } },
+        "safe": true,
+        "idempotent": true,
+        "limits": { "type": "CountLimits" },
+        "about": "Count visible matches for each distinct field value.",
+        "returns": {
+          "$metadata": { "description": "One bucket per distinct key." }
+        }
+      }
+    }
+  }
+]

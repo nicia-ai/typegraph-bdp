@@ -11,7 +11,7 @@ import {
   type LockStep,
 } from "../../src/adapters/typegraph/data-dir-lock.ts";
 import { createPgliteStore } from "../../src/adapters/typegraph/pglite.ts";
-import { resourceIdSchema } from "../../src/contracts.ts";
+import { core, idOf, valueOf } from "./core-calls.ts";
 import { success, withScratchLocation, withStore } from "./storage-engines.ts";
 
 // The protocol's interleavings are model-checked and traced in
@@ -27,17 +27,16 @@ describe("PGlite data directory", () => {
   it("admits one store at a time and reclaims a lock left by a dead process", async () => {
     await withScratchLocation(async (dataDir) => {
       const lock = lockPathOf(dataDir);
-      const id = resourceIdSchema.parse("kept");
+      const id = idOf("kept");
       await withStore(createPgliteStore({ dataDir }), async (first) => {
         await expect(createPgliteStore({ dataDir })).rejects.toThrow(
           `is open in process ${String(process.pid)}`,
         );
-        success(
-          await first.put({
-            id,
-            resource: { type: "example/note", body: { kept: true } },
-            guards: {},
-            context: {},
+        valueOf(
+          await core(first, "create", {
+            type: "example/note",
+            body: { kept: true },
+            requestedId: { kind: "exact", value: id },
           }),
         );
       });

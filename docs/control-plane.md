@@ -20,10 +20,6 @@ instead.
 the control plane's secret, a bearer token of at least 32 characters. Errors are RFC 9457 problems, like every BDP
 error.
 
-Every reply carries `BDP-Cause`, as a store's own replies do: the caller's cause when it sends one, and a minted one
-otherwise. A malformed `BDP-Cause` answers `400` on a control route after the request is authorized, as it does at a
-store, so a request with a cause a store would refuse creates nothing.
-
 ## Create a store
 
 The request names how the store admits requests:
@@ -51,8 +47,8 @@ request answers `503` with `Retry-After`; nothing is left behind, so retry the r
 Use the endpoint as the scope URL in every BDP request. A store keeps its endpoint and its authentication for good:
 
 ```bash
-curl --fail-with-body -i -H "Authorization: Bearer $token" "${endpoint}-/create" \
-  --json '{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}'
+curl --fail-with-body -H "Authorization: Bearer $token" "${endpoint}sys/packages/core/create/-/call" \
+  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 curl --fail-with-body -i -H "Authorization: Bearer $token" "${endpoint}demo-1"
 ```
 
@@ -64,7 +60,7 @@ as it can open. It can still be deleted.
 
 ## Delete a store
 
-Deleting a store erases its record and everything in it, including its revision history and changefeed, whether or
+Deleting a store erases its record and everything in it, including its revision history and change log, whether or
 not the store could open. It cannot be undone.
 
 ```bash
@@ -83,6 +79,8 @@ created=$(curl -s -H "Authorization: Bearer $BDP_TOKEN" http://localhost:8787/st
 id=$(jq -r .id <<<"$created")
 endpoint=$(jq -r .endpoint <<<"$created")
 token=$(jq -r .token <<<"$created")
+curl --fail-with-body -H "Authorization: Bearer $token" "${endpoint}sys/packages/core/create/-/call" \
+  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 BDP_PROBE_TOKEN=$token node scripts/probe-bdp-core.mjs "$endpoint" demo-1
 ```
 
@@ -96,6 +94,10 @@ first deploy:
 pnpm exec wrangler secret put BDP_TOKEN -c wrangler.control-plane.jsonc
 pnpm deploy:control-plane
 ```
+
+The RC7 release is not written to read stores the earlier draft release wrote, and no migration is provided. Delete
+every existing store through the control plane after deploying it, then create new ones; deletion works whether or not
+a store can open. The playground's stores are disposable.
 
 The control plane routes a store's requests to its object before authorizing them, because only the object knows
 the store's authentication. A request for a store ID that does not exist therefore reaches an empty object, which

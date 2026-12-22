@@ -1,15 +1,17 @@
 import { z } from "zod";
 
+import { type Fault, LIMITS } from "../contracts.ts";
 import {
   type Access,
   type Authentication,
   authenticationSchema,
 } from "../http/authentication.ts";
 import { type BearerToken, mintBearer } from "../http/bearer.ts";
-import { type Input, readJsonBody } from "../http/input.ts";
-import { invalid } from "../http/responses.ts";
-import { parseWith } from "../parsing.ts";
-import { assertNever, err } from "../result.ts";
+import { readText } from "../http/body.ts";
+import { requestFormat } from "../http/formats.ts";
+import { invalid, malformed } from "../http/query.ts";
+import { parseJson, parseWith } from "../parsing.ts";
+import { assertNever, type Result } from "../result.ts";
 
 // A store chooses its authentication when it is created and keeps it for good.
 const storeRequestSchema = z
@@ -36,11 +38,15 @@ export type StoreGrant =
 
 export async function readStoreRequest(
   request: Request,
-): Promise<Input<StoreRequest>> {
-  const raw = await readJsonBody(request, "Expected a JSON store request");
-  if (!raw.ok) return raw;
-  const parsed = parseWith(storeRequestSchema, raw.value);
-  return parsed.ok ? parsed : err(invalid(parsed.error));
+): Promise<Result<StoreRequest, Fault>> {
+  const media = requestFormat(request, ["json"]);
+  if (!media.ok) return media;
+  const text = await readText(request, LIMITS.requestBodyBytes);
+  if (!text.ok) return text;
+  const json = parseJson(text.value);
+  if (!json.ok) return malformed("Expected a JSON store request");
+  const parsed = parseWith(storeRequestSchema, json.value);
+  return parsed.ok ? parsed : invalid(parsed.error);
 }
 
 export function grantStoreAccess(authentication: Authentication): StoreGrant {

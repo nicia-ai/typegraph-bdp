@@ -1,353 +1,2010 @@
 {
-  "durable-object.reopen": {
-    "file": "test/unit/worker.test.ts",
-    "test": "standalone Worker > with bearer-token authentication > resumes a feed and create replay after its object is evicted, retaining every pinned revision",
-    "implementations": ["durable-object"],
-    "observation": "The standalone Worker routes to its scope's object, which is evicted and reopened from its own SQLite storage through the scope opener the control plane's stores share; over HTTP the test verifies original create replay, idempotent retirement, immutable get and history by revision, and a resumed delete event with linked provenance."
+  "annotation.adds": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > applies each label once and gives back the application already there",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "graph.cursor": {
-    "file": "test/unit/graph-scope.test.ts",
-    "test": "the graph scope on SQLite > binds a cursor to its filter and refuses one it did not issue",
-    "implementations": ["graph"],
-    "observation": "A continuation that repeats a different filter, a malformed cursor, a position the scope did not sign, and a token whose carried filter was altered are each refused 400."
+  "annotation.cascade": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > retires annotations with their target, once the caller agrees",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "graph.pages": {
-    "file": "test/unit/graph-scope.test.ts",
-    "test": "the graph scope on SQLite > pages every exposed resource once and narrows by type and body filters",
-    "implementations": ["graph"],
-    "observation": "Pages every exposed node, edge and type resource exactly once and narrows them by is-type, with the types authority named absolutely or relative to the scope, not by another scope's, and by body compare, has and missing conditions."
+  "annotation.comments": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > appends comments attributed to their actor and lists them in order",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "graph.resources": {
-    "file": "test/unit/graph-scope.test.ts",
-    "test": "the graph scope on SQLite > serves nodes as typed resources and edges as relationships under the package authority",
-    "implementations": ["graph"],
-    "observation": "Nodes read as resources of their kind's type under the package authority, named absolutely under the scope URL, edges carry source and target references, and absent or misaddressed identities answer 404."
+  "annotation.concurrent-adds": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > gives two concurrent adds of a label one application",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "graph.type-schemas": {
-    "file": "test/unit/graph-scope.test.ts",
-    "test": "the graph scope's type package > publishes each exposed kind's JSON Schema, and every served record satisfies its type's",
-    "implementations": ["graph"],
-    "observation": "The types document holds a JSON Schema per exposed kind, each also served at types/{type}; every served node and relationship names types, under the scope URL, as its unpinned authority and satisfies its type's schema, and a relationship whose target has another type does not."
+  "annotation.import": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > refuses a file that repeats a label or splits a thread",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "nicia.hidden": {
-    "file": "test/unit/nicia.test.ts",
-    "test": "the Nicia Brain adapter > gives hidden and missing records the same answer without relaying upstream error content",
-    "implementations": ["nicia"],
-    "observation": "Actual Brain adapter returns the same port fault for the two fixture upstream 404s and does not pass their payloads through."
+  "annotation.limit": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > refuses a whole result past the installed maximum",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "nicia.pinned-refusal": {
-    "file": "test/unit/nicia.test.ts",
-    "test": "the Nicia Brain adapter > refuses a pinned read at its unversioned scope without another Brain read",
-    "implementations": ["nicia"],
-    "observation": "The unversioned Brain scope refuses a pinned read before the adapter, without calling upstream."
+  "annotation.new-application": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > allocates a new application after one is retired",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "nicia.point-read": {
-    "file": "test/unit/nicia.test.ts",
-    "test": "the Nicia Brain adapter > reads the corrected policy and obtains a new Brain receipt on every read",
-    "implementations": ["nicia"],
-    "observation": "Actual Brain adapter driven by upstream response fixtures. Asserts latest resource and receipt, a stable unpinned local ID and complete projected record fields."
+  "annotation.propagates": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > propagates a label to direct children only",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "pglite.single-instance": {
-    "file": "test/unit/data-dir-lock.test.ts",
-    "test": "PGlite data directory > admits one store at a time and reclaims a lock left by a dead process",
-    "implementations": ["pglite"],
-    "observation": "A second PGlite store on an open data directory is refused, the lock is released on close, and a lock left by an exited process is reclaimed without losing data or leaving succession files. The lock protocol itself is model-checked in specs/DataDirLock.tla and traced at hidden: 0 in test/unit/data-dir-lock-conformance.ts."
+  "annotation.removes": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > removes labels by exact name or literal prefix from the named targets",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "storage.guards": {
-    "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > opens several stores at once on fresh storage and lets one of them claim an identity",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "limits": ["concurrent-stores"],
-    "observation": "Several stores open at once on fresh storage of one scope and race to create one identity if absent; one claim commits and appears in the feed, every other is refused identity-taken, and each store reads the winner. Racing revision guards are traced by storage.race-property."
+  "annotation.renames": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > renames a label across issues, merging into a destination left as it is",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "storage.patch": {
-    "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > applies RFC 6902 patches transactionally while preserving opaque property names",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "The port applies RFC 6902 operations without mangling names and rolls back a patch that copies from the protected id path."
+  "annotation.restricted-cascade": {
+    "file": "test/unit/annotation-operations.test.ts",
+    "test": "annotation operations in {name} > refuses to cascade past a link another resource still holds",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "storage.race-property": {
-    "file": "test/unit/tla-conformance.test.ts",
-    "test": "CommitRace {name} conformance > matches generated caller ordering and delivery outcomes",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "limits": ["concurrent-stores"],
-    "observation": "Fast-check varies arrival order and response loss or rollback for two actual callers and checks one durable winner and an order the CommitRace model allows."
-  },
-  "storage.snapshot": {
-    "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > binds signed cursors to their scope, stream and selection",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "The port resumes a list filtered on a body path by its signed cursor and refuses that cursor under another selection, on another stream, in another scope, or once altered. Snapshots kept across intervening writes are traced by wire.pagination-trace."
-  },
-  "storage.trace": {
-    "file": "test/unit/tla-conformance.test.ts",
-    "test": "ResourceLifecycle {name} trace conformance > matches all observed outcomes, including four staged rollbacks and durable reopen",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "A scripted real-store trace conforms through missing, retired and claimed targets, revision and Filter guards, injected failures and no-ops, and reopens the storage four times: every revision and change event survives each reopen, and after the last the original create replays under a different id and body."
-  },
-  "storage.trace-property": {
-    "file": "test/unit/tla-conformance.test.ts",
-    "test": "ResourceLifecycle {name} trace conformance > matches random successful, rejected, and failed commands in their recorded order",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "A fast-check command sequence drives the real store through guarded lifecycle transitions, reads, previews and staged failures against a bounded model."
-  },
-  "wire.accept": {
-    "case": "negotiates acceptable representations on every read it offers",
-    "requires": [],
-    "observation": "Point reads and every advertised Enumerate and Revisions accept wildcard, case-insensitive and weighted Accept values, refuse an explicit JSON exclusion with 406 not-acceptable, and name Accept and BDP-Cause in Vary whether they serve or refuse."
-  },
-  "wire.authority": {
-    "case": "resolves registered media types and canonicalizes only protocol references",
-    "requires": ["core.put"],
-    "observation": "A registered media type resolves to the pinned IANA authority; a supplied local authority, with or without a null scope, is served absolute under the scope base; a relative URI authority is refused. Create, put and a patch that would mint a Core type path, bare or under the Core authority, are refused 400 invalid-parameter, while the same path under a supplied authority and a path beneath one are accepted. Where Enumerate is offered, an ad-hoc type extending a Core path is never is-a the Core type, a local or absolute authority in an is-type reference selects the type its writer stored, an is-type reference with the IANA authority selects the registered type, and one with another authority or revision selects nothing."
-  },
-  "wire.authorization": {
-    "file": "test/unit/http.test.ts",
-    "test": "the BDP handler over a stubbed store > runs authorization before dispatch",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "nicia",
-      "graph"
-    ],
-    "observation": "The shared Fetch handler with a stubbed store answers an unauthorized request with the 401 the authorizer returns without calling the store, and serves the authorized read."
-  },
-  "wire.changes": {
-    "case": "streams the change log as JSON Lines and refuses formats it does not offer",
-    "requires": ["core.changes"],
-    "observation": "GET -/changes answers application/jsonl with Cache-Control no-store and Vary on Accept and BDP-Cause: one event a line in strictly increasing ordinal order, nothing after the head or past it, the first event alone at limit 1, and the rest after the first ordinal, alike for an absent Accept, */*, application/* and application/jsonl. JSON, plain text and, where SSE is not advertised, an event stream are refused 406 not-acceptable; limit 0, a negative limit and a negative or malformed position are refused 400 invalid-parameter, and from, where and a projection 400 malformed-request."
-  },
-  "wire.changes-abort": {
-    "file": "test/unit/changes-stream.test.ts",
-    "test": "the change log over a stubbed store > refuses a first batch the store refuses, and aborts the body when a later one fails",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
-    "observation": "A refusal of the first batch is answered as its Problem before anything is delivered; a fault in a later batch is reported with the request's cause and errors the body, so no completion framing follows the prefix."
-  },
-  "wire.changes-batches": {
+  "changes-stream.reads-in-page-sized-batches": {
     "file": "test/unit/changes-stream.test.ts",
     "test": "the change log over a stubbed store > reads in page-sized batches through the head its first batch observed",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
-    "observation": "Over a log that grows after every read, the handler reads a long change log in page-sized batches, holds every later batch to the head its first observed, and delivers nothing committed after it."
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
-  "wire.changes-limit": {
+  "changes-stream.refuses-resumption-cannot-read-before": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > refuses a resumption it cannot read before starting the stream",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "changes-stream.stops-after-requested-number-events": {
     "file": "test/unit/changes-stream.test.ts",
     "test": "the change log over a stubbed store > stops after the requested number of events, across batches",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"],
-    "observation": "A limit past one batch is honored exactly, the last batch asking for only the remainder."
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
-  "wire.comparison": {
-    "case": "compares filter values by their JSON type, ordering scalars by one total order",
-    "requires": ["core.put", "core.enumerate"],
-    "observation": "Enumerates bodies holding null, true, 2, 10, \"10\", U+FFFF, U+1F600 and an object through compare conditions: an ordering operator compares only within one JSON type, numbers by value, strings by code point and false before true, and never matches a value of another type or a structured one; eq and in match by JSON value with structured values compared deeply."
+  "computed.blocking": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > follows blocking through dependencies, gates and parents",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "wire.conditional-get": {
-    "case": "revalidates point reads against the selected representation",
-    "requires": [],
-    "observation": "Revalidates the intrinsic sys/capabilities under either revision model: strong, weak, comma-bearing and wildcard If-None-Match values return 304 with the ETag and cause and no transaction; a stale tag returns 200 and a missing resource 404."
+  "computed.dangling-successor": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > refuses a pinned memory whose replacement is gone, and lists the rest",
+    "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "wire.cors-headers": {
-    "file": "test/unit/http-cors.test.ts",
-    "test": "BDP HTTP cross-origin access > allows every request header the server reads and exposes every response header it sets",
+  "computed.deferred": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > withholds deferred work and what sits under it from ready",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.guards": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > guards a write with the computed state its transaction sees",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.inverses": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > inverts a constraint's requirements and containment",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.never-stored": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > neither stores, exports nor accepts a computed value",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.no-edge": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > adds no edge to the graph for a computed inverse",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.pinned": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > computes a pinned revision from the store as it now stands",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.reads": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > lists, filters, sorts, counts and selects by a computed property",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.rollups": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > serves an issue's parent, children, rollups and provenance",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.successors": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > walks a memory's replacements to the last one",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "control-plane.serves-stores-below-https-paths": {
+    "file": "test/unit/control-plane.test.ts",
+    "test": "control plane service URL > serves stores below https://paths.example.test/a%20b/ and nothing outside it",
+    "implementations": ["durable-object"]
+  },
+  "core-writes.checks-what-caller-wrote-before": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a registered write > checks what the caller wrote before the operation completes it",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.commits-all-writes-in-one": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a host operation > commits all of its writes in one transaction, or none of them",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.commits-nothing-staged-when-declines": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a host operation > commits nothing it staged when it declines or breaks its own signature",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.fills-creation-defaults-names-authority": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > fills creation defaults, names the authority and stores no computed member",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.finds-cycle-through-every-descendant": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > finds a cycle through every descendant of an acyclic family",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.keeps-alias-one-step-from": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > keeps an alias one step from a resource",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.lets-ordinary-reference-dangle-though": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > lets an ordinary reference dangle, though not point at another type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.mints-no-revision-for-state": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > mints no revision for a state equal to the current one",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-abstract-type": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > refuses an abstract type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-arguments-signature-does-not": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a host operation > refuses arguments its signature does not take before it runs",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-computed-source": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > refuses a computed source",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-itself": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > refuses itself",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-member-only-service-writes": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > refuses a member only the service writes",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-missing-property": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > refuses a missing property",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-one-pair-twice": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > refuses one pair twice",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-pinned-target": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > refuses a pinned target",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-retype-resource-that-links": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > refuses to retype a resource that links still require",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-service-s-own-identities": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an installed type > refuses the service's own identities and IDs it could not address",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-target-another-type": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > refuses a target of another type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-target-in-another-scope": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > refuses a target in another scope",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.restricts-retirement-while-incoming-link": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > restricts retirement while an incoming link survives, and previews the same answer",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.runs-for-own-type-refinements": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a registered write > runs for its own type and its refinements, wherever the update came from",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "edits.applies-all-operations-or-none": {
+    "file": "test/unit/edits.test.ts",
+    "test": "a JSON Patch > applies all operations or none, and tests by JSON value",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "edits.merges-into-absent-value-only": {
+    "file": "test/unit/edits.test.ts",
+    "test": "an edit > merges into an absent value only where one may start empty",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "edits.puts-back-service-s-members": {
+    "file": "test/unit/edits.test.ts",
+    "test": "an edit > puts back the service's members an edit leaves out",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "edits.refuses-caller-who-assigns-one": {
+    "file": "test/unit/edits.test.ts",
+    "test": "an edit > refuses a caller who assigns one by a patched member",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "edits.replaces-merges-whole-top-level": {
+    "file": "test/unit/edits.test.ts",
+    "test": "an edit > replaces, merges whole top-level members and keeps null as a value",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "graph-scope.describes-embeddings-open-records-endpoints": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's package > describes embeddings, open records and the endpoints of an edge",
+    "implementations": ["graph"]
+  },
+  "graph-scope.keeps-formats-bounds-optionality-enums": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's package > keeps formats, bounds, optionality, enums and nested records, and refuses a value outside them",
+    "implementations": ["graph"]
+  },
+  "graph-scope.lists-each-once-in-code": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's addressing > lists, each once and in code point order, exactly the records GET serves at their IDs",
+    "implementations": ["graph"]
+  },
+  "http.answers-capability-this-scope-lacks": {
+    "file": "test/unit/http.test.ts",
+    "test": "routing a request > answers a capability this scope lacks as not supported",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.answers-retired-resource-erased": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > answers a retired resource as erased",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.answers-upstream-fault-upstream-failure": {
+    "file": "test/unit/http.test.ts",
+    "test": "faults > answers an upstream fault as upstream-failure",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.binds-lines-after-first-one": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > binds the lines after the first to the one sequence parameter",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.buffers-limited-segment-behind-link": {
+    "file": "test/unit/http.test.ts",
+    "test": "transfer > buffers a limited segment behind a link to the rest",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.continues-page-only-for-caller": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > continues a page only for the caller it was given to",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.delivers-json-lines-through-head": {
+    "file": "test/unit/http.test.ts",
+    "test": "the change log > delivers JSON Lines through its head, and events with IDs over SSE",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.describes-scope-json-with-identity": {
+    "file": "test/unit/http.test.ts",
+    "test": "discovery > describes the scope as JSON, with its identity, changes and authentication",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.fails-stream-at-colliding-item": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > fails a stream at an item that would read as its terminal error",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.indexes-installed-types-operations-markdown": {
+    "file": "test/unit/http.test.ts",
+    "test": "discovery > indexes the installed types and operations as Markdown, JSON or JSON Lines",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.links-indexes-in-overview-only": {
+    "file": "test/unit/http.test.ts",
+    "test": "discovery > links the indexes in its overview only for a caller who may read them",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.lists-current-resources-after-id": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > lists current resources after an ID, as JSON or JSON Lines",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.pins-revision-continues-history-through": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > pins a revision and continues a history through its link",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.presents-success-markdown-or-streams": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > presents a success as Markdown, or streams its items alone",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.projects-selection-keeping-id-type": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > projects a selection, keeping the ID and type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-backup-with-blank-line": {
+    "file": "test/unit/http.test.ts",
+    "test": "transfer > refuses a backup with a blank line",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-backup-with-miscount": {
+    "file": "test/unit/http.test.ts",
+    "test": "transfer > refuses a backup with a miscount",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-backup-with-no-opening": {
+    "file": "test/unit/http.test.ts",
+    "test": "transfer > refuses a backup with no opening",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-backup-with-unended-line": {
+    "file": "test/unit/http.test.ts",
+    "test": "transfer > refuses a backup with an unended line",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-body-cannot-read-or": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > refuses a body it cannot read or a format it cannot deliver",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-malformed-key-before-anything": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > refuses a malformed key before anything runs",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-repeated-member-before-anything": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > refuses a repeated member before anything runs",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-repeated-metadata-member-before": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > refuses a repeated metadata member before anything runs",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-reserved-output-mode-before": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > refuses the reserved output mode before anything runs",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-signed-limit": {
+    "file": "test/unit/http.test.ts",
+    "test": "routing a request > refuses a signed limit",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.refuses-zero-limit": {
+    "file": "test/unit/http.test.ts",
+    "test": "routing a request > refuses a zero limit",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.renders-capabilities-document-for-reader": {
+    "file": "test/unit/http.test.ts",
+    "test": "discovery > renders the capabilities document for a reader",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.replies-with-outcome-replays-whole": {
+    "file": "test/unit/http.test.ts",
+    "test": "calling an operation > replies with the outcome, and replays it whole under its key",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.serves-root-anyone-everything-else": {
+    "file": "test/unit/http.test.ts",
+    "test": "routing a request > serves the root to anyone, and everything else only to an admitted caller",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.shows-body-markdown-by-default": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > shows a body as Markdown by default and the envelope as JSON",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.splits-path-at-last-fence": {
+    "file": "test/unit/http.test.ts",
+    "test": "routing a request > splits a path at its last fence, so an encoded hyphen stays in the ID",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.streams-whole-backup-that-imports": {
+    "file": "test/unit/http.test.ts",
+    "test": "transfer > streams a whole backup that imports into another scope",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.validates-document-by-exact-bytes": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > validates a document by its exact bytes",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "import.commits-nothing-under-fail-everything": {
+    "file": "test/unit/import.test.ts",
+    "test": "importing into {name} > commits nothing under `fail`, and everything else under `skip`",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "import.refuses-history-file-whose-commits": {
+    "file": "test/unit/import.test.ts",
+    "test": "importing into {name} > refuses a history file whose commits or heads are inconsistent",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "import.reports-what-current-state-would": {
+    "file": "test/unit/import.test.ts",
+    "test": "importing into {name} > reports what current state would do without doing it, then does it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "import.round-trips-whole-history-deletions": {
+    "file": "test/unit/import.test.ts",
+    "test": "importing into {name} > round-trips the whole history, deletions and revivals included",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.claim-kept": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > keeps another actor's claim through generic edits and deferral",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.claim-next": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > claims the most urgent unassigned ready issue",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.closing": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > closes only what is free to close, whichever way it is asked",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.dependency": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > stores one dependency per pair in the issue that depends",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.lease": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > claims, renews, releases and expires a lease",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.mutual": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > changes both ends of relates-to, or neither",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.opposite-adds": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > lets only one of two opposite adds commit",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.reads": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > reads dependencies, related issues, trees and direct blockers",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.ready": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > lists ready and blocked work, and summarizes both",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.reclaims": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > reclaims expired leases that match a filter",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.removal": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > removes a parent by its endpoints, and keeps a target that is linked",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.retyped": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > starts the workflow for a bead that becomes an issue",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "issue.stamps": {
+    "file": "test/unit/issue-operations.test.ts",
+    "test": "issue operations in {name} > stamps the service's own time on a close, and clears it on reopening",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "markdown.escapes-every-ascii-punctuation-character": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "a reference address > escapes every ASCII punctuation character and collapses line breaks",
     "implementations": [
       "sqlite",
       "pglite",
       "postgres",
       "durable-object",
-      "nicia",
-      "graph"
-    ],
-    "observation": "Every request header the source reads is admitted in Access-Control-Allow-Headers, and every response header it sets, among them the D.10 reply context, is named in Access-Control-Expose-Headers."
+      "graph",
+      "nicia"
+    ]
   },
-  "wire.cors-preflight": {
-    "file": "test/unit/http-cors.test.ts",
-    "test": "BDP HTTP cross-origin access > answers a preflight on any path before authorization or routing",
+  "markdown.gives-back-any-value-given": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > gives back any value it was given, whatever its names and body",
     "implementations": [
       "sqlite",
       "pglite",
       "postgres",
       "durable-object",
-      "nicia",
-      "graph"
-    ],
-    "observation": "The shared Fetch handler answers OPTIONS on present, absent and unrouted paths alike, before authorization and without reading the store, naming every method and request header the binding defines."
+      "graph",
+      "nicia"
+    ]
   },
-  "wire.cors-replies": {
-    "file": "test/unit/http-cors.test.ts",
-    "test": "BDP HTTP cross-origin access > lets a browser read every reply: success, not-modified, refusal, rejection, and fault",
+  "markdown.keeps-envelope-around-body": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > keeps the envelope of a resource around its extracted body",
     "implementations": [
       "sqlite",
       "pglite",
       "postgres",
       "durable-object",
-      "nicia",
-      "graph"
-    ],
-    "observation": "A success, a 304, a refusal, an authorization rejection and a fault each answer Access-Control-Allow-Origin *, the exposed headers and Vary on Accept and BDP-Cause."
+      "graph",
+      "nicia"
+    ]
   },
-  "wire.create": {
-    "case": "returns a create ref, canonical Location, the caller's cause and a replayable transaction",
+  "markdown.leaves-every-selected-value-in": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > leaves every selected value in front matter that has no body to extract",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.lists-rows-by-their-list": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > lists rows by their list fields, linking a representation's title",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.moves-one-body-out-front": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > moves the one body out of the front matter and writes it verbatim",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.presents-sequence-representations-one-bullet": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > presents a sequence of representations as one bullet each",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.reads-id-b-c-at": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "a reference address > reads {\"id\":\"a/b c\"} at https://bdp.example/scopes/s/a/b%20c",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.reads-id-rev-r-1": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "a reference address > reads {\"id\":\"a\",\"rev\":\"r&1\"} at https://bdp.example/scopes/s/a?revision=r%261",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.reads-scope-https-other-example": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "a reference address > reads {\"scope\":\"https://other.example/m\",\"id\":\"a\"} at https://other.example/m/a",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.reads-scope-uri-id-https": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "a reference address > reads {\"scope\":\"uri\",\"id\":\"https://site.example/p\"} at https://site.example/p",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.reads-scope-uri-id-javascript": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "a reference address > reads {\"scope\":\"uri\",\"id\":\"javascript:alert(1)\"} at undefined",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.refuses-value-that-reads-as-pointer": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > refuses a value whose own member would read as the pointer",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.renders-links-in-nested-collections": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > renders links in nested collections and a link's own record",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "memory.concurrent": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > lets only one of two edits that would close a circle commit",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.constraints": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > walks requirements and containment as separate graphs",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.dangling": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > lets a citation outlive what it cites, and restores it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.governance": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > starts from a subject's own obligations and follows what they require",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.keys": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > remembers, recalls, searches and forgets by key",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.long-chain": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > refuses a chain too long to give whole, unless a depth cuts it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.reference-owner": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > keeps a reference in the one memory that owns it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.separate-graphs": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > keeps replacement and containment acyclic apart, on plain edits too",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "memory.supersession": {
+    "file": "test/unit/memory-operations.test.ts",
+    "test": "memory operations in {name} > replaces a memory once, and never in a circle",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "nicia.offers-show-alone-brain-key": {
+    "file": "test/unit/nicia.test.ts",
+    "test": "the Nicia Brain adapter > offers Show alone: a Brain key cannot walk every record",
+    "implementations": ["nicia"]
+  },
+  "nicia.refuses-pinned-read-at-unversioned": {
+    "file": "test/unit/nicia.test.ts",
+    "test": "the Nicia Brain adapter > refuses a pinned read at its unversioned scope without another Brain read",
+    "implementations": ["nicia"]
+  },
+  "package-installation.accepts-refinement-that-narrows-keeps": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > accepts a refinement that narrows, and keeps its parent's other properties",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.follows-declared-ancestry-never-shape": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > follows declared ancestry, never the shape of a name",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.offers-sequence-only-in-formats": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > offers a sequence only in the formats that can deliver one",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.reads-another-authority": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads another authority",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-authority": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads an authority",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-empty-name": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads an empty name",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-installed-address": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads an installed address",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-missing-member": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads a missing member",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-null-authority": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads a null authority",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-prefixed-name": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads a prefixed name",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-registered-media-type": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads a registered media type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-shorthand": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads a shorthand",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reads-uninstalled-address": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > reads an uninstalled address",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.reflects-every-member-ancestry-package": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > reflects every member, its ancestry and its package as pinned descriptors",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-bead-that-holds-sequence": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a bead that holds a sequence",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-empty-package": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses an empty package",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-facet-another-scalar": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a facet of another scalar",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-import-at-another-version": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses an import at another version",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-inverted-bound": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses an inverted bound",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-list-unknown-property": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a list of an unknown property",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-member-declared-twice": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a member declared twice",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-one-property-title-body": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses one property as title and body",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-refinement-that-admits-another": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a refinement that admits another type",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-refinement-that-drops-requirement": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a refinement that drops a requirement",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-refinement-that-widens-bound": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a refinement that widens a bound",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-register-operation-without-write": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses to register an operation without the write's whole signature",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.refuses-relationship-with-cascading-delete": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a relationship with a cascading delete",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-relationship-with-child-that": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a relationship with a child that widens an endpoint",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-relationship-with-child-that-2": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a relationship with a child that weakens its family's policy",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-relationship-with-policy-that": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a relationship with a policy that is not Boolean",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-relationship-with-stored-source": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a relationship with a stored source",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-shorthand-two-installed-types": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > refuses a shorthand two installed types answer to",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.refuses-title-that-is-not": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a title that is not text",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-type-that-refines-itself": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a type that refines itself",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-undeclared-type": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses an undeclared type",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.resolves-names-from-module-outward": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > resolves names from a module outward and then through an import",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-language.declares-every-reference-path-installed": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > declares every reference path an installed type holds",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-absence": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches absence",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-all-none": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches all of none",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-any-none": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches any of none",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-envelope-member": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches an envelope member",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-everything-when-empty-requires": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches everything when empty and requires every condition otherwise",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-incoming-path": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches an incoming path",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-inequality-present-values": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches inequality of present values",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-installed-ancestor": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches an installed ancestor",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-negated-branch": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches a negated branch",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-negation": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches negation",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-outgoing-path": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches an outgoing path",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-path-nothing-held": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches a path to nothing held",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.matches-path-with-condition-on": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > matches a path with a condition on its far end",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.orders-by-keys-across-json": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "sorting and ranking > orders by keys across JSON types, then by ID in code point order",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.ranks-rarer-denser-terms-higher": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "sorting and ranking > ranks rarer and denser terms higher, finds substrings, and quotes the match",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.refuses-ambiguous-type-before-reading": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > refuses an ambiguous type before reading anything",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.refuses-backreference-before-reading-anything": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > refuses a backreference before reading anything",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.refuses-malformed-regex-before-reading": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > refuses a malformed regex before reading anything",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.refuses-path-no-installed-type": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > refuses a path no installed type declares, wherever it stands",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.sorts-without-keys-by-id": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "sorting and ranking > sorts without keys by ID in code point order, whatever the input order",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.walks-breadth-first-each-node": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > walks breadth first, each node once at its fewest hops",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "resource-lifecycle.carries-resource-each-transition-starts": {
+    "file": "test/unit/resource-lifecycle.test.ts",
+    "test": "the resource transition > carries the resource each transition starts from",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "resource-lifecycle.decides-every-state-command-tla": {
+    "file": "test/unit/resource-lifecycle.test.ts",
+    "test": "the resource transition > decides every state and command as the TLA+ model does, without mutating input",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "schema-values.admits-astral-characters-counted-once": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits astral characters counted once",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-base64": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits base64",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-constrained-string": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a constrained string",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-decimal-multiple": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a decimal multiple",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-distinct-items": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits distinct items",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-integer-spelled-float": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits an integer spelled as a float",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-nothing-optional": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits nothing optional",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-one-alternative": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits one alternative",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-open-members": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits open members",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-other-alternative": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits the other alternative",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-recursive-value": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a recursive value",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-reference": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a reference",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-set-distinct-by-key": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a set distinct by its key",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-tagged-arm": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a tagged arm",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.agrees-with-json-schema-publishes": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > agrees with the JSON Schema it publishes for a recursive type",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.coerces-nothing-fills-nothing-in": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > coerces nothing and fills nothing in",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-arm-s-payload": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of an arm's payload",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-bound": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a bound",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-deep-mistake": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a deep mistake",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-fraction": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a fraction",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-inexact-multiple": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of an inexact multiple",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-malformed-reference": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a malformed reference",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-neither-alternative": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of neither alternative",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-repeated-items": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of repeated items",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-repeated-key": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a repeated key",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-text-that-is": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of text that is not base64",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-undeclared-member": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of an undeclared member",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-unknown-arm": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of an unknown arm",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-unmatched-pattern": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of an unmatched pattern",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "selector.applies-omit-after-include-never": {
+    "file": "test/unit/selector.test.ts",
+    "test": "resource projection > applies omit after include and never dr…",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "selector.omits-array-elements-by-original": {
+    "file": "test/unit/selector.test.ts",
+    "test": "resource projection > omits array elements by original index",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "storage.binds-signed-cursors-their-scope": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > binds signed cursors to their scope, read and controls",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "storage.forgets-key-only-after-window": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > forgets a key only after the window it promises",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "storage.keeps-every-descriptor-revision-ever": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > keeps every descriptor revision it ever served through a rollback, an upgrade and a removal",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "storage.lists-every-current-resource-once": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > lists every current resource once in UTF-8 byte order, whatever the window",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "storage.refuses-reopen-under-authority-that": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > refuses to reopen under an authority that now defines something else",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "storage.rolls-back-every-effect-frame": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > rolls back every effect, frame and key of a commit that fails",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "suite.action-fence": {
+    "case": "routes at the action fence and refuses an encoded separator",
+    "requires": []
+  },
+  "suite.annotations": {
+    "case": "labels and comments on an issue once each, and retires them with it on consent",
     "requires": [
-      "core.create.clientProposedId=true",
-      "core.create.idempotencyKey=true"
-    ],
-    "observation": "Creates at an exact requested identity with cause, provenance, metadata and an idempotency key; checks 201, Location, ETag, transaction, keyed replay of the same ref, the stored body and provenance message, and refusal of a bare fence segment."
+      "basis:call",
+      "basis:show",
+      "operation:core/create",
+      "operation:core/delete",
+      "operation:annotation/addLabels",
+      "operation:annotation/addComment",
+      "operation:annotation/listComments"
+    ]
   },
-  "wire.create-input": {
-    "case": "refuses unknown and service-managed members on the closed create envelope",
-    "requires": ["core.create"],
-    "observation": "Create bodies carrying __proto__ or a service-managed id are refused with invalid-parameter and leave no resource."
+  "suite.call-fault-status": {
+    "case": "answers a Call that faulted with its problem status and a Reply",
+    "requires": ["basis:call", "operation:core/create"]
   },
-  "wire.delete": {
-    "case": "previews and commits retirement with a tombstone revision",
-    "requires": ["core.delete.dryRun=true"],
-    "observation": "A dry run returns its preview without ETag or transaction and keeps the resource; the delete returns its result, transaction and tombstone ETag, a repeated delete returns the same result and ETag without a transaction, and a later read answers by the ID model."
+  "suite.call-formats": {
+    "case": "delivers a success as Markdown, JSON Lines or SSE and refuses another format",
+    "requires": ["basis:call", "operation:core/list"]
   },
-  "wire.discovery": {
-    "case": "serves the descriptor, the capabilities its profile declares, and the catalog bytes below the scope base",
+  "suite.call-input": {
+    "case": "refuses a Call request it cannot read before anything runs",
+    "requires": ["basis:call", "operation:core/create"]
+  },
+  "suite.call-pages": {
+    "case": "pages the one settled result of a Call without running it again",
+    "requires": ["basis:call", "operation:core/list", "operation:core/create"]
+  },
+  "suite.call-replay": {
+    "case": "replays a keyed Call whole and refuses its key for other arguments",
+    "requires": ["basis:call", "operation:core/create"]
+  },
+  "suite.call-reply": {
+    "case": "replies to a Call with its outcome and transaction",
+    "requires": ["basis:call", "operation:core/create"]
+  },
+  "suite.capabilities": {
+    "case": "reflects the capabilities its profile records, as JSON and as Markdown",
+    "requires": []
+  },
+  "suite.changes-sse": {
+    "case": "resumes the change log over SSE after the last event ID",
+    "requires": ["basis:changes.sse", "basis:call", "operation:core/create"]
+  },
+  "suite.changes-transaction": {
+    "case": "logs a Call as one transaction framed by its entry and exit",
+    "requires": ["basis:changes", "basis:call", "operation:core/create"]
+  },
+  "suite.default-markdown": {
+    "case": "defaults to Markdown without Accept and to JSON for a bare wildcard",
     "requires": [],
-    "observation": "Compares the root descriptor, its Link header and the sys/capabilities body with the declared profile: the body links service-meta and, where offered, the changes relation at -/changes, and the header adds the OpenAPI service-desc with its media type. Checks that the capabilities document is served under the Core authority pinned at the reported spec revision with its content-digest rev as ETag under either revision model, reads the exact OpenAPI bytes, and answers a sibling path sharing the base prefix as missing."
+    "limits": ["absent-accept"]
   },
-  "wire.fence": {
-    "case": "separates escaped resource segments from the last raw action fence",
-    "requires": ["core.put"],
-    "observation": "Writes an identity with an escaped hyphen segment, reads it back decoded, and answers the raw fence and an unknown action as missing; reads its history where Revisions is offered. A write to the reserved roots, the installed-package subtree sys/packages among them, is refused 400 invalid-parameter: by put, by patch and delete where offered, and by a create that proposes the identity where clientProposedId is offered."
+  "suite.export": {
+    "case": "streams a whole backup and the same records in linked segments",
+    "requires": ["basis:export.continuation", "basis:export.history"]
   },
-  "wire.id-length": {
-    "case": "stores the longest identifier and type and refuses longer ones with 400",
-    "requires": ["core.put"],
-    "observation": "An id and a type of 256 three-byte UTF-16 code units are written, read and listed by exact and is-a is-type; one unit more is refused 400 invalid-parameter for an id on read, write and create, and validation-failed for a type. A requested prefix with no room for an allocated segment is refused 400 and a short one allocates beneath it."
+  "suite.export-pages": {
+    "case": "pages every record of a backup, its opening and closing included",
+    "requires": ["basis:export.continuation"]
   },
-  "wire.intrinsic-history": {
-    "case": "refuses pinned reads and history of an intrinsic",
-    "requires": [],
-    "observation": "A pinned read of sys/capabilities at its current rev or another is refused 400 invalid-parameter, and so is its history where Revisions is offered."
+  "suite.export-snapshot": {
+    "case": "exports its current state as one counted file and refuses the controls it does not offer",
+    "requires": ["basis:export"]
   },
-  "wire.intrinsics": {
-    "file": "test/unit/wire-regressions.test.ts",
-    "test": "TypeGraph {name} BDP wire > enumerates intrinsics whose validator follows their content, without history or changes",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store enumerate the capabilities document as the one built-in resource. Across a configuration change its rev changes with its content, pinned reads at the former and current rev and the history are refused 400 invalid-parameter, and the change log stays empty."
+  "suite.format-control": {
+    "case": "chooses a representation by its format parameter over Accept",
+    "requires": []
   },
-  "wire.json-depth": {
-    "case": "refuses JSON nested past its depth limit as a validation failure",
-    "requires": ["core.put"],
-    "observation": "A write nesting 128 containers is stored and read back; one more level, and a 5000-level body that would exhaust a recursive validator, are refused 400 validation-failed, as is a patch whose result would nest too deep, each with no transaction and the resource unchanged."
-  },
-  "wire.lifecycle": {
-    "case": "preserves revision history and resumes changes without replaying no-op writes",
+  "suite.group-count": {
+    "case": "counts matches by a scalar field, missing and null together",
     "requires": [
-      "core.create",
-      "core.put.ifRevision=true",
-      "core.patch",
-      "core.delete",
-      "core.revisions",
-      "core.changes"
-    ],
-    "observation": "Creates, no-op PUTs, patches and deletes one resource; reads 410, the pinned original and three revisions, and reads the change log after the prior head with exactly the three commits."
+      "basis:call",
+      "operation:stdlib/groupCount",
+      "operation:core/create"
+    ]
   },
-  "wire.list-limit": {
-    "file": "test/unit/wire-regressions.test.ts",
-    "test": "TypeGraph {name} BDP wire > honors the advertised enumerate cap when a limit is omitted or exceeds it",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fetch handler and actual store omit the Enumerate limit, and ask for more than a cap of one, and verify exactly one item plus a continuation cursor."
+  "suite.import": {
+    "case": "imports its own backup by conflict policy and refuses a malformed one",
+    "requires": ["basis:import"]
   },
-  "wire.method-allow": {
-    "case": "names the methods a path serves in the Allow header of every 405",
+  "suite.import-history": {
+    "case": "restores a history file it already holds without writing a revision",
+    "requires": ["basis:import.history"]
+  },
+  "suite.index-pages": {
+    "case": "pages its indexes through absolute links, in the format each page was read",
+    "requires": []
+  },
+  "suite.issue-workflow": {
+    "case": "claims the ready issue for one actor, and frees what it blocks by closing it",
+    "requires": [
+      "basis:call",
+      "basis:show",
+      "operation:core/create",
+      "operation:issue/addDependency",
+      "operation:issue/listReadyWork",
+      "operation:issue/claimNextIssue",
+      "operation:issue/claimIssue",
+      "operation:issue/closeIssue"
+    ]
+  },
+  "suite.list-pages": {
+    "case": "pages a List up to its limit",
+    "requires": ["basis:list"]
+  },
+  "suite.list-predicates": {
+    "case": "narrows a List by type and body field before it is windowed",
+    "requires": ["basis:list"]
+  },
+  "suite.list-window": {
+    "case": "lists its resources once each in ID order, a window at a time",
+    "requires": ["basis:list"]
+  },
+  "suite.log-pages": {
+    "case": "pages a resource history and the change log",
+    "requires": [
+      "basis:revisions",
+      "basis:changes",
+      "basis:call",
+      "operation:core/delete"
+    ]
+  },
+  "suite.memory-links": {
+    "case": "remembers by key and replaces a memory once",
+    "requires": [
+      "basis:call",
+      "basis:show",
+      "operation:core/create",
+      "operation:memory/remember",
+      "operation:memory/supersedeMemory",
+      "operation:memory/getSuccessorChain"
+    ]
+  },
+  "suite.method-allow": {
+    "case": "answers a method its route does not take with the methods it does",
     "requires": [],
-    "observation": "Sends an unserved method to the root, the catalog, each scope and resource action and the sample; each 405 carries an Allow header listing OPTIONS, GET and HEAD where reads are served, and exactly the write methods the profile advertises at that path."
+    "rule": "protocol.lumen.md:238"
   },
-  "wire.number-property": {
+  "suite.operations-index": {
+    "case": "indexes exactly the operations its profile records, as JSON and JSON Lines",
+    "requires": []
+  },
+  "suite.preflight": {
+    "case": "answers a CORS preflight before authorization",
+    "requires": [],
+    "rule": "protocol.lumen.md:441"
+  },
+  "suite.problem-shape": {
+    "case": "answers a missing resource with a problem document",
+    "requires": []
+  },
+  "suite.query": {
+    "case": "queries, counts and refuses a malformed query expression",
+    "requires": [
+      "basis:call",
+      "operation:stdlib/query",
+      "operation:stdlib/count",
+      "operation:core/create"
+    ]
+  },
+  "suite.query-refusals": {
+    "case": "refuses an unknown or repeated query parameter",
+    "requires": []
+  },
+  "suite.revisions": {
+    "case": "pages a resource history and pins a read to a revision",
+    "requires": ["basis:revisions", "basis:call", "operation:core/update"]
+  },
+  "suite.root-descriptor": {
+    "case": "serves an anonymous JSON descriptor at the scope URL linking its capabilities and any change log",
+    "requires": []
+  },
+  "suite.root-overview": {
+    "case": "serves a Markdown overview that links its capabilities and indexes",
+    "requires": []
+  },
+  "suite.service-metadata": {
+    "case": "refuses service metadata it does not declare",
+    "requires": []
+  },
+  "suite.show-media": {
+    "case": "shows a resource as Markdown by default and JSON on request, linking its service and refusing a format it cannot deliver",
+    "requires": []
+  },
+  "suite.tombstone": {
+    "case": "previews a delete, then retires the resource to a tombstone outside the live list",
+    "requires": [
+      "basis:call",
+      "operation:core/delete",
+      "basis:revisions",
+      "basis:list"
+    ]
+  },
+  "suite.types-index": {
+    "case": "indexes its installed bead types in ID order, each readable at its own ID",
+    "requires": []
+  },
+  "suite.unversioned-guard": {
+    "case": "refuses a revision guard before dispatch at an unversioned scope",
+    "requires": [
+      "scope.revisionModel=unversioned",
+      "basis:call",
+      "operation:core/update"
+    ]
+  },
+  "suite.unversioned-pin": {
+    "case": "refuses a pinned read and history at an unversioned scope",
+    "requires": ["scope.revisionModel=unversioned"]
+  },
+  "suite.update-guard": {
+    "case": "guards an update by revision and merges an edit",
+    "requires": [
+      "basis:call",
+      "operation:core/update",
+      "scope.revisionModel=versioned"
+    ]
+  },
+  "suite.validators": {
+    "case": "validates a document by its strong ETag",
+    "requires": []
+  },
+  "wire-regressions.preserves-value-accepted-decimal-wire": {
     "file": "test/unit/wire-regressions.test.ts",
     "test": "BDP wire number tokens > preserves the value of accepted decimal wire tokens",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "worker.replays-keyed-call-resumes-log": {
+    "file": "test/unit/worker.test.ts",
+    "test": "standalone Worker > with bearer-token authentication > replays a keyed Call and resumes its log after its object is evicted, keeping every revision",
+    "implementations": ["durable-object"]
+  },
+  "suite.call-arguments": {
+    "case": "refuses arguments no parameter names and provenance only the service may state",
+    "requires": ["basis:call", "operation:core/list", "operation:stdlib/query"]
+  },
+  "suite.list-bounds": {
+    "case": "sorts before it cuts a list and refuses a limit past the one it publishes",
+    "requires": ["basis:call", "operation:core/list", "operation:core/create"]
+  },
+  "suite.operation-descriptors": {
+    "case": "serves each installed operation at its own ID as its index lists it",
+    "requires": ["basis:operations"]
+  },
+  "suite.query-bounds": {
+    "case": "answers a composed query without writing and names why it refuses one",
+    "requires": [
+      "basis:call",
+      "basis:export",
+      "operation:stdlib/query",
+      "operation:stdlib/search",
+      "operation:stdlib/graph",
+      "operation:core/create"
+    ]
+  },
+  "suite.search-hits": {
+    "case": "ranks search hits and cuts them at the caller's limit",
+    "requires": [
+      "basis:call",
+      "operation:stdlib/search",
+      "operation:core/create"
+    ]
+  },
+  "suite.write-refusals": {
+    "case": "refuses a write whose guard fails or whose target is not this scope's own",
+    "requires": ["basis:call", "operation:core/update", "operation:core/delete"]
+  },
+  "suite.bound-operations": {
+    "case": "refuses a Call of an operation bound to its own route",
+    "requires": ["basis:call"]
+  },
+  "suite.round-trip": {
+    "case": "returns a nested body exactly as it was created, under an ID it chose",
+    "requires": ["basis:call", "operation:core/create"]
+  },
+  "suite.import-refusals": {
+    "case": "refuses an import file whose framing or media type is wrong",
+    "requires": ["basis:import", "basis:export"]
+  },
+  "graph-scope.offers-safe-operations-alone": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope on SQLite > offers a read-only scope its safe operations alone, and no revisions",
+    "implementations": ["graph"]
+  },
+  "graph-scope.writes-application-records": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > creates, updates and deletes the application's own nodes and edges",
+    "implementations": ["graph"]
+  },
+  "graph-scope.serves-subclass-once": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > serves a subclass once, as itself, wherever its superclass is named",
+    "implementations": ["graph"]
+  },
+  "graph-scope.follows-delete-policy": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > keeps edges that hold a node, and takes along the ones that follow it",
+    "implementations": ["graph"]
+  },
+  "graph-scope.replays-refusals": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > replays a keyed Call, a refused one included, and runs neither twice",
+    "implementations": ["graph"]
+  },
+  "graph-scope.imports-whole-file": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > exports what another graph imports, all of it or none",
+    "implementations": ["graph"]
+  },
+  "graph-scope.walks-cycle": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "a writable graph scope on SQLite > walks edges both ways through a cycle, reading each node once",
+    "implementations": ["graph"]
+  },
+  "graph-scope.refuses-unsaved-key": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > refuses a key and a paged Call when the graph keeps no replies",
+    "implementations": ["graph"]
+  },
+  "graph-scope.derives-authority": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > names an unnamed package after its definition",
+    "implementations": ["graph"]
+  },
+  "interrupted-call.settles-upstream-failure": {
+    "file": "test/unit/interrupted-call.test.ts",
+    "test": "a Call whose store fails after dispatch > settles an upstream failure as a Reply and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.refuses-alias-cycle": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses aliases that name each other",
     "implementations": [
       "sqlite",
       "pglite",
       "postgres",
       "durable-object",
+      "graph",
       "nicia"
-    ],
-    "observation": "Fast-check exercises the shared parser and checks decimal exponent spellings and exactness of accepted numeric values."
+    ]
   },
-  "wire.numbers": {
-    "case": "refuses lossy JSON numbers without publishing a change",
-    "requires": ["core.put"],
-    "observation": "Unrepresentable integers, decimals and exponents in a body, a metadata member or the BDP-Metadata header are refused 400 validation-failed with no transaction, rather than stored altered; the ETag and any changefeed are unchanged."
-  },
-  "wire.open-discovery": {
-    "file": "test/unit/http.test.ts",
-    "test": "the BDP handler over a stubbed store > answers discovery and the capabilities document without credentials",
+  "package-installation.refuses-optional-set-key": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a set keyed on an optional member",
     "implementations": [
       "sqlite",
       "pglite",
       "postgres",
       "durable-object",
-      "nicia",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-absent-set-key": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a set keyed on a member its element lacks",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-typed-extra-members": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a body that types its extra members",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-language.stops-past-maximum": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a query > stops at the first node past its maximum",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
       "graph"
-    ],
-    "observation": "GET and HEAD of the root and sys/capabilities answer 200 without consulting an authorizer that refuses everything, while a write to either path and every other read is authorized first."
-  },
-  "wire.pages": {
-    "case": "continues pages at their own URL and refuses controls it does not honor",
-    "requires": ["core.enumerate"],
-    "observation": "Enumerate answers a first page with Cache-Control no-store and a cursor exactly when more remain; repeating it with after continues without repeating a match, and paging one at a time reaches every match. A cursor carries its filter: after alone continues it, the same filter repeated continues it, and a different one is refused 400. Draining an is-type filter and a root-addressed compare reaches their end. Enumerate refuses a non-envelope root and an empty field path, clamps an over-cap limit to the advertised maximum, and on every offered page read refuses limit 0, a negative limit, an empty or malformed after, the retired from and transport parameters, and an enumeration cursor on a history."
-  },
-  "wire.pagination-property": {
-    "file": "test/unit/tla-conformance.test.ts",
-    "test": "Pagination {name} HTTP conformance > matches generated reads interleaved across the same commits",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Fast-check interleaves Enumerate and Revisions reads, first pages and continuations with and without the selection repeated, and change log reads with and without a limit, with real writes, and compares the HTTP trace with the bounded Pagination model."
-  },
-  "wire.pagination-trace": {
-    "file": "test/unit/tla-conformance.test.ts",
-    "test": "Pagination {name} HTTP conformance > matches real HTTP pages across writes, selections, caps and the change log",
-    "implementations": ["sqlite", "pglite", "postgres"],
-    "observation": "Actual store through the Fetch HTTP handler; a scripted trace reads enumerations and histories and continues them at the same URL across intervening writes, with the selection carried or repeated, and reads the change log across writes, limits and positions past the head, against the Pagination model."
-  },
-  "wire.patch": {
-    "case": "refuses the wrong PATCH media type and invalid guards before mutation",
-    "requires": ["core.patch"],
-    "observation": "A missing or merge-patch media type is refused with 415 unsupported-media-type, If-None-Match and a non-array body with 400, a failed test operation with 412 precondition-failed, and the sample is unchanged."
-  },
-  "wire.put": {
-    "case": "applies write guards and ignores service-managed put members",
-    "requires": ["core.put.ifAbsent=true", "core.put.precondition=true"],
-    "observation": "Creates under If-None-Match, refuses a second absent claim, a failed state precondition and stale revision guards on PUT and PATCH, and ignores service-managed members on an accepted PUT; refuses If-Match with If-None-Match, an Idempotency-Key on each targeted write, non-object metadata in the body (naming the member) or the BDP-Metadata header, and, where revive is advertised false, a revive or a non-boolean revive value, leaving the resource unchanged; revive=false is an ordinary put."
-  },
-  "wire.read": {
-    "case": "answers point reads, HEAD and missing resources under the revision model it advertises",
-    "requires": [],
-    "observation": "Reads the sample resource, answers HEAD on the root, catalog and every offered read like GET without a body and refuses it on create, checks content type, the minted and caller-supplied cause, and the ETag against the revision model; the Problem for a missing resource and an unknown action; and a pinned read or its refusal. With no package installed, a member address under sys/packages answers 404."
-  },
-  "wire.request-size": {
-    "case": "refuses an oversized body or request context without committing",
-    "requires": ["core.put"],
-    "observation": "A write body of exactly the provider's 1 MiB limit and 4096 bytes of request context are accepted; one byte more of body, or context past 16384 bytes, is refused 413 request-too-large with no transaction and the resource unchanged. The in-process harnesses send no Content-Length, so the handler counts the streamed bytes; the Durable Object harness sends one."
-  },
-  "wire.selector": {
-    "case": "projects point reads through each selector encoding and refuses malformed selectors",
-    "requires": ["core.show.selector=true"],
-    "observation": "Projects the sample, pinned where the scope is versioned, through include, unrooted and comma-separated include, include with omit, select and omit with the unprojected ETag, a pointer that resolves nowhere selecting and removing nothing, refuses mixed, empty, escaped, expanding and malformed selectors, and projects an intrinsic resource."
-  },
-  "wire.selector-pages": {
-    "case": "projects every page item and refuses selectors it does not honor",
-    "requires": ["core.enumerate.selector=true"],
-    "observation": "Projects every Enumerate item on its first page and on continuations that send after alone or repeat the projection in either encoding, and refuses a continuation that sends another projection; where Revisions advertises selectors, projects every history item; refuses expansion and malformed pointers."
-  },
-  "wire.show-only": {
-    "case": "takes no page or change controls on show",
-    "requires": [],
-    "observation": "A show of the sample refuses limit, after and the retired transport parameter 400 malformed-request, and the retired changefeed descriptor path is not found."
-  },
-  "wire.sort-refusal": {
-    "case": "declines a SortKey when sorting is unadvertised",
-    "requires": ["core.enumerate.sort=false"],
-    "observation": "An Enumerate sort parameter using the current direction field is refused with invalid-parameter."
-  },
-  "wire.unoffered": {
-    "case": "refuses every core primitive it does not advertise without changing state",
-    "requires": [],
-    "observation": "Sends each unadvertised Core primitive at its pinned route and expects 405 capability-not-supported; the sample reads the same afterwards."
+    ]
   }
 }

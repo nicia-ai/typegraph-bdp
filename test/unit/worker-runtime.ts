@@ -207,28 +207,37 @@ export async function withRuntime(
   }
 }
 
-export const putNote = (body: unknown): RequestInit => ({
-  method: "PUT",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ type: "example/note", body }),
+// A Core create Call for a note with an exact ID, as JSON.
+export const createNote = (
+  id: string,
+  body: unknown,
+  options: Readonly<{ idempotencyKey?: string }> = {},
+): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json", accept: "application/json" },
+  body: JSON.stringify({
+    arguments: {
+      type: "example/note",
+      body,
+      requestedId: { kind: "exact", value: id },
+    },
+    ...options,
+  }),
 });
 
-// What every reply of either Worker carries, whoever made it: CORS access, the
-// caller's cause, and `no-transform`, since Cloudflare's edge weakens the ETag
-// of a reply it compresses.
-export function expectReplyHeaders(
-  reply: Response,
-  options: Readonly<{ cause: string; label?: string }>,
-): void {
-  const { cause, label = "" } = options;
+export const CREATE_PATH = "sys/packages/core/create/-/call";
+
+// What every reply of either Worker carries, whoever made it: CORS access and
+// `no-transform`, since Cloudflare's edge weakens the ETag of a reply it
+// compresses.
+export function expectReplyHeaders(reply: Response, label = ""): void {
   expect({
     label,
     cors: reply.headers.get("access-control-allow-origin"),
-    cause: reply.headers.get("bdp-cause"),
     noTransform: /\bno-transform\b/u.test(
       reply.headers.get("cache-control") ?? "",
     ),
-  }).toStrictEqual({ label, cors: "*", cause, noTransform: true });
+  }).toStrictEqual({ label, cors: "*", noTransform: true });
 }
 
 const activeSchema = z.tuple([z.strictObject({ schema_doc: z.string() })]);

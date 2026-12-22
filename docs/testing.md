@@ -8,24 +8,29 @@ service and `BDP_TEST_POSTGRES_URL` set so every engine runs.
 | `pnpm build` and `pnpm typecheck` | Clean ESM and declaration build, strict source and test typing |
 | `pnpm lint` and `test/unit/eslint-guardrails.test.ts` | Type-aware lint and tests exercising the AST and layer restrictions |
 | `pnpm lint:docs`, `pnpm format:check`, `pnpm deadcode` | Markdown, formatting, and file, export, and dependency reachability |
-| `pnpm check:bdp` | Vendored bytes, normative clause ledger, formal/OpenAPI/JSON Schema projections, each implementation's derived outcomes, and collection of linked test evidence |
+| `pnpm check:bdp` | Vendored bytes, the package bundle against its manifest and sources, the requirement ledger, each implementation's derived outcomes, and collection of linked test evidence |
 | `pnpm test` | The shared HTTP conformance suite on every implementation, architectural boundaries, parsing properties, real SQLite and PGlite storage, and Nicia response fixtures |
 | `pnpm spec` and `test/unit/tla-conformance.test.ts` | Exhaustive model checking within configured bounds, invariant and temporal mutations, API and port action mappings, AST source lock, a projected phase graph, and actual storage traces on each engine, checked against every invariant and action property |
 
 The shared conformance suite in `test/unit/conformance.test.ts` drives each implementation over HTTP through a harness
-that opens one scope holding a sample resource. A case runs wherever the implementation's profile in
-`conformance/implementations.json` meets the case's requirements. It branches only on what that profile advertises. One
-case compares each scope's served capabilities with its profile, so a profile cannot drift from the implementation. A
-new backend needs a harness and a profile, and the gate then derives its ledger outcomes. An observable wire behavior
-belongs in a case, so it runs on every implementation; the HTTP tests outside the suite keep only what needs a stubbed
-store or a live listener, such as the context a write hands the store, injected faults, authorization, CORS, and
-streamed body limits.
+that opens one scope holding a sample resource, created by a Core Call wherever the scope offers one. The cases live in
+`test/unit/conformance-cases.ts` and `conformance-call-cases.ts`,
+keyed by their evidence IDs. A case runs wherever the implementation's profile in
+`conformance/implementations.json` meets the requirements its registry entry names: scope traits
+(`scope.revisionModel=versioned`), intrinsics or their features (`basis:changes.sse`) and listed operations
+(`operation:core/create`). Cases branch only on the profile. Two cases compare each scope's served capabilities and
+operation index with its profile, so a profile cannot drift from the implementation. A new backend needs a harness and a
+profile, and the gate then derives its ledger outcomes. An observable wire behavior belongs in a case, so it runs on
+every implementation; `test/unit/http.test.ts` and the HTTP tests beside it keep what needs one store's fixture, an
+injected fault, a stubbed change log or a live listener.
 
 The Durable Object harness runs the control plane on a local workerd through Wrangler's test harness and creates a
 bearer-token store through it for each scope. Each Worker test runs its repository config unchanged from an empty
 directory, so a developer's `.dev.vars` or `.env` never reaches it. `test/unit/worker.test.ts` drives the standalone
-Worker: bearer and unauthenticated access, the served OpenAPI bytes, each refused setting, and replay, retirement,
-pinned reads and change log resumption after its object is evicted. `test/unit/control-plane.test.ts` drives store
+Worker: bearer and unauthenticated access, the anonymous descriptor, each refused setting, and keyed Call replay,
+retirement, pinned reads and change log resumption after its object is evicted. Miniflare's dispatcher adds
+`Accept: */*` to every request, so the Durable Object profile records that limit and the one case that sends no
+`Accept` does not run there. `test/unit/control-plane.test.ts` drives store
 creation in both modes and isolation, refused and invalid creation requests, unknown stores, and deletion.
 The storage, trace and race tests call the store port directly, which cannot cross into workerd, so the gate records
 the clauses only they witness as gaps on the Durable Object.
@@ -40,13 +45,15 @@ Use `pnpm fix` for formatting and safe lint fixes. Increase property-test runs w
 When changing the modeled implementation, review the model and trace coverage before refreshing `pnpm spec:lock`.
 [Resource lifecycle bounds](./state-machines.md)
 
-The lifecycle model checks pinned reads after updates and retirement. The pagination model checks `enumerate` and
-`revisions` continuations, held at the cut and selection of their first page across writes and bound to their read, and
-change log reads after an ordinal, against real HTTP responses, with enumerations filtered both through the `is-type`
-index and row by row. Stubbed-store tests check how the handler batches a long change log read through its first head
-and cuts the body off when a later batch fails. The commit-race model checks two
-connections competing on one revision guard or create key, including rollback, restart, and retry after
-a lost reply. The data directory lock model checks two PGlite processes that contend for one data directory, crash
+The lifecycle model checks every Core write as a Call, with replay keys, guards, imports and pinned reads after updates
+and retirement. The paged-read model checks revisions and export continuations, held at the cut of their first window
+across writes and bound to their read, List walks after an ID, and change log reads after an ordinal, against real
+HTTP responses. Stubbed-store tests check how the handler batches a long change log read through its first head
+and cuts the body off when a later batch fails. `test/unit/graph-scope-writes.test.ts` runs a writable graph scope on
+SQLite and PGlite, with two connections racing on SQLite. No TLA+ model covers it. The racing-Call model checks two
+connections competing on one create key, two conflicting requests under one key, or one revision guard, including
+rollback, restart, and retry after a lost reply. The data directory lock model checks two PGlite processes that contend
+for one data directory, crash
 before any step, and reclaim a dead holder's lock, against the real lock driven step by step over a real directory.
 The store lifecycle model checks a control-plane store's object through failed reads, opens, and writes and an eviction
 before any storage call, against the real transition and shell driven one storage call at a time.
@@ -62,10 +69,14 @@ maps, each typed against the API or port it covers, and its mutants. Its traces 
 carries notes also fails, since a note can report a violation in only some of the behaviours the trace matches; log
 the variables that settle it. A new model
 also needs its sources in `SPEC_SOURCES` in `test/unit/spec-lock.ts`, its `.tla` in `pnpm spec`, and an entry in the
-registry. `test/unit/storage.test.ts` keeps only the store behavior the traces leave out: identity order, page
-windows, intrinsic descriptors across reopen, signed cursor binding, concurrent opens, and patches.
+registry. `test/unit/storage.test.ts` keeps only the store behavior the traces leave out: UTF-8 byte order across windows,
+installed descriptors across upgrade and reopen, refusal of an altered package authority, signed cursor binding, key
+expiry and sweeping, rollback, concurrent opens, followers, and releasing the backend once. Domain and engine suites
+cover package installation, lowering and values, edits, the query language, Markdown, Core writes and import. Each
+built-in package has `test/unit/<name>-operations.test.ts`, which runs its operations on every storage engine through
+`package-calls.ts`, with a named actor and a clock the test moves.
 
-The package and loopback smoke use the built output. The read probe and write/read/restart commands are in the
-[README](../README.md). The pin gate checks the source, projections, and named test references. The test suite runs those
-checks, and the separately runnable probes exercise the packaged provider over HTTP. Live Nicia verification requires an
+The read probe and the create/read/restart commands are in the [README](../README.md). The probe writes nothing, so it
+can run against any deployment. The pin gate checks the source, projections, and named test references. Live Nicia
+verification requires an
 authorized disposable Brain and read key. [Upstream findings and evidence](./upstream-feedback.md)

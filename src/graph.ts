@@ -7,74 +7,128 @@ import {
 import { defineNodeIndex } from "@nicia-ai/typegraph/indexes";
 import { z } from "zod";
 
-import {
-  type ResourceId,
-  resourceIdSchema,
-  type TypeMatch,
-} from "./contracts.ts";
-
 // The persisted BDP graph. It names no storage engine, so any TypeGraph backend can hold a scope.
 
+const ordinal = z.int().positive();
+
+// The ordinal past every other, held by a revision nothing has superseded.
+export const NOT_SUPERSEDED = Number.MAX_SAFE_INTEGER;
+
+// One immutable revision, with the facts of the commit that stored it. Its
+// ordinal is its event's position in the scope log.
 export const revisionProps = z
   .strictObject({
-    resourceId: resourceIdSchema,
-    ordinal: z.int().positive(),
+    resourceId: z.string(),
+    revision: z.string(),
+    ordinal,
+    // The ordinal of the next revision of the same resource.
+    supersededAt: ordinal,
+    change: z.enum(["created", "updated", "deleted"]),
     representation: z.string(),
     transaction: z.string(),
-    cause: z.string().optional(),
-    requestMetadata: z.string().optional(),
-    replayKey: z.string().optional(),
+    lastInTransaction: z.boolean(),
+    at: z.string(),
+    // The Call that committed it, as event correlation.
+    correlation: z.string(),
   })
   .readonly();
 export type RevisionRow = z.infer<typeof revisionProps>;
-
 export const Revision = defineNode("BdpRevision", {
   schema: revisionProps.unwrap(),
 });
-export const intrinsicProps = z
+
+// Where each identity stands now.
+export const resourceProps = z
   .strictObject({
-    resourceId: resourceIdSchema,
-    ordinal: z.int().positive(),
+    resourceId: z.string(),
+    orderKey: z.string(),
+    head: z.string(),
+    presence: z.enum(["live", "retired"]),
+  })
+  .readonly();
+export type ResourceRow = z.infer<typeof resourceProps>;
+export const ResourceHead = defineNode("BdpResource", {
+  schema: resourceProps.unwrap(),
+});
+
+// That an owner's current body references a local identity, once per pair. The
+// body itself says where and how.
+const referenceProps = z
+  .strictObject({ ownerId: z.string(), targetId: z.string() })
+  .readonly();
+export const Reference = defineNode("BdpReference", {
+  schema: referenceProps.unwrap(),
+});
+
+// The opening or closing event of an unsafe Call.
+export const frameProps = z
+  .strictObject({ ordinal, event: z.string() })
+  .readonly();
+export const Frame = defineNode("BdpCallFrame", {
+  schema: frameProps.unwrap(),
+});
+
+// What an accepted idempotency key is bound to. The reply is kept in parts, so
+// no row outgrows an engine's limit.
+export const replayProps = z
+  .strictObject({
+    fingerprint: z.string(),
+    contract: z.string(),
+    parts: z.int().positive(),
+    acceptedAt: z.int().nonnegative(),
+  })
+  .readonly();
+export const Replay = defineNode("BdpReplay", {
+  schema: replayProps.unwrap(),
+});
+export const replayPartProps = z
+  .strictObject({ replayKey: z.string(), index: z.int(), text: z.string() })
+  .readonly();
+export const ReplayPart = defineNode("BdpReplayPart", {
+  schema: replayPartProps.unwrap(),
+});
+
+// Where saved replies are kept, for this graph and for any other whose scope is
+// to honor idempotency keys.
+export const replayNodes = {
+  BdpReplay: { type: Replay },
+  BdpReplayPart: { type: ReplayPart },
+} as const;
+export const replayIndexes = [
+  defineNodeIndex(Replay, {
+    name: "bdp_replay_accepted",
+    fields: ["acceptedAt"],
+  }),
+  defineNodeIndex(ReplayPart, {
+    name: "bdp_replay_part",
+    fields: ["replayKey", "index"],
+  }),
+] as const;
+
+// Every descriptor revision this scope has ever served, so a pin outlives the
+// package that installed it.
+export const descriptorProps = z
+  .strictObject({
+    resourceId: z.string(),
+    sequence: z.int().positive(),
     representation: z.string(),
-    descriptorRevision: z.string().min(1),
-    endedAt: z.int().positive().optional(),
   })
   .readonly();
-export const IntrinsicRevision = defineNode("BdpIntrinsicRevision", {
-  schema: intrinsicProps.unwrap(),
+export const ArchivedDescriptor = defineNode("BdpDescriptor", {
+  schema: descriptorProps.unwrap(),
 });
-export const inventorySourceSchema = z.enum(["durable", "intrinsic"]);
-export type InventorySource = z.infer<typeof inventorySourceSchema>;
-export const inventoryProps = z
-  .strictObject({
-    resourceId: resourceIdSchema,
-    source: inventorySourceSchema,
-    orderKey: z.string(),
-    firstOrdinal: z.int().positive(),
-  })
-  .readonly();
-export const Inventory = defineNode("BdpInventory", {
-  schema: inventoryProps.unwrap(),
-});
-// Each type an identity has held, beside the identity's inventory entry. A
-// list filtered by type reads its candidates here instead of every identity.
-const typedProps = z
-  .strictObject({
-    resourceId: resourceIdSchema,
-    source: inventorySourceSchema,
-    typeKey: z.string(),
-    orderKey: z.string(),
-    firstOrdinal: z.int().positive(),
-  })
-  .readonly();
-export const Typed = defineNode("BdpTyped", {
-  schema: typedProps.unwrap(),
-});
+
 export const stateProps = z
   .strictObject({
+    // Signs the cursors this scope mints.
     key: z.uuid(),
+    // Names this dataset wherever it is served.
+    scope: z.uuid(),
     ordinal: z.int().nonnegative(),
-    intrinsicOrdinal: z.int().nonnegative(),
+    // The digest of the packages installed when the scope was last opened.
+    catalog: z.string(),
+    // What each authority this scope ever installed defined, as JSON.
+    definitions: z.string(),
   })
   .readonly();
 export type ScopeState = z.infer<typeof stateProps>;
@@ -85,7 +139,7 @@ const State = defineNode("BdpScopeState", {
 export const graph = defineGraph({
   id: "bdp",
   nodes: {
-    // A commit writes one revision at the ordinal after the scope's, so a second
+    // A commit writes its events at the ordinals after the scope's, so a second
     // revision at one ordinal means two writers read the same scope state.
     BdpRevision: {
       type: Revision,
@@ -98,24 +152,16 @@ export const graph = defineGraph({
         },
       ],
     },
+    BdpResource: { type: ResourceHead },
+    BdpReference: { type: Reference },
+    BdpCallFrame: { type: Frame },
+    ...replayNodes,
+    BdpDescriptor: { type: ArchivedDescriptor },
     BdpScopeState: { type: State },
-    BdpInventory: { type: Inventory },
-    BdpTyped: { type: Typed },
-    BdpIntrinsicRevision: {
-      type: IntrinsicRevision,
-      unique: [
-        {
-          name: "bdp_intrinsic_revision_unique",
-          fields: ["resourceId", "ordinal"],
-          scope: "kind",
-          collation: "binary",
-        },
-      ],
-    },
   },
   edges: {},
   indexes: [
-    // The physical (graph, kind, resourceId, ordinal) index serves both histories.
+    // The physical (graph, kind, resourceId, ordinal) index serves one history.
     defineNodeIndex(Revision, {
       name: "bdp_resource_revision",
       fields: ["resourceId", "ordinal"],
@@ -124,21 +170,26 @@ export const graph = defineGraph({
       name: "bdp_revision_ordinal",
       fields: ["ordinal"],
     }),
-    defineNodeIndex(Revision, {
-      name: "bdp_create_replay",
-      fields: ["replayKey"],
+    defineNodeIndex(ResourceHead, {
+      name: "bdp_resource_order",
+      fields: ["presence", "orderKey"],
     }),
-    defineNodeIndex(Inventory, {
-      name: "bdp_inventory_order",
-      fields: ["orderKey"],
+    defineNodeIndex(Reference, {
+      name: "bdp_reference_target",
+      fields: ["targetId"],
     }),
-    defineNodeIndex(Inventory, {
-      name: "bdp_inventory_source_order",
-      fields: ["source", "orderKey"],
+    defineNodeIndex(Reference, {
+      name: "bdp_reference_owner",
+      fields: ["ownerId"],
     }),
-    defineNodeIndex(Typed, {
-      name: "bdp_typed_order",
-      fields: ["typeKey", "orderKey"],
+    defineNodeIndex(Frame, {
+      name: "bdp_call_frame_ordinal",
+      fields: ["ordinal"],
+    }),
+    ...replayIndexes,
+    defineNodeIndex(ArchivedDescriptor, {
+      name: "bdp_descriptor_history",
+      fields: ["resourceId", "sequence"],
     }),
   ],
 });
@@ -161,33 +212,11 @@ export function nodeProps<T>(schema: z.ZodType<T>, node: StoredNode): T {
   return schema.parse(props);
 }
 
-// Fixed-width big-endian code units: comparing two keys in any engine's text
-// collation orders them as compareCodeUnits orders their strings, and one
-// key starts with another exactly when its string does.
-function codeUnitKey(text: string): string {
-  return Buffer.from(text, "utf16le").swap16().toString("hex");
-}
+// One node identity for several parts, however those parts are spelled.
+export const compositeId = (...parts: ReadonlyArray<string | number>): string =>
+  JSON.stringify(parts);
 
-export function orderKey(id: ResourceId): string {
-  return codeUnitKey(id);
-}
-
-// A type path closed by its separator, so a key range over the closed path
-// holds the type and every type beneath it, and no other.
-export function typeKey(type: string): string {
-  return codeUnitKey(`${type}/`);
-}
-
-// The type keys an is-type condition matches: the closed path itself, or, for
-// is-a, the half-open range up to the path closed by the character after "/".
-type TypeKeys =
-  | Readonly<{ match: "exact"; key: string }>
-  | Readonly<{ match: "is-a"; from: string; to: string }>;
-export function typeKeys(
-  input: Readonly<{ type: string; match: TypeMatch }>,
-): TypeKeys {
-  const { type, match } = input;
-  return match === "exact" ?
-      { match, key: typeKey(type) }
-    : { match, from: typeKey(type), to: codeUnitKey(`${type}0`) };
-}
+// The hex of an ID's UTF-8 bytes: comparing two keys in any engine's text
+// collation orders them as unsigned bytes, which is the order List prescribes.
+export const orderKey = (id: string): string =>
+  Buffer.from(id, "utf8").toString("hex");

@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join, relative, resolve } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
 import {
   AppError,
   type FaultReporter,
@@ -13,19 +14,14 @@ import {
   CORS_REQUEST_HEADERS,
   CORS_RESPONSE_HEADERS,
 } from "../../src/http/cors.ts";
-import { ok } from "../../src/result.ts";
 import type { BdpStore } from "../../src/store.ts";
+import { core, valueOf } from "./core-calls.ts";
 import { listening, serve } from "./http-fixture.ts";
+import { storageEngines } from "./storage-engines.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const browserOrigin = "https://reader.example";
 const LOOPBACK = "http://127.0.0.1/";
-const resource = {
-  id: { id: "item", rev: "r1" },
-  type: "note",
-  body: {},
-} as const;
-
 // Fetch-spec CORS-safelisted names, which need no allow or expose entry, and
 // forbidden request headers, which a browser sets itself.
 const SAFELISTED_REQUEST_HEADERS = [
@@ -45,10 +41,26 @@ const SAFELISTED_RESPONSE_HEADERS = [
 // Hop-by-hop or CORS machinery that a browser script never reads.
 const TRANSPORT_RESPONSE_HEADERS = ["allow", "connection", "vary"];
 
-async function setup(authorize?: (request: Request) => Response | undefined) {
-  const get = vi.fn<BdpStore["get"]>().mockResolvedValue(ok(resource));
-  const { send } = await serve({
-    service: { get },
+let store: TypeGraphStore;
+beforeAll(async () => {
+  const [engine] = storageEngines;
+  if (engine === undefined) throw new TypeError("No storage engine");
+  store = await engine.open();
+  valueOf(
+    await core(store, "create", {
+      type: "note",
+      body: {},
+      requestedId: { kind: "exact", value: "item" },
+    }),
+  );
+});
+afterAll(() => store.close());
+
+// A scope whose reads are counted.
+function setup(authorize?: (request: Request) => Response | undefined) {
+  const get = vi.fn<BdpStore["get"]>((input) => store.get(input));
+  const { send } = serve({
+    store: { ...store, get },
     ...(authorize === undefined ? {} : { authorize }),
   });
   return { get, send };
@@ -65,7 +77,7 @@ function crossOrigin(headers: Headers) {
 const expectedCrossOrigin = {
   allowOrigin: "*",
   expose: CORS_RESPONSE_HEADERS.join(", "),
-  vary: "Accept, BDP-Cause",
+  vary: "Accept",
 };
 
 function sourceFiles(dir: string): string[] {
@@ -98,7 +110,7 @@ function headerNames(pattern: RegExp): Map<string, string> {
 describe("BDP HTTP cross-origin access", () => {
   it("answers a preflight on any path before authorization or routing", async () => {
     const authorize = vi.fn(() => new Response(null, { status: 401 }));
-    const { get, send } = await setup(authorize);
+    const { get, send } = setup(authorize);
     for (const path of ["item", "-/list", "no/such/-/action", ""]) {
       const response = await send(path, {
         method: "OPTIONS",
@@ -113,7 +125,7 @@ describe("BDP HTTP cross-origin access", () => {
         status: 204,
       });
       expect(response.headers.get("access-control-allow-methods")).toBe(
-        "GET, HEAD, POST, PUT, PATCH, DELETE",
+        "GET, HEAD, POST",
       );
       expect(response.headers.get("access-control-allow-headers")).toBe(
         CORS_REQUEST_HEADERS.join(", "),
@@ -126,17 +138,18 @@ describe("BDP HTTP cross-origin access", () => {
   });
 
   it("lets a browser read every reply: success, not-modified, refusal, rejection, and fault", async () => {
-    const { send } = await setup();
+    const { send } = setup();
     const read = await send("item");
     const notModified = await send("item", {
-      headers: { "If-None-Match": '"r1"' },
+      headers: { "If-None-Match": read.headers.get("etag") ?? "" },
     });
     const missing = await send("no/-/such");
-    const rejected = await (
-      await setup(() => new Response(null, { status: 401 }))
+    const rejected = await setup(
+      () => new Response(null, { status: 401 }),
     ).send("item");
-    const failing = await serve({
-      service: {
+    const failing = serve({
+      store: {
+        ...store,
         get: () => Promise.reject(new AppError("internal", "store closed")),
       },
     });
@@ -193,15 +206,13 @@ describe("BDP HTTP cross-origin access", () => {
     await listening(
       { baseUrl: LOOPBACK, handle, reportFault },
       async (port) => {
-        const reply = await fetch(`http://127.0.0.1:${String(port)}/item`, {
-          headers: { "bdp-cause": "caller-cause" },
-        });
+        const reply = await fetch(`http://127.0.0.1:${String(port)}/item`);
         expect(reply.status).toBe(500);
         expect(await reply.text()).not.toContain("internal detail");
-        expect(reportFault).toHaveBeenCalledExactlyOnceWith({
-          error: leaked,
-          cause: "caller-cause",
-        });
+        expect(reportFault).toHaveBeenCalledOnce();
+        const [report] = reportFault.mock.calls[0] ?? [];
+        expect(report?.error).toBe(leaked);
+        expect(report?.cause).toMatch(/^[\da-f-]{36}$/u);
       },
     );
   });

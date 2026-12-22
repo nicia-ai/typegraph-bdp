@@ -1,118 +1,85 @@
-import type {
-  Fault,
-  JsonPatch,
-  Resource,
-  ResourceId,
-  WritableResource,
-} from "../contracts.ts";
+import type { Fault, LiveResource, Resource } from "../contracts.ts";
+import { isLive } from "../contracts.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
-import type { DeleteMode, PutGuards, WriteGuards } from "../store.ts";
-import {
-  claimsCoreType,
-  RESERVED_TYPE,
-  resolveAuthority,
-} from "./authority.ts";
-import { isReservedId, RESERVED_IDENTITY } from "./resource-id.ts";
-import { patchResource } from "./resource-patch.ts";
-import { canonicalWritable, matchesFilter } from "./resource-value.ts";
+
+// What one Core write does to the identity it addresses, before its effects
+// are computed. An identity is absent, live or retired. Only an upsert revives
+// a retired one, and no guard holds without a live resource.
+
+export type WriteGuards = Readonly<{
+  ifRevision?: string | undefined;
+  // A compiled precondition over the resource as a read shows it.
+  precondition?: ((resource: LiveResource) => boolean) | undefined;
+}>;
 
 export type ResourceCommand =
-  | Readonly<{ kind: "create"; resource: WritableResource }>
-  | Readonly<{ kind: "put"; resource: WritableResource; guards: PutGuards }>
-  | Readonly<{ kind: "patch"; patch: JsonPatch; guards: WriteGuards }>
-  | Readonly<{ kind: "delete"; guards: WriteGuards; mode: DeleteMode }>;
+  | Readonly<{ kind: "create" }>
+  | Readonly<{
+      kind: "update";
+      guards: WriteGuards;
+      absent: "refuse" | "upsert" | "require";
+    }>
+  | Readonly<{ kind: "delete"; guards: WriteGuards }>;
 
-// A plan that keeps or retires the current resource carries it as the caller
-// read it, so a store's stored type survives planning.
-export type ResourcePlan<R extends Resource = Resource> =
-  | Readonly<{ kind: "unchanged"; resource: R }>
-  | Readonly<{ kind: "preview" }>
-  | Readonly<{ kind: "write"; writable: WritableResource }>
-  | Readonly<{ kind: "retire"; resource: R }>;
+export type ResourceTransition =
+  | Readonly<{ kind: "create" }>
+  | Readonly<{ kind: "revive"; retired: Resource }>
+  | Readonly<{ kind: "update" | "retire"; current: LiveResource }>;
 
-function refuse(code: Fault["code"]): Result<never, Fault> {
-  return err({ code });
-}
+export const LIFECYCLE_REFUSALS = [
+  "identity-taken",
+  "resource-not-found",
+  "resource-erased",
+  "revision-mismatch",
+  "precondition-failed",
+] as const satisfies ReadonlyArray<Fault["code"]>;
+type LifecycleRefusal = (typeof LIFECYCLE_REFUSALS)[number];
 
-function propose<R extends Resource>(
-  current: R | undefined,
-  candidate: WritableResource,
-): Result<ResourcePlan<R>, Fault> {
-  const writable = resolveAuthority(candidate);
-  if (claimsCoreType(writable))
-    return err({ code: "invalid-parameter", detail: RESERVED_TYPE });
-  if (
-    current !== undefined &&
-    canonicalWritable(current) === canonicalWritable(writable)
-  ) {
-    return ok({ kind: "unchanged", resource: current });
-  }
-  return ok({ kind: "write", writable });
-}
+const refuse = (
+  code: LifecycleRefusal,
+): Result<never, Readonly<{ code: LifecycleRefusal }>> => err({ code });
 
-type GuardedCommand = Exclude<ResourceCommand, { kind: "create" }>;
-
-export function planResource<R extends Resource>(
-  input: Readonly<{
-    id: ResourceId;
-    current: R | undefined;
-    command: ResourceCommand;
-  }>,
-): Result<ResourcePlan<R>, Fault> {
-  const { id, command, current } = input;
-  if (isReservedId(id))
-    return err({ code: "invalid-parameter", detail: RESERVED_IDENTITY });
-  if (command.kind === "create") {
-    return current === undefined ?
-        propose<R>(undefined, command.resource)
-      : refuse("identity-taken");
-  }
-  return current === undefined ?
-      planAbsent<R>(command)
-    : planPresent(current, command);
-}
-
-// Only a put claims an absent identity, and no guard holds of a missing representation.
-function planAbsent<R extends Resource>(
-  command: GuardedCommand,
-): Result<ResourcePlan<R>, Fault> {
-  if (command.kind !== "put") return refuse("resource-not-found");
-  const { expect, precondition } = command.guards;
-  if (expect?.kind === "revision") return refuse("revision-mismatch");
-  if (precondition !== undefined) return refuse("precondition-failed");
-  return propose<R>(undefined, command.resource);
-}
-
-function planPresent<R extends Resource>(
-  current: R,
-  command: GuardedCommand,
-): Result<ResourcePlan<R>, Fault> {
-  const { expect, precondition } = command.guards;
-  if (expect?.kind === "absent") return refuse("identity-taken");
-  if (current.retired === true && command.kind !== "delete")
-    return refuse("resource-erased");
-  if (expect?.kind === "revision" && expect.revision !== current.id.rev)
-    return refuse("revision-mismatch");
-  if (precondition !== undefined && !matchesFilter(current, precondition))
-    return refuse("precondition-failed");
+export function planTransition(
+  current: Resource | undefined,
+  command: ResourceCommand,
+): Result<ResourceTransition, Readonly<{ code: LifecycleRefusal }>> {
   switch (command.kind) {
-    case "put":
-      return propose(current, command.resource);
-    case "patch": {
-      const patched = patchResource({
-        resource: current,
-        patch: command.patch,
-      });
-      return patched.ok ? propose(current, patched.value) : patched;
+    case "create":
+      return current === undefined ?
+          ok({ kind: "create" })
+        : refuse("identity-taken");
+    case "update":
+    case "delete": {
+      if (current !== undefined && isLive(current))
+        return planLive(current, command);
+      const upserts =
+        command.kind === "update" &&
+        command.absent !== "refuse" &&
+        !isGuarded(command.guards);
+      if (current === undefined)
+        return upserts ? ok({ kind: "create" }) : refuse("resource-not-found");
+      return upserts ?
+          ok({ kind: "revive", retired: current })
+        : refuse("resource-erased");
     }
-    case "delete":
-      if (command.mode === "dry-run") return ok({ kind: "preview" });
-      return ok(
-        current.retired === true ?
-          { kind: "unchanged", resource: current }
-        : { kind: "retire", resource: current },
-      );
     default:
       return assertNever(command);
   }
+}
+
+const isGuarded = ({ ifRevision, precondition }: WriteGuards): boolean =>
+  ifRevision !== undefined || precondition !== undefined;
+
+function planLive(
+  current: LiveResource,
+  command: Exclude<ResourceCommand, { kind: "create" }>,
+): Result<ResourceTransition, Readonly<{ code: LifecycleRefusal }>> {
+  if (command.kind === "update" && command.absent === "require")
+    return refuse("precondition-failed");
+  const { ifRevision, precondition } = command.guards;
+  if (ifRevision !== undefined && ifRevision !== current.id.rev)
+    return refuse("revision-mismatch");
+  if (precondition !== undefined && !precondition(current))
+    return refuse("precondition-failed");
+  return ok({ kind: command.kind === "update" ? "update" : "retire", current });
 }

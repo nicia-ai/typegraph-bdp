@@ -1,440 +1,336 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
-import type { GraphDef, NodeType, Store } from "@nicia-ai/typegraph";
-
-import type { Fault, Filter, PageCursor, Resource } from "../contracts.ts";
-import { anchorFilter } from "../domain/authority.ts";
-import { compareCodeUnits } from "../domain/compare.ts";
-import { pageOf } from "../domain/page.ts";
-import { isReservedId } from "../domain/resource-id.ts";
-import { canonicalFilter, matchesFilter } from "../domain/resource-value.ts";
+import { type Fault, LIMITS } from "../contracts.ts";
+import type { ImportReport } from "../contracts/transfer.ts";
+import { compareCodePoints } from "../domain/compare.ts";
+import type { Catalog } from "../domain/packages/catalog.ts";
+import type { PackageExtension } from "../domain/packages/extension.ts";
+import { refinementProblem } from "../domain/packages/refinement.ts";
+import { typeKey } from "../domain/packages/relationships.ts";
+import { byId } from "../domain/sort.ts";
+import type { HostPackage, TypeWrites } from "../engine/implementation.ts";
+import { type Pass, planImport } from "../engine/import.ts";
 import {
-  AppError,
-  guardLocal,
-  guardUpstream,
-  ValidationError,
-} from "../errors.ts";
-import { scopeBase } from "../http/discovery.ts";
-import { err, ok, type Result } from "../result.ts";
-import type { UnversionedStore } from "../store.ts";
-import { decodeCursor, encodeCursor } from "./graph-scope/cursor.ts";
+  bindAuthority,
+  install,
+  type Installation,
+  type Offer,
+} from "../engine/installation.ts";
 import {
-  edgeRecord,
-  intrinsicResource,
-  nodeRecord,
-  projectResource,
-  type ScannedRecord,
-} from "./graph-scope/records.ts";
+  callEngineOf,
+  type CallHooks,
+  type CallTransaction,
+  type Transact,
+  type TransactionMode,
+  withDescriptors,
+} from "../engine/run-call.ts";
+import { openWorkspace } from "../engine/workspace.ts";
+import { ValidationError } from "../errors.ts";
+import { replayLogOf } from "../replay-log.ts";
+import { err, ok, requireDefined, type Result } from "../result.ts";
+import type {
+  BdpStore,
+  ExportRequest,
+  ExportSegment,
+  ImportRequest,
+} from "../store.ts";
 import {
-  JSON_SCHEMA_DIALECT,
-  nodeTypeSchema,
-  relationshipTypeSchema,
-  typePathOf,
-  type TypeSchema,
-} from "./graph-scope/type-schemas.ts";
+  type Exposure,
+  exposureOf,
+  keepsReplies,
+  type PackageIdentity,
+  packageOf,
+  retirementOf,
+} from "./graph-scope/package.ts";
+import {
+  type GraphStore,
+  type GraphTransaction,
+  isReplayTransaction,
+} from "./graph-scope/port.ts";
+import {
+  type Layout,
+  layoutOf,
+  listAfter,
+  readerOf,
+  readRecord,
+} from "./graph-scope/reader.ts";
+import { transactionsOf } from "./graph-scope/transactions.ts";
+import { storeIn } from "./graph-scope/writer.ts";
 
-// The document that defines every exposed type, which each record names as its
-// authority, and the prefix under which each type's own schema is served.
-const PACKAGE_ID = "types";
-const SCHEMA_TYPE = "json-schema";
-const BATCH_SIZE = 64;
-const semVerPattern = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/u;
+export { replayIndexes, replayNodes } from "../graph.ts";
 
-// Only reads, which a typed store of any graph offers under these names.
-type GraphReader = Pick<Store<GraphDef>, "graph" | "query">;
+// Serves any TypeGraph graph as a BDP scope. A node or edge is the resource
+// `{kind}/{key}`, read and written where the application keeps it, so the
+// scope is unversioned: a graph offers no history of single records.
 
 export type GraphScopeOptions = Readonly<{
-  store: GraphReader;
-  // The URL the handler serves this scope at. Every record names the types
-  // document under it, so a record's authority stays absolute wherever it goes.
-  baseUrl: string | URL;
-  // The version the `types` document declares.
-  semVer: string;
-  // Whether the store's database runs in this process, which decides how its faults report.
+  store: GraphStore;
+  // How the graph's kinds are published as a package.
+  package: PackageIdentity;
+  // Whether callers can change the graph or only read it.
+  access: "read" | "write";
+  // Whether the store's database runs in this process, which decides how its
+  // faults report.
   engine: "embedded" | "server";
   // Node and edge kinds to expose; all of them when absent.
   kinds?: ReadonlyArray<string>;
+  // Further packages, whose operations run over the graph's resources.
+  packages?: ReadonlyArray<HostPackage>;
+  // Code that carries out the Core writes of the graph's own kinds.
+  writes?: TypeWrites;
+  // Rules the graph's schemas do not state, by kind.
+  invariants?: PackageExtension["invariants"];
+  // The time a Call runs at; the system clock when absent.
+  clock?: () => Date;
 }>;
 
-export type GraphScope = Required<Pick<UnversionedStore, "get" | "enumerate">>;
+export type GraphScope = BdpStore &
+  Required<Pick<BdpStore, "list" | "call" | "export">>;
 
-type Endpoint = Readonly<{ kind: string; path: string }>;
-type Section =
-  | Readonly<{
-      source: "types";
-      key: string;
-      resources: ReadonlyArray<Resource>;
-    }>
-  | Readonly<{
-      source: "node";
-      key: string;
-      path: string;
-      kind: string;
-      probe: Resource;
-    }>
-  | Readonly<{
-      source: "edge";
-      key: string;
-      path: string;
-      kind: string;
-      from: Endpoint;
-      to: Endpoint;
-      probe: Resource;
-    }>;
-type Listed = Readonly<{
-  position: string;
-  resource: Resource;
-  section: string;
-}>;
-
-type Exposure = Readonly<{
-  nodes: ReadonlyArray<Readonly<{ kind: string; type: NodeType }>>;
-  edges: ReadonlyArray<
-    Readonly<{
-      kind: string;
-      schema: NodeType["schema"];
-      description: string | undefined;
-      pairs: ReadonlyArray<Readonly<{ from: string; to: string }>>;
-    }>
-  >;
-}>;
-
-type EdgeTargets = GraphDef["edges"][string]["to"];
-
-// An edge declares one target list for all sources, or one per source kind.
-function isTargetList(
-  targets: EdgeTargets,
-): targets is ReadonlyArray<NodeType> {
-  return Array.isArray(targets);
-}
-
-function exposureOf(
-  graph: GraphDef,
-  kinds: ReadonlyArray<string> | undefined,
-): Exposure {
-  const known = new Set([
-    ...Object.keys(graph.nodes),
-    ...Object.keys(graph.edges),
-  ]);
-  const unknown = kinds?.find((kind) => !known.has(kind));
-  if (unknown !== undefined)
-    throw new ValidationError(`The graph has no node or edge kind ${unknown}`);
-  const exposed = new Set(kinds ?? known);
-  const nodes = Object.entries(graph.nodes)
-    .filter(([kind]) => exposed.has(kind))
-    .map(([kind, registration]) => ({ kind, type: registration.type }));
-  const edges = Object.entries(graph.edges)
-    .filter(([kind]) => exposed.has(kind))
-    .map(([kind, registration]) => {
-      const { to } = registration;
-      const targetsOf = (source: string): ReadonlyArray<NodeType> =>
-        isTargetList(to) ? to : (to[source] ?? []);
-      const pairs = registration.from
-        .flatMap((source) =>
-          targetsOf(source.kind).map((target) => ({
-            from: source.kind,
-            to: target.kind,
-          })),
-        )
-        .filter((pair) => exposed.has(pair.from) && exposed.has(pair.to));
-      return {
-        kind,
-        schema: registration.type.schema,
-        description: registration.type.description,
-        pairs,
-      };
-    });
-  const stranded = edges.find(({ pairs }) => pairs.length === 0);
-  if (stranded !== undefined)
-    throw new ValidationError(
-      `Edge kind ${stranded.kind} connects no exposed node kinds`,
-    );
-  return { nodes, edges };
-}
-
-function pathsOf(exposure: Exposure): ReadonlyMap<string, string> {
-  const paths = new Map<string, string>();
-  for (const { kind } of [...exposure.nodes, ...exposure.edges]) {
-    const path = typePathOf(kind);
-    const holder = [...paths].find(([, taken]) => taken === path)?.[0];
-    if (holder !== undefined)
-      throw new ValidationError(
-        `Kinds ${holder} and ${kind} share the type path ${path}`,
-      );
-    if (path === PACKAGE_ID || isReservedId(path))
-      throw new ValidationError(
-        `Kind ${kind} would claim the reserved path ${path}`,
-      );
-    paths.set(kind, path);
-  }
-  return paths;
-}
+const capabilitiesOf = (access: GraphScopeOptions["access"]) => ({
+  scope: {
+    storageClasses: ["durable"],
+    revisionModel: "unversioned",
+    // A graph may delete a record and create another under its key.
+    idModel: "reusable",
+  },
+  basis: {
+    show: {},
+    list: { maxLimit: LIMITS.pageMaximum },
+    types: {},
+    operations: {},
+    export: { history: false },
+    ...(access === "write" ? { import: { history: false, atomic: true } } : {}),
+    call: {},
+  },
+});
 
 export function createGraphScope(options: GraphScopeOptions): GraphScope {
-  const { store, semVer } = options;
-  if (!semVerPattern.test(semVer))
-    throw new ValidationError(`${semVer} is not a semantic version`);
+  const { store, access, clock = () => new Date() } = options;
   const exposure = exposureOf(store.graph, options.kinds);
-  const paths = pathsOf(exposure);
-  const pathOf = (kind: string): string => {
-    const path = paths.get(kind);
-    if (path === undefined)
-      throw new AppError("internal", `Kind ${kind} is not exposed`);
-    return path;
-  };
-  const authority = {
-    scope: scopeBase(options.baseUrl).href,
-    id: PACKAGE_ID,
-  } as const;
-
-  const typeSchemas: ReadonlyArray<
-    Readonly<{
-      path: string;
-      schema: TypeSchema;
-      description: string | undefined;
-    }>
-  > = [
-    ...exposure.nodes.map(({ kind, type }) => ({
-      path: pathOf(kind),
-      schema: nodeTypeSchema({ kind, schema: type.schema }),
-      description: type.description,
-    })),
-    ...exposure.edges.map(({ kind, schema, description, pairs }) => ({
-      path: pathOf(kind),
-      schema: relationshipTypeSchema({
-        kind,
-        schema,
-        sources: pairs.map((pair) => pathOf(pair.from)),
-        targets: pairs.map((pair) => pathOf(pair.to)),
-      }),
-      description,
-    })),
-  ];
-  const typeResources = typeSchemas.map(({ path, schema, description }) =>
-    intrinsicResource({
-      id: `${PACKAGE_ID}/${path}`,
-      type: SCHEMA_TYPE,
-      body: { $schema: JSON_SCHEMA_DIALECT, ...schema },
-      metadata: description === undefined ? undefined : { description },
+  const { installation, authority } = installGraph(options, exposure);
+  const { catalog, descriptors } = installation;
+  const layout = layoutOf(authority, exposure);
+  const transact = transactionsOf(store, options.engine);
+  const read = async <T>(
+    run: (tx: GraphTransaction) => Promise<T>,
+  ): Promise<T> =>
+    (
+      await transact("read_only", async (tx) => ({
+        undo: false,
+        value: await run(tx),
+      }))
+    ).value;
+  const model = (tx: GraphTransaction): CallTransaction["model"] => ({
+    revisionModel: "unversioned",
+    store: storeIn(tx, {
+      layout,
+      exposure,
+      edgeKinds: Object.keys(store.graph.edges),
     }),
-  );
-  const packageResource = intrinsicResource({
-    id: PACKAGE_ID,
-    type: SCHEMA_TYPE,
-    body: {
-      $schema: JSON_SCHEMA_DIALECT,
-      $defs: Object.fromEntries(
-        typeSchemas.map(({ path, schema }) => [path, schema]),
-      ),
-    },
-    metadata: { version: semVer },
+    prefixFor: ({ type, authority: named }) =>
+      named === authority ? type : undefined,
   });
-  const fixed = new Map(
-    [packageResource, ...typeResources].map((resource) => [
-      resource.id.id,
-      resource,
-    ]),
-  );
-  const probe = (path: string): Resource =>
-    projectResource({ id: { id: path }, type: path, authority, body: {} });
-  const sections: ReadonlyArray<Section> = [
-    {
-      source: "types" as const,
-      key: PACKAGE_ID,
-      resources: [...fixed.values()].toSorted((left, right) =>
-        compareCodeUnits(left.id.id, right.id.id),
+  const scope = {
+    installation,
+    hooks: { clock, mint: randomUUID },
+    transact: <T extends Readonly<{ undo: boolean }>>(
+      mode: TransactionMode,
+      run: (tx: CallTransaction) => Promise<T>,
+    ) =>
+      transact(mode, (tx) =>
+        run({
+          reader: readerOf(tx, layout),
+          model: model(tx),
+          ...(installation.idempotency && isReplayTransaction(tx) ?
+            { replays: replayLogOf(tx) }
+          : {}),
+        }),
       ),
-    },
-    ...exposure.nodes.map(({ kind }) => {
-      const path = pathOf(kind);
-      return {
-        source: "node" as const,
-        key: path,
-        path,
-        kind,
-        probe: probe(path),
-      };
-    }),
-    ...exposure.edges.flatMap(({ kind, pairs }) =>
-      pairs.map((pair) => ({
-        source: "edge" as const,
-        key: `${pathOf(kind)}/${pair.from}/${pair.to}`,
-        path: pathOf(kind),
-        kind,
-        from: { kind: pair.from, path: pathOf(pair.from) },
-        to: { kind: pair.to, path: pathOf(pair.to) },
-        probe: probe(pathOf(kind)),
-      })),
-    ),
-  ].toSorted((left, right) => compareCodeUnits(left.key, right.key));
-
-  const read = <T>(run: () => Promise<T>): Promise<T> =>
-    options.engine === "server" ?
-      guardUpstream("TypeGraph graph read", run)
-    : guardLocal("TypeGraph graph read", run);
-
-  // Records of one section with ids above `after`, or the one with id `at`, in id order.
-  async function readSection(
-    section: Exclude<Section, { source: "types" }>,
-    bounds: Readonly<{ after: string; limit: number } | { at: string }>,
-  ): Promise<ReadonlyArray<ScannedRecord>> {
-    const { op, value, limit } =
-      "at" in bounds ?
-        ({ op: "eq", value: bounds.at, limit: 1 } as const)
-      : ({ op: "gt", value: bounds.after, limit: bounds.limit } as const);
-    if (section.source === "node") {
-      const rows = await read(() =>
-        store
-          .query()
-          .from(section.kind, "n")
-          .whereNode("n", (n) => n.id[op](value))
-          .orderBy("n", "id", "asc")
-          .limit(limit)
-          .select(({ n }) => n)
-          .execute(),
-      );
-      return rows.map((row) =>
-        nodeRecord({ path: section.path, authority }, row),
-      );
-    }
-    const rows = await read(() =>
-      store
-        .query()
-        .from(section.from.kind, "s")
-        .traverse(section.kind, "e")
-        .to(section.to.kind, "t")
-        .whereEdge("e", (e) => e.id[op](value))
-        .orderBy("e", "id", "asc")
-        .limit(limit)
-        .select(({ e }) => e)
-        .execute(),
-    );
-    return rows.map((row) => edgeRecord({ ...section, authority }, row));
-  }
-
-  function rowsAfter(
-    section: Section,
-    after: string,
-    limit: number,
-  ): Promise<ReadonlyArray<ScannedRecord>> {
-    if (section.source !== "types")
-      return readSection(section, { after, limit });
-    return Promise.resolve(
-      section.resources
-        .filter((resource) => compareCodeUnits(resource.id.id, after) > 0)
-        .map((resource) => ({ position: resource.id.id, resource })),
-    );
-  }
-
-  type Start = Readonly<{ first: number; after: string }>;
-
-  function resumeAt(
-    input: Readonly<{ after: PageCursor | undefined; selection: string }>,
-  ): Result<Start, Fault> {
-    if (input.after === undefined) return ok({ first: 0, after: "" });
-    const cursor = decodeCursor({
-      token: input.after,
-      selection: input.selection,
-    });
-    if (!cursor.ok) return cursor;
-    const first = sections.findIndex(({ key }) => key === cursor.value.section);
-    return first < 0 ?
-        err({
-          code: "invalid-parameter",
-          detail: "Cursor names no section of this scope",
-        })
-      : ok({ first, after: cursor.value.after });
-  }
-
-  // The records matching `where` from the start onward, in section and id order.
-  // A section whose type the filter excludes is never read, and rows only the
-  // type filter selects are read no further than the `want` the page needs.
-  async function* scan(
-    input: Start & Readonly<{ where: Filter; want: number }>,
-  ): AsyncGenerator<Listed> {
-    const { first, where, want } = input;
-    const typeConditions = where.filter(({ kind }) => kind === "is-type");
-    const filtersRows = typeConditions.length < where.length;
-    let found = 0;
-    for (const [index, section] of sections.slice(first).entries()) {
-      if (
-        section.source !== "types" &&
-        !matchesFilter(section.probe, typeConditions)
-      )
-        continue;
-      let position = index === 0 ? input.after : "";
-      for (;;) {
-        const size =
-          filtersRows ? BATCH_SIZE : Math.min(BATCH_SIZE, want - found);
-        const batch = await rowsAfter(section, position, size);
-        for (const { position: at, resource } of batch) {
-          position = at;
-          // A cursor resumes after the last listed record, so a page re-reads and
-          // skips again any unaddressable record that followed it.
-          if (resource === undefined || !matchesFilter(resource, where))
-            continue;
-          found += 1;
-          yield { position: at, resource, section: section.key };
-        }
-        if (section.source === "types" || batch.length < size) break;
-      }
-    }
-  }
-
+  };
   return {
+    catalog,
+    descriptors,
+    capabilities: capabilitiesOf(access),
+    revisionModel: "unversioned",
     async get({ id }) {
-      const known = fixed.get(id);
-      if (known !== undefined) return ok(known);
-      const slash = id.indexOf("/");
-      if (slash < 0) return err({ code: "resource-not-found" });
-      const path = id.slice(0, slash);
-      const at = id.slice(slash + 1);
-      const matches = await Promise.all(
-        sections.flatMap((section) =>
-          section.source === "types" || section.path !== path ?
-            []
-          : [readSection(section, { at })],
-        ),
-      );
-      const found = matches
-        .flat()
-        .find((record) => record.resource !== undefined)?.resource;
+      const found =
+        descriptors.find((item) => item.id.id === id) ??
+        (await read((tx) => readRecord(tx, layout, id)));
       return found === undefined ?
           err({ code: "resource-not-found" })
         : ok(found);
     },
-
-    // This scope keeps no snapshots, so a cursor resumes after an identity:
-    // a continuation reads the records current when it runs.
-    async enumerate({ after, limit, where: requested = [] }) {
-      const where = anchorFilter(requested, authority.scope);
-      const selection = createHash("sha256")
-        .update(canonicalFilter(where))
-        .digest("base64url");
-      const resume = resumeAt({ after, selection });
-      if (!resume.ok) return resume;
-      const rows: Listed[] = [];
-      for await (const row of scan({
-        ...resume.value,
-        where,
-        want: limit + 1,
-      })) {
-        rows.push(row);
-        if (rows.length > limit) break;
-      }
-      return ok(
-        pageOf({
-          rows,
-          limit,
-          item: (row) => row.resource,
-          encode: (last) =>
-            encodeCursor({
-              selection,
-              section: last.section,
-              after: last.position,
-            }),
-        }),
-      );
+    async list({ after = "", limit }) {
+      const found = await read((tx) => listAfter(tx, layout, { after, limit }));
+      return [
+        ...found,
+        ...descriptors.filter(({ id }) => compareCodePoints(id.id, after) > 0),
+      ]
+        .toSorted(byId)
+        .slice(0, limit);
     },
+    call: callEngineOf(scope),
+    export: (request) => exportGraph({ read, layout }, request),
+    ...(access === "write" ?
+      { import: (request) => importInto({ ...scope, exposure }, request) }
+    : {}),
   };
+}
+
+// Installs the graph's package and its host's. A kind the ontology derives from
+// another refines it where its schema keeps the other's promises, which the
+// installed schemas say.
+function installGraph(
+  options: GraphScopeOptions,
+  exposure: Exposure,
+): Readonly<{ installation: Installation; authority: string }> {
+  const { store, access, packages = [], writes, invariants } = options;
+  if (access === "read" && writes !== undefined)
+    throw new ValidationError("A scope that only reads carries out no writes");
+  const offer: Offer = {
+    revisionModel: "unversioned",
+    calls: access === "write" ? "all" : "safe",
+    idempotency: access === "write" && keepsReplies(store.graph),
+  };
+  const publish = (refines: ReadonlyMap<string, string>) => {
+    const distribution = bindAuthority(
+      packageOf(options.package, { exposure, refines }),
+    );
+    const { authority } = distribution;
+    const own: HostPackage = {
+      distribution,
+      operations: {},
+      retiresWith: retirementOf(exposure),
+      ...(writes === undefined ? {} : { writes }),
+      ...(invariants === undefined ? {} : { invariants }),
+    };
+    return { own, authority };
+  };
+  const plain = publish(new Map());
+  const refines = refinementsOf(exposure, {
+    authority: plain.authority,
+    catalog: install({ offer: SCHEMAS_ALONE, packages: [plain.own] }).catalog,
+  });
+  const { own, authority } = refines.size === 0 ? plain : publish(refines);
+  const installation = install({ offer, packages: [own, ...packages] });
+  const hosted = new Set(
+    packages.map(({ distribution }) => bindAuthority(distribution).authority),
+  );
+  const homeless = [...installation.catalog.types.values()].find(
+    ({ type, abstract }) => !abstract && hosted.has(type.authority ?? ""),
+  );
+  if (homeless !== undefined)
+    throw new ValidationError(
+      `${homeless.id} has no kind in the graph to be kept in`,
+    );
+  return { installation, authority };
+}
+
+// What it takes to learn how the kinds' schemas are read.
+const SCHEMAS_ALONE: Offer = {
+  revisionModel: "unversioned",
+  calls: "all",
+  idempotency: false,
+};
+
+function refinementsOf(
+  { nodes }: Exposure,
+  input: Readonly<{ authority: string; catalog: Catalog }>,
+): ReadonlyMap<string, string> {
+  const { authority, catalog } = input;
+  const schemaOf = (kind: string) =>
+    requireDefined(catalog.types.get(typeKey({ authority, type: kind })), kind)
+      .schema;
+  return new Map(
+    nodes.flatMap(({ kind, parent }) =>
+      (
+        parent === undefined ||
+        refinementProblem(schemaOf(kind), schemaOf(parent)) !== undefined
+      ) ?
+        []
+      : [[kind, parent] as const],
+    ),
+  );
+}
+
+// The whole graph as one read sees it. No cut outlives that read, so the file
+// cannot be continued, and nothing here keeps history to add to it.
+async function exportGraph(
+  scope: Readonly<{
+    read: <T>(run: (tx: GraphTransaction) => Promise<T>) => Promise<T>;
+    layout: Layout;
+  }>,
+  { history, limit, after }: ExportRequest,
+): Promise<Result<ExportSegment, Fault>> {
+  if (history)
+    return err({
+      code: "invalid-parameter",
+      detail: "This scope keeps no history to export",
+    });
+  if (limit !== undefined || after !== undefined)
+    return err({
+      code: "invalid-parameter",
+      detail: "This scope exports one complete file, not segments",
+    });
+  const resources = await scope.read((tx) => readerOf(tx, scope.layout).live());
+  async function* records() {
+    yield resources;
+    await Promise.resolve();
+  }
+  return ok({
+    opening: { cursor: randomUUID() },
+    records: records(),
+    closing: () => ({ count: resources.length }),
+  });
+}
+
+// Each pass is a transaction of its own, kept only if it is clean, so an import
+// commits all of its accepted records or none. A node goes in before the edges
+// that join it.
+async function importInto(
+  scope: Readonly<{
+    installation: Installation;
+    hooks: CallHooks;
+    transact: Transact<CallTransaction>;
+    exposure: Exposure;
+  }>,
+  request: ImportRequest,
+): Promise<Result<ImportReport, Fault>> {
+  const { installation, hooks, transact, exposure } = scope;
+  const { clock, mint } = hooks;
+  if (request.history)
+    return err({
+      code: "capability-not-supported",
+      detail: "This scope keeps no history to restore",
+    });
+  const edges = new Set(exposure.edges.map(({ kind }) => kind));
+  const planned = await planImport(
+    {
+      rank: ({ type }) => (edges.has(type) ? 1 : 0),
+      attempt: async (run) => {
+        const { pass } = await transact("read_write", async (tx) => {
+          const found: Pass = await run(
+            openWorkspace({
+              catalog: installation.catalog,
+              facts: {
+                at: clock().toISOString(),
+                provenance: undefined,
+                mint,
+              },
+              model: tx.model,
+              reader: withDescriptors(tx.reader, installation),
+            }),
+          );
+          return {
+            pass: found,
+            undo: request.dryRun || found.kind !== "clean",
+          };
+        });
+        return pass;
+      },
+    },
+    request,
+  );
+  return planned.ok ? ok(planned.value.report) : planned;
 }

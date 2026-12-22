@@ -1,18 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { resourceSchema } from "../../src/contracts.ts";
-import { bodyOf, expectProblem, invalidParameter } from "./conformance-wire.ts";
+import { bodyOf, expectProblem } from "./http-fixture.ts";
 import {
+  CREATE_PATH,
   createControlPlaneRuntime,
+  createNote,
   createStore,
   expectReplyHeaders,
   listenDuringSuite,
   nodeFetch,
-  putNote,
   schemaDamage,
   storeClient,
   withRuntime,
@@ -22,16 +22,14 @@ const SERVICE_URL = "https://worker.example.test/bdp/";
 const STORES_URL = `${SERVICE_URL}stores`;
 const TOKEN = "control-plane-test-token-0123456789abcdef";
 const BEARER_STORE = JSON.stringify({ authentication: "bearer-token" });
-const VENDORED_OPENAPI = readFileSync(
-  new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
-  "utf8",
-);
 const UUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const endpointPattern = new RegExp(`^${SERVICE_URL}(${UUID})/$`, "u");
-const UUID_PATTERN = new RegExp(`^${UUID}$`, "u");
-const TRACED_CAUSE = "traced-cause";
-const traced = { "BDP-Cause": TRACED_CAUSE };
+const invalidParameter = { status: 400, code: "invalid-parameter" } as const;
+const JSON_ACCEPT = { headers: { accept: "application/json" } };
+const descriptorSchema = z.looseObject({
+  links: z.looseObject({ serviceMeta: z.string() }),
+});
 const gone = { status: 404, code: "resource-not-found" } as const;
 const storeRequest = (body: string): RequestInit => ({
   method: "POST",
@@ -40,7 +38,7 @@ const storeRequest = (body: string): RequestInit => ({
 });
 
 async function expectBearerRefusal(response: Response): Promise<void> {
-  expect(response.headers.get("www-authenticate")).toBe("Bearer");
+  expect(response.headers.get("www-authenticate")).toMatch(/^Bearer/u);
   await expectProblem(response, { status: 401, code: "unauthenticated" });
 }
 
@@ -87,30 +85,34 @@ describe("control plane Worker", () => {
     const other = await openStore();
     for (const refusedToken of [undefined, TOKEN, other.token])
       await expectBearerRefusal(
-        await nodeFetch(runtime.fetch, refusedToken)(`${endpoint}-/enumerate`),
+        await nodeFetch(runtime.fetch, refusedToken)(`${endpoint}-/list`),
       );
-    // Discovery and the capabilities document answer without credentials.
-    for (const path of ["", "sys/capabilities"])
-      expect(
-        (await nodeFetch(runtime.fetch)(`${endpoint}${path}`)).status,
-      ).toBe(200);
-    const client = nodeFetch(runtime.fetch, token);
-    const discovery = await client(endpoint);
-    expect(discovery.status).toBe(200);
+    // The descriptor answers anyone; a protected capabilities document
+    // challenges, as RC7's service-descriptor-root allows.
+    expect((await nodeFetch(runtime.fetch)(endpoint)).status).toBe(200);
+    await expectBearerRefusal(
+      await nodeFetch(runtime.fetch)(`${endpoint}-/capabilities`),
+    );
     expect(
-      await bodyOf(discovery, z.looseObject({ base: z.string() })),
-    ).toMatchObject({ base: endpoint });
-    const openapi = await client(`${endpoint}bdp/openapi`);
-    expect(openapi.status).toBe(200);
-    expect(await openapi.text()).toBe(VENDORED_OPENAPI);
+      (await nodeFetch(runtime.fetch, token)(`${endpoint}-/capabilities`))
+        .status,
+    ).toBe(200);
+    const discovery = await nodeFetch(runtime.fetch, token)(
+      endpoint,
+      JSON_ACCEPT,
+    );
+    expect(await bodyOf(discovery, descriptorSchema)).toMatchObject({
+      links: { serviceMeta: `${endpoint}-/capabilities` },
+    });
 
     const first = await openStore();
     const second = await openStore();
     expect(first.endpoint).not.toBe(second.endpoint);
     expect(first.token).not.toBe(second.token);
-    expect((await first.send("isolated", putNote({ store: 1 }))).status).toBe(
-      200,
-    );
+    expect(
+      (await first.send(CREATE_PATH, createNote("isolated", { store: 1 })))
+        .status,
+    ).toBe(200);
     expect((await first.send("isolated")).status).toBe(200);
     await expectProblem(await second.send("isolated"), gone);
   });
@@ -120,9 +122,15 @@ describe("control plane Worker", () => {
       serviceUrl: SERVICE_URL,
       authentication: "unauthenticated",
     });
-    const note = `${endpoint}open/note`;
-    expect((await anonymous(note, putNote({ open: true }))).status).toBe(200);
-    const read = await anonymous(note);
+    expect(
+      (
+        await anonymous(
+          `${endpoint}${CREATE_PATH}`,
+          createNote("open/note", { open: true }),
+        )
+      ).status,
+    ).toBe(200);
+    const read = await anonymous(`${endpoint}open/note`, JSON_ACCEPT);
     expect((await bodyOf(read, resourceSchema)).body).toStrictEqual({
       open: true,
     });
@@ -160,7 +168,9 @@ describe("control plane Worker", () => {
 
   it("deletes a store and everything in it, for the service token only, leaving it unknown like a store never created", async () => {
     const store = await openStore();
-    expect((await store.send("doomed", putNote({}))).status).toBe(200);
+    expect(
+      (await store.send(CREATE_PATH, createNote("doomed", {}))).status,
+    ).toBe(200);
     const storeUrl = `${STORES_URL}/${store.id}`;
     for (const refusedToken of [undefined, store.token])
       await expectBearerRefusal(
@@ -198,63 +208,59 @@ describe("control plane Worker", () => {
   });
 
   // The control plane's own replies and those of each store's object.
-  it("answers every reply kind with CORS, the caller's cause and a strong, untransformed ETag", async () => {
+  it("answers every reply kind with CORS and a strong, untransformed ETag", async () => {
     const { id: doomed } = await openStore();
     const { endpoint, send } = await openStore();
-    const read = await send("sys/capabilities", {
-      headers: { ...traced, "accept-encoding": "gzip, br" },
+    const read = await send("-/capabilities", {
+      headers: { "accept-encoding": "gzip, br" },
     });
-    const { id } = await bodyOf(read.clone(), resourceSchema);
-    expect(read.headers.get("etag")).toBe(`"${String(id.rev)}"`);
+    expect(read.headers.get("etag")).toMatch(/^"[\w-]{43}"$/u);
     const unknownStore = `${SERVICE_URL}${randomUUID()}/`;
-    const withCause = (init: RequestInit = {}): RequestInit => ({
-      ...init,
-      headers: traced,
-    });
+    const plain = (init: RequestInit = {}): RequestInit => init;
     for (const [label, reply, status] of [
       ["store read", read, 200],
-      ["store absent", await send("edge/absent", withCause()), 404],
+      ["store absent", await send("edge/absent", plain()), 404],
       [
         "store anonymous",
-        await anonymous(`${endpoint}-/changes`, withCause()),
+        await anonymous(`${endpoint}-/changes`, plain()),
         401,
       ],
-      ["store discovery", await anonymous(endpoint, withCause()), 200],
+      ["store discovery", await anonymous(endpoint, plain()), 200],
       [
         "store preflight",
-        await anonymous(endpoint, withCause({ method: "OPTIONS" })),
+        await anonymous(endpoint, plain({ method: "OPTIONS" })),
         204,
       ],
-      ["unknown store", await anonymous(unknownStore, withCause()), 404],
+      ["unknown store", await anonymous(unknownStore, plain()), 404],
       [
         "unknown store preflight",
-        await anonymous(unknownStore, withCause({ method: "OPTIONS" })),
+        await anonymous(unknownStore, plain({ method: "OPTIONS" })),
         204,
       ],
       [
         "store creation",
         await authorized(STORES_URL, {
           ...storeRequest(BEARER_STORE),
-          headers: { "content-type": "application/json", ...traced },
+          headers: { "content-type": "application/json" },
         }),
         201,
       ],
       [
         "anonymous creation",
-        await anonymous(STORES_URL, withCause({ method: "POST" })),
+        await anonymous(STORES_URL, plain({ method: "POST" })),
         401,
       ],
-      ["store listing", await authorized(STORES_URL, withCause()), 405],
+      ["store listing", await authorized(STORES_URL, plain()), 405],
       [
         "collection preflight",
-        await anonymous(STORES_URL, withCause({ method: "OPTIONS" })),
+        await anonymous(STORES_URL, plain({ method: "OPTIONS" })),
         204,
       ],
       [
         "deletion",
         await authorized(
           `${STORES_URL}/${doomed}`,
-          withCause({ method: "DELETE" }),
+          plain({ method: "DELETE" }),
         ),
         204,
       ],
@@ -262,73 +268,40 @@ describe("control plane Worker", () => {
         "unknown deletion",
         await authorized(
           `${STORES_URL}/${randomUUID()}`,
-          withCause({ method: "DELETE" }),
+          plain({ method: "DELETE" }),
         ),
         404,
       ],
-      [
-        "unrouted",
-        await authorized(`${SERVICE_URL}elsewhere`, withCause()),
-        404,
-      ],
+      ["unrouted", await authorized(`${SERVICE_URL}elsewhere`, plain()), 404],
       [
         "outside the service",
-        await authorized(new URL("/elsewhere", SERVICE_URL).href, withCause()),
+        await authorized(new URL("/elsewhere", SERVICE_URL).href, plain()),
         404,
       ],
     ] as const) {
       expect({ label, status: reply.status }).toStrictEqual({ label, status });
-      expectReplyHeaders(reply, { cause: TRACED_CAUSE, label });
+      expectReplyHeaders(reply, label);
     }
-  });
-
-  // A control route reads BDP-Cause as a store's handler does, so a cause the
-  // store would refuse is refused before any store is created.
-  it("refuses a malformed cause on every control and missing-store reply as a store does", async () => {
-    const malformed = { "BDP-Cause": "first,second" };
-    const before = await persistedObjects();
-    const create = await authorized(STORES_URL, {
-      ...storeRequest(BEARER_STORE),
-      headers: { "content-type": "application/json", ...malformed },
-    });
-    expect(await persistedObjects()).toBe(before);
-    for (const refused of [
-      create,
-      await authorized(`${STORES_URL}/${randomUUID()}`, {
-        method: "DELETE",
-        headers: malformed,
-      }),
-      await anonymous(`${SERVICE_URL}${randomUUID()}/`, { headers: malformed }),
-      await authorized(`${SERVICE_URL}elsewhere`, { headers: malformed }),
-    ]) {
-      expect(refused.headers.get("bdp-cause")).toMatch(UUID_PATTERN);
-      await expectProblem(refused, invalidParameter);
-    }
-    const store = await openStore();
-    await expectProblem(
-      await store.send("", { headers: malformed }),
-      invalidParameter,
-    );
   });
 
   it("answers 503 for a store that cannot open, retries the open on each request, and still deletes it", async () => {
     const store = await openStore();
-    expect((await store.send("kept", putNote({ kept: true }))).status).toBe(
-      200,
-    );
+    expect(
+      (await store.send(CREATE_PATH, createNote("kept", { kept: true })))
+        .status,
+    ).toBe(200);
     const schema = await schemaDamage(runtime, {
       className: "BdpStoreObject",
       name: store.id,
     });
 
     await schema.damage();
-    const whileFailed = { headers: { "BDP-Cause": "while-failed" } };
     for (const reply of [
-      await store.send("kept", whileFailed),
-      await anonymous(`${store.endpoint}kept`, whileFailed),
+      await store.send("kept"),
+      await anonymous(`${store.endpoint}kept`),
     ]) {
       expect(reply.headers.get("retry-after")).toBe("5");
-      expectReplyHeaders(reply, { cause: "while-failed" });
+      expectReplyHeaders(reply);
       expect(await reply.clone().json()).toStrictEqual({
         type: "tag:bdp.dev,2026:problem/temporarily-unavailable",
         code: "temporarily-unavailable",
@@ -346,7 +319,7 @@ describe("control plane Worker", () => {
 
     // The next request after the database is repaired opens the store.
     await schema.repair();
-    const recovered = await store.send("kept");
+    const recovered = await store.send("kept", JSON_ACCEPT);
     expect((await bodyOf(recovered, resourceSchema)).body).toStrictEqual({
       kept: true,
     });
@@ -378,13 +351,13 @@ describe("control plane Worker", () => {
         async (misconfigured) => {
           const response = await nodeFetch(misconfigured.fetch, token)(
             STORES_URL,
-            { method: "POST", headers: { "BDP-Cause": "misconfigured" } },
+            { method: "POST" },
           );
           expect(response.status).toBe(500);
           expect(response.headers.get("content-type")).toBe(
             "application/problem+json",
           );
-          expectReplyHeaders(response, { cause: "misconfigured" });
+          expectReplyHeaders(response);
           expect(await response.json()).toStrictEqual({
             type: "about:blank",
             title: "Internal Server Error",
@@ -415,11 +388,13 @@ describe("control plane service URL", () => {
           authentication: "unauthenticated",
         });
         expect(store.endpoint).toBe(`${service}${store.id}/`);
-        const discovery = await nodeFetch(runtime.fetch)(store.endpoint);
-        expect(discovery.status).toBe(200);
-        expect(
-          await bodyOf(discovery, z.looseObject({ base: z.string() })),
-        ).toMatchObject({ base: store.endpoint });
+        const discovery = await nodeFetch(runtime.fetch)(
+          store.endpoint,
+          JSON_ACCEPT,
+        );
+        expect(await bodyOf(discovery, descriptorSchema)).toMatchObject({
+          links: { serviceMeta: `${store.endpoint}-/capabilities` },
+        });
         const outside = new URL("/elsewhere/", service).href;
         for (const path of ["stores", `${store.id}/`])
           await expectProblem(

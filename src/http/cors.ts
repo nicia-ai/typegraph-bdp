@@ -1,53 +1,38 @@
 import { HTTP_STATUS } from "../contracts.ts";
 
-// Every request header the handler reads that is not CORS-safelisted for every value.
+// Every request header the handler reads that is not CORS-safelisted for every
+// value.
 export const CORS_REQUEST_HEADERS = [
   "Accept",
   "Authorization",
-  "BDP-Cause",
-  "BDP-Metadata",
-  "BDP-Provenance",
   "Content-Type",
-  "Idempotency-Key",
-  "If-Match",
   "If-None-Match",
+  "Last-Event-ID",
 ] as const;
 
-// Every response header a browser client needs beyond the CORS-safelisted
-// ones: D.10's list, the delay a 503 asks for, and the challenge an
-// authenticating scope answers with.
+// Every response header a browser client needs beyond the CORS-safelisted ones.
 export const CORS_RESPONSE_HEADERS = [
-  "BDP-Cause",
-  "BDP-Cursor",
-  "BDP-Metadata",
-  "BDP-Transaction",
-  "Content-Location",
+  "Allow",
   "ETag",
   "Link",
-  "Location",
   "Retry-After",
   "WWW-Authenticate",
 ] as const;
 
-const CORS_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
+const CORS_METHODS = ["GET", "HEAD", "POST"] as const;
 const PREFLIGHT_MAX_AGE_SECONDS = 86_400;
 
-// The request headers a reply depends on: Accept, which every read
-// negotiates, and the cause every reply reflects. A shared cache keys on both.
-const VARYING_REQUEST_HEADERS = ["Accept", "BDP-Cause"] as const;
-
-// Every reply, whether the handler or the transport around it made it, names
-// its cause and is readable from any origin. Access is decided by `authorize`
-// from request headers, never by ambient browser credentials, so no origin is
-// granted credentialed access and the wildcard is safe.
-export function withReplyHeaders(headers: Headers, cause: string): Headers {
-  headers.set("BDP-Cause", cause);
-  headers.set("Access-Control-Allow-Origin", "*");
+// Every reply, whether the handler or the transport around it made it, is
+// readable from any origin. Access is decided by `authorize` from request
+// headers, never by ambient browser credentials, so no origin is granted
+// credentialed access and the wildcard is safe.
+export function withReplyHeaders(headers: Headers): Headers {
+  headers.set("access-control-allow-origin", "*");
   headers.set(
-    "Access-Control-Expose-Headers",
+    "access-control-expose-headers",
     CORS_RESPONSE_HEADERS.join(", "),
   );
-  headers.set("Vary", VARYING_REQUEST_HEADERS.join(", "));
+  headers.append("vary", "Accept");
   return headers;
 }
 
@@ -56,10 +41,10 @@ export function preflight(): Response {
   return new Response(null, {
     status: HTTP_STATUS.NO_CONTENT,
     headers: {
-      Allow: ["OPTIONS", ...CORS_METHODS].join(", "),
-      "Access-Control-Allow-Methods": CORS_METHODS.join(", "),
-      "Access-Control-Allow-Headers": CORS_REQUEST_HEADERS.join(", "),
-      "Access-Control-Max-Age": String(PREFLIGHT_MAX_AGE_SECONDS),
+      allow: ["OPTIONS", ...CORS_METHODS].join(", "),
+      "access-control-allow-methods": CORS_METHODS.join(", "),
+      "access-control-allow-headers": CORS_REQUEST_HEADERS.join(", "),
+      "access-control-max-age": String(PREFLIGHT_MAX_AGE_SECONDS),
     },
   });
 }

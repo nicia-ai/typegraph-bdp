@@ -7,7 +7,7 @@ import {
 import { createLocalSqliteStore } from "@nicia-ai/typegraph/sqlite/local";
 import { z } from "zod";
 
-export const Person = defineNode("Person", {
+const Person = defineNode("Person", {
   schema: z.object({
     name: z.string().min(1),
     email: z.email(),

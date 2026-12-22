@@ -4,8 +4,8 @@ import { z } from "zod";
 
 import { AppError } from "../errors.ts";
 import { parseWith } from "../parsing.ts";
-import type { Authorize } from "./handler.ts";
-import { problem } from "./responses.ts";
+import type { Authorize } from "./exchange.ts";
+import { refusal } from "./responses.ts";
 
 // 256 bits of entropy; base64url is a subset of the b64token alphabet.
 const MINTED_TOKEN_BYTES = 32;
@@ -75,7 +75,7 @@ function authorizeDigest(expected: Buffer): Authorize {
     )?.[1];
     if (bearer !== undefined && timingSafeEqual(digestOf(bearer), expected))
       return undefined;
-    const response = problem({ code: "unauthenticated" });
+    const response = refusal({ code: "unauthenticated" });
     response.headers.set("www-authenticate", "Bearer");
     return response;
   };

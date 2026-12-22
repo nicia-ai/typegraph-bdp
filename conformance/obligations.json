@@ -1,1886 +1,2690 @@
 {
-  "commit": "334454a4fbece71f7b3c6ec14532acecd91de4b7",
-  "sources": {
-    "declarations": "specs/generated/core.lumen",
-    "prose": "specs/src/core/core.lumen.md"
-  },
+  "commit": "43475b417381fc9e4399648bdc156c4fb0855b20",
   "obligations": [
     {
-      "id": "req:scope-three-forms",
-      "lines": [137, 142],
-      "sha256": "6d2fcba6ce685c8a5af78621116f242b47f0f9b9398b50db0ec3b6fc78dd3a7a",
-      "status": "partial",
-      "evidence": ["wire.authority", "nicia.point-read", "graph.resources"],
-      "reason": "Tests check local references, an explicit null scope and a URI authority. No test exercises a cross-scope URL reference."
-    },
-    {
-      "id": "req:rev-opaque",
-      "lines": [155, 157],
-      "sha256": "4a76bd18455da72140e12cf4387c3e4b0dc1732bc27bc2244b4b00622d547d72",
-      "requires": ["scope.revisionModel=versioned"],
-      "status": "covered",
-      "evidence": ["wire.fence", "storage.trace"]
-    },
-    {
-      "id": "req:rev-changes-with-state",
-      "lines": [159, 162],
-      "sha256": "71f777216ff1dd8153b5631c740da1c4a48cd5705ce067431978f345f08025ed",
-      "requires": ["scope.revisionModel=versioned"],
-      "status": "covered",
-      "evidence": ["wire.lifecycle", "storage.trace", "storage.trace-property"]
-    },
-    {
-      "id": "req:rev-unchanged-by-json-equality",
-      "lines": [164, 172],
-      "sha256": "2221963eda2ba1dda2c6202534f9e455cf714eaef65cbc5bcd2ed2ab4b0c9407",
-      "requires": ["core.create|core.put|core.patch"],
-      "status": "partial",
-      "evidence": ["wire.authority", "wire.lifecycle"],
-      "reason": "A re-sent identical put and an authority respelled with a null scope mint no revision and no transaction. No test reorders members, changes whitespace or respells a number."
-    },
-    {
-      "id": "req:digest-is-rev",
-      "lines": [217, 220],
-      "sha256": "5fae97c819a3655444e0930d14af76f442b7915b93abe757369994b74a0ec143",
-      "requires": ["scope.revisionModel=versioned"],
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
-      "reason": "Local revision lookups are tested. No test supplies an external digest as a Rev."
-    },
-    {
-      "id": "req:show-safe-no-declared-failure",
-      "lines": [328, 332],
-      "sha256": "4300df2b58dd7f07003d366f0a317605cf42c48616a9c22bf275ce1ec09043c8",
+      "id": "scope-three-forms",
+      "source": "protocol.lumen.md",
+      "lines": [108, 110],
+      "sha256": "0dbff9165c1a0ae6423dfb991d43bed1366f3455abaf3ec61fad590ca7bef7fa",
       "status": "partial",
       "evidence": [
-        "wire.read",
-        "wire.selector",
-        "wire.lifecycle",
-        "nicia.point-read"
+        "markdown.reads-id-b-c-at",
+        "markdown.reads-scope-https-other-example",
+        "markdown.reads-scope-uri-id-https",
+        "core-writes.refuses-target-in-another-scope"
       ],
-      "reason": "Reads are checked for their representation, projection and faults. No test checks that a read leaves the rest of the scope and its changefeed untouched."
+      "reason": "Only Markdown link resolution of absent, BDP-URL and uri scopes and the refusal of a foreign managed-relationship target are tested. An explicit null scope and a Core read or write target in another scope are not exercised."
     },
     {
-      "id": "req:show-hidden-reads-as-missing",
-      "lines": [334, 346],
-      "sha256": "e0482d21bc85af88741812552fdfcecef07e2ae797cb2cdcf5c491d0444469fc",
-      "requires": ["feature:authorization-view"],
-      "status": "partial",
-      "evidence": ["nicia.hidden"],
-      "reason": "The adapter gives hidden and missing records the same answer. The wire read of a hidden record is not exercised."
-    },
-    {
-      "id": "req:show-pinned-read-needs-versioned",
-      "lines": [348, 355],
-      "sha256": "88a84757bb06195c02f1fab5afadf11b5812732a0378a2b6b26ed4145f6c58db",
-      "requires": ["scope.revisionModel=unversioned"],
-      "status": "covered",
-      "evidence": ["wire.read"]
-    },
-    {
-      "id": "req:show-selector-unsupported-faults",
-      "lines": [357, 360],
-      "sha256": "4dc7b1492a5fb1ffed7595ed32064e91b65250c511d41fccc07adacc5f77b63a",
-      "requires": ["core.show.selector=false"],
-      "status": "gap",
-      "reason": "Every implementation here advertises show selectors."
-    },
-    {
-      "id": "req:show-selector-refusal-before-lookup",
-      "lines": [362, 367],
-      "sha256": "fc9ac215e7a41c6ef64f4d38cab4a98ecb9fbd07b717485dabcb201286b33c7e",
-      "requires": ["core.show.selector=false"],
-      "status": "gap",
-      "reason": "Every implementation here advertises show selectors."
-    },
-    {
-      "id": "req:pinned-local-or-digest",
-      "lines": [383, 385],
-      "sha256": "aff16b519a27ab32d79de196fb1021cc5dfcc732c467dcd256866d7e676fb7e3",
-      "requires": ["scope.revisionModel=versioned"],
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
-      "reason": "Local revision lookups are tested. No test supplies an external digest as a Rev."
-    },
-    {
-      "id": "req:unpinned-rev-forbidden",
-      "lines": [396, 402],
-      "sha256": "84e33fdf2918ca74312737554226a3443509f97d8202835748a705f2dede7ed2",
-      "status": "partial",
-      "evidence": ["wire.authority", "graph.type-schemas"],
-      "reason": "Unpinned references the scope emits omit rev, and a reference's rev must be a string. Over HTTP the core primitives take the resource from the path, so no check submits rev or rev: null where an unpinned reference is expected."
-    },
-    {
-      "id": "req:unpinned-positions",
-      "lines": [404, 409],
-      "sha256": "2b01b1551a67f5752d245fef0a85ea8d1fb2a5a14e61d295e2f610177921b855",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "Core primitives here take the resource from the path, which carries no rev; no body reference reaches an unpinned position because Call is not offered."
-    },
-    {
-      "id": "req:rep-closed-envelope",
-      "lines": [464, 469],
-      "sha256": "a3a3cfd834b9cf280001954a263e02dcec2bd44912329465870e34613dd174a7",
+      "id": "rep-round-trip-fidelity",
+      "source": "protocol.lumen.md",
+      "lines": [130, 132],
+      "sha256": "e6bf50b940e0bc9ba9af126100a130d6c702d6e19a98722ecacfa3c0472c986c",
+      "requires": ["operation:core/create"],
       "status": "partial",
       "evidence": [
-        "wire.read",
-        "wire.lifecycle",
-        "wire.intrinsics",
-        "nicia.point-read",
-        "graph.resources"
+        "suite.call-reply",
+        "wire-regressions.preserves-value-accepted-decimal-wire",
+        "suite.round-trip"
       ],
-      "reason": "Tests check required members and versioned resolution. They do not exercise every optional envelope member."
+      "reason": "Nested bodies, the largest safe integer and arbitrary text round-trip through create and show. No test round-trips resource metadata."
     },
     {
-      "id": "req:rep-non-settable-members",
-      "lines": [471, 485],
-      "sha256": "f14e1bef582e4e43dc8fdaa249248b7406635aa413b1624122f443ab645ea730",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": ["wire.create-input", "wire.put"],
-      "reason": "Closed create input and ignored service-set PUT members are tested. No installed schema declares a computed or readonly body property."
+      "id": "rev-opaque",
+      "source": "protocol.lumen.md",
+      "lines": [150, 152],
+      "sha256": "9a0d24225d64119a1a1ee0f867588cc4210780b0901a2647eefec5f6b6ff9f9b",
+      "status": "outside",
+      "reason": "Binds clients: how a reader compares revision tokens."
     },
     {
-      "id": "req:rep-round-trip-fidelity",
-      "lines": [487, 496],
-      "sha256": "6f05467bdf1d1e7388d14fa6f034e0c4aa44070eaf488b4fb36baa7c90e7e4d4",
-      "requires": ["core.create|core.put|core.patch"],
-      "status": "covered",
-      "evidence": ["wire.numbers", "wire.number-property"]
-    },
-    {
-      "id": "req:rep-tombstone-untyped",
-      "lines": [498, 510],
-      "sha256": "e9d008c8bae613681910b6a788910714f4c4de9c62bd3aa78330fc3ca04c363a",
+      "id": "rev-changes-with-state",
+      "source": "protocol.lumen.md",
+      "lines": [154, 156],
+      "sha256": "57161ef33d548480ffc01058d29071cb9477fca0e5b87b21644d61566d961270",
       "requires": ["scope.revisionModel=versioned"],
-      "status": "partial",
-      "evidence": [
-        "wire.lifecycle",
-        "storage.trace",
-        "durable-object.reopen",
-        "wire.create-input",
-        "wire.put",
-        "storage.patch"
-      ],
-      "reason": "Tombstone read, history and wire write controls are exercised. No typed generic Show client is exercised."
-    },
-    {
-      "id": "req:projected-resource-partial-members",
-      "lines": [559, 569],
-      "sha256": "1b993bcbf90c949000b64830494807c4d6e94dd19a2c7d0c1d7b55bcbb5e8d36",
-      "status": "covered",
-      "evidence": ["wire.selector", "wire.selector-pages"]
-    },
-    {
-      "id": "req:path-string-reserved-roots",
-      "lines": [604, 612],
-      "sha256": "19c61cb0ae5b99abbc5e5a6620b25bac5c9f5c794498b14cf06121c4cb2992bc",
       "status": "covered",
       "evidence": [
-        "wire.discovery",
-        "wire.intrinsics",
-        "wire.fence",
-        "wire.read"
+        "suite.revisions",
+        "core-writes.mints-no-revision-for-state",
+        "storage.keeps-every-descriptor-revision-ever"
       ]
     },
     {
-      "id": "req:path-string-reserved-writes-refused",
-      "lines": [614, 626],
-      "sha256": "71e781d8ecb697f7510071662ca9f0a547a10ca7e97a6676d956841a30fb6535",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
+      "id": "pin-resolution",
+      "source": "protocol.lumen.md",
+      "lines": [172, 174],
+      "sha256": "cfab3d508c547afae53ef569d32ca7b05449c33ffd01bfe1ef7e1f323932b3ff",
+      "requires": ["scope.revisionModel=versioned"],
       "status": "covered",
-      "evidence": ["wire.fence"]
+      "evidence": [
+        "suite.revisions",
+        "http.pins-revision-continues-history-through",
+        "storage.keeps-every-descriptor-revision-ever"
+      ]
     },
     {
-      "id": "req:path-string-action-fence",
-      "lines": [628, 638],
-      "sha256": "9e20401510b96650858faaf397bcaaa6ab3224eedd0e8b7cc952532e7f047350",
-      "status": "covered",
-      "evidence": ["wire.fence", "wire.create", "wire.read"],
-      "exceptions": {
-        "nicia": {
-          "status": "partial",
-          "reason": "Only the unknown-action fault is checked: this scope mints no identity, and none of its identities has a hyphen-only segment."
-        },
-        "graph": {
-          "status": "partial",
-          "reason": "Only the unknown-action fault is checked: this scope mints no identity, and none of its identities has a hyphen-only segment."
-        }
-      }
-    },
-    {
-      "id": "req:authority-pin-freezes-type",
-      "lines": [651, 659],
-      "sha256": "f25e730d9a40f3ac24cdcb0a9e13cf51b47f5a8ebe49026e90add1caa8a83eb1",
+      "id": "rep-tombstone-untyped",
+      "source": "protocol.lumen.md",
+      "lines": [193, 195],
+      "sha256": "17cd43fbb71a25c66b648fcdb813b35ccf98ba15f156693164c698a3ae831ae7",
+      "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
-      "evidence": ["wire.authority", "graph.type-schemas"],
-      "reason": "A registered type pins its IANA authority, a supplied authority round-trips, and the graph scope names its types document unpinned. No test submits a later type change to verify the freeze.",
+      "evidence": ["suite.tombstone", "worker.replays-keyed-call-resumes-log"],
+      "reason": "History ends in a retired tombstone with a null body and a current read answers 410, but no test pins the tombstone revision itself or checks that it keeps the last live type and authority."
+    },
+    {
+      "id": "storage-persistence",
+      "source": "protocol.lumen.md",
+      "lines": [197, 199],
+      "sha256": "9a33ba32cd45e1ab67dafe17644988084c4389402a43ee2262e01fafaf8833b2",
+      "requires": ["basis:export"],
+      "status": "covered",
+      "evidence": [
+        "storage.rolls-back-every-effect-frame",
+        "import.round-trips-whole-history-deletions",
+        "http.streams-whole-backup-that-imports"
+      ]
+    },
+    {
+      "id": "provenance-authority",
+      "source": "protocol.lumen.md",
+      "lines": [214, 216],
+      "sha256": "6b4ad5a96e73f1b01e244e05d268f22a0ced394c37eed611e2e5c391b860963b",
+      "requires": ["operation:core/create"],
+      "status": "gap",
+      "reason": "No citable test asserts that committedAt and previousRevision are service-assigned, that caller principals carry the writer-supplied basis apart from authenticated evidence, or that inception survives an ordinary update. Only the ResourceLifecycle TLA+ trace checks part of this."
+    },
+    {
+      "id": "url-action-fence",
+      "source": "protocol.lumen.md",
+      "lines": [242, 244],
+      "sha256": "c03b1778b55c1f6a58336f6c127fc6679c6aca6671a1f0c5c150279775738b40",
+      "status": "partial",
+      "evidence": [
+        "suite.action-fence",
+        "http.splits-path-at-last-fence",
+        "control-plane.serves-stores-below-https-paths"
+      ],
+      "reason": "No test creates and reads an ordinary resource under `bdp/`, which RC7 candidate 0 releases."
+    },
+    {
+      "id": "browser-format",
+      "source": "protocol.lumen.md",
+      "lines": [268, 286],
+      "sha256": "736fdf48268568dd60d7c6e2804ef7a5b4919ea5346dc8f48afc0348bf0dbd82",
+      "status": "partial",
+      "evidence": [
+        "suite.format-control",
+        "suite.index-pages",
+        "suite.capabilities"
+      ],
+      "reason": "Not tested: `format` refused on a POST, and the front matter of the root and the operations index."
+    },
+    {
+      "id": "http-metadata-fields",
+      "source": "protocol.lumen.md",
+      "lines": [330, 368],
+      "sha256": "85a7f6bfe48825ae7ba39c3fb43f69a48b64f450b85c3b7075108a159e11137e",
+      "status": "partial",
+      "evidence": [
+        "suite.service-metadata",
+        "http.refuses-repeated-metadata-member-before"
+      ],
+      "reason": "The capabilities declare no service metadata, so only refusal of an undeclared BDP-Meta field on a read and of a duplicated body metadata key are tested. Refusal of a metadata field on a Call is untested, and the declared-field rules (encoding, mirrors, bootstrap waiver, reply values, CORS exposure) are vacuous and untested."
+    },
+    {
+      "id": "http-output-mode",
+      "source": "protocol.lumen.md",
+      "lines": [370, 376],
+      "sha256": "348841936242d4e81bff25a69b397015b6ea969ee072d3df828138aab347f72d",
+      "status": "partial",
+      "evidence": [
+        "suite.call-input",
+        "http.refuses-reserved-output-mode-before",
+        "suite.show-media",
+        "suite.call-formats"
+      ],
+      "reason": "The body outputMode is refused case-insensitively and 406 is tested on reads and Calls. The BDP-Meta-outputMode header mirror is refused only by the generic undeclared-field check, which is tested with another field name."
+    },
+    {
+      "id": "problem-response",
+      "source": "protocol.lumen.md",
+      "lines": [400, 402],
+      "sha256": "1f1a25521ddfb31fc911eac83ddfd2a4a82c17a7be4d25369028ba1d5615d80b",
+      "status": "covered",
+      "evidence": [
+        "suite.problem-shape",
+        "suite.action-fence",
+        "suite.query-refusals",
+        "http.answers-upstream-fault-upstream-failure"
+      ]
+    },
+    {
+      "id": "validator-observation",
+      "source": "protocol.lumen.md",
+      "lines": [417, 424],
+      "sha256": "caeaa4d0569fd77836685d79cf5559b19d34f0ad34e96b6b62bf57f751788dd6",
+      "status": "outside",
+      "reason": "Binds clients revalidating an unversioned point read (a client MAY); it places nothing on the origin server."
+    },
+    {
+      "id": "discovery-media",
+      "source": "protocol.lumen.md",
+      "lines": [473, 495],
+      "sha256": "bcf86c32ea4cf2627048c091fee8359674aa57f5bc4570298ca378d7f4c07e8c",
+      "status": "partial",
+      "evidence": [
+        "suite.default-markdown",
+        "suite.root-overview",
+        "suite.capabilities",
+        "suite.types-index",
+        "suite.operations-index",
+        "http.indexes-installed-types-operations-markdown",
+        "http.lists-current-resources-after-id"
+      ],
+      "reason": "Not tested: 406 for application/jsonl on / and /-/capabilities, the */* and explicit Markdown forms of /-/operations, retention of other Vary fields, and validators specific to the caller view."
+    },
+    {
+      "id": "discovery-overview",
+      "source": "protocol.lumen.md",
+      "lines": [497, 503],
+      "sha256": "6f3e5352e69bdf2bda3861013a17543f9bbcdebe79d50dde17c4ea633910f88d",
+      "status": "partial",
+      "evidence": [
+        "suite.root-overview",
+        "http.links-indexes-in-overview-only"
+      ],
+      "reason": "Links under the mount path and their omission for an unadmitted caller are tested. The heading, protocol version and about text of the overview are not asserted."
+    },
+    {
+      "id": "discovery-scope-identity",
+      "source": "protocol.lumen.md",
+      "lines": [505, 519],
+      "sha256": "398bd13508141dcef74148a8f770458713811645899989a6cddafd2d1a6ca7b1",
+      "exceptions": {
+        "graph": {
+          "status": "gap",
+          "reason": "No test reads this scope's descriptor identity. It omits scope, which the clause permits."
+        },
+        "nicia": {
+          "status": "gap",
+          "reason": "No test reads this scope's descriptor identity. It omits scope, which the clause permits."
+        }
+      },
+      "status": "partial",
+      "evidence": ["http.describes-scope-json-with-identity"],
+      "reason": "The descriptor carries the store's persisted urn:uuid identity, but no test checks that it survives a reopen under another base URL or differs between datasets. The resumption rules bind clients."
+    },
+    {
+      "id": "discovery-version",
+      "source": "protocol.lumen.md",
+      "lines": [521, 532],
+      "sha256": "4dbb68a3a469011e5369923cbdac84a877a078508a7ffc0294d48a3d24870351",
+      "status": "covered",
+      "evidence": [
+        "suite.root-descriptor",
+        "http.describes-scope-json-with-identity"
+      ]
+    },
+    {
+      "id": "service-descriptor-root",
+      "source": "protocol.lumen.md",
+      "lines": [534, 554],
+      "sha256": "a7fd3b6fd8faf62aed8eb63bfddcd4b77d5920fdb3f68093322d7d1902e73581",
+      "status": "partial",
+      "evidence": [
+        "suite.root-descriptor",
+        "http.serves-root-anyone-everything-else",
+        "http.describes-scope-json-with-identity"
+      ],
+      "reason": "The anonymous root, serviceMeta and changes links, about and the Bearer 401 challenge on protected paths are tested. Cache-Control: private, no-store is asserted on a protected resource read but not on protected discovery responses. No service-desc Link is offered, which is permitted."
+    },
+    {
+      "id": "login-discovery",
+      "source": "protocol.lumen.md",
+      "lines": [556, 564],
+      "sha256": "063facc4a71df00e248b2a10a44790345d3aec0d1c4ccc1f4a122b756f6759da",
+      "status": "partial",
+      "evidence": ["http.describes-scope-json-with-identity"],
+      "reason": "Advertising Bearer manual provisioning on the anonymous JSON root of an authenticating scope is tested. That the descriptor is identical across accounts is not asserted."
+    },
+    {
+      "id": "login-client-methods",
+      "source": "protocol.lumen.md",
+      "lines": [566, 585],
+      "sha256": "1aee6844784bf621a3baa5dc829746037fa942767d1f11da0dd8085cf9869464",
+      "status": "outside",
+      "reason": "Binds generic clients choosing and validating login methods."
+    },
+    {
+      "id": "login-device-binding",
+      "source": "protocol.lumen.md",
+      "lines": [587, 601],
+      "sha256": "0ff1bbd7a31643d82f436f3a5e2e6e3c0ea085bce061f31ee32ee584ca499aba",
+      "status": "outside",
+      "reason": "Binds generic clients performing device login and selecting credentials."
+    },
+    {
+      "id": "show-media",
+      "source": "protocol.lumen.md",
+      "lines": [662, 692],
+      "sha256": "e0e714eceecafde846a8af05dec16cb084e5a89ed03729188f141e8417bb94f8",
+      "status": "partial",
+      "evidence": [
+        "suite.show-media",
+        "suite.default-markdown",
+        "http.shows-body-markdown-by-default",
+        "http.validates-document-by-exact-bytes"
+      ],
+      "reason": "Not tested: */* alone on a resource, the q-value examples, Markdown rendering after select, and the Markdown of installed descriptors."
+    },
+    {
+      "id": "show-service-link",
+      "source": "protocol.lumen.md",
+      "lines": [694, 714],
+      "sha256": "9c94b64aca574a2da4b576f05f0114f8a8db9ac7693562b60857a7bcd30f90e3",
+      "status": "partial",
+      "evidence": [
+        "suite.show-media",
+        "http.shows-body-markdown-by-default",
+        "suite.capabilities"
+      ],
+      "reason": "The service Link is asserted on a current Markdown read and on /-/capabilities. Pinned reads, JSON and selected representations and installed descriptors are not checked."
+    },
+    {
+      "id": "show-resolution",
+      "source": "protocol.lumen.md",
+      "lines": [716, 718],
+      "sha256": "7e380eea04549d14e6bb335b26aeeb0972a6afd4382b54ebc237e48662f9dd1d",
+      "status": "covered",
+      "evidence": [
+        "suite.problem-shape",
+        "suite.tombstone",
+        "suite.unversioned-pin",
+        "http.pins-revision-continues-history-through",
+        "http.projects-selection-keeping-id-type",
+        "http.shows-body-markdown-by-default",
+        "nicia.refuses-pinned-read-at-unversioned"
+      ]
+    },
+    {
+      "id": "list-live",
+      "source": "protocol.lumen.md",
+      "lines": [738, 740],
+      "sha256": "529888bd434dbdab4438ff0fee865aa22a6a785d728efe18f757c9e5c75453e2",
       "exceptions": {
         "nicia": {
           "status": "gap",
-          "reason": "The Brain projection names its record type ad hoc, without an authority, so no check reaches the authority rules."
+          "reason": "Not implemented: the Nicia scope offers no List, which every BDP scope must support (src/adapters/nicia.ts:143)."
         }
-      }
+      },
+      "status": "covered",
+      "evidence": [
+        "suite.list-window",
+        "storage.lists-every-current-resource-once",
+        "http.lists-current-resources-after-id",
+        "graph-scope.lists-each-once-in-code",
+        "graph-scope.serves-subclass-once"
+      ]
     },
     {
-      "id": "req:authority-follows-revision-model",
-      "lines": [661, 668],
-      "sha256": "0e9b3e8808c93a1546c3648da20773adad44ae27d6ea84b6d991af801af6940a",
+      "id": "list-window",
+      "source": "protocol.lumen.md",
+      "lines": [742, 744],
+      "sha256": "478adbc8bc20922d89f0320c31bc27ed8283856f1d1b1dd781ccb134fe5ceb49",
+      "exceptions": {
+        "nicia": {
+          "status": "gap",
+          "reason": "Not implemented: the Nicia scope offers no List, which every BDP scope must support (src/adapters/nicia.ts:143)."
+        }
+      },
+      "status": "partial",
+      "evidence": [
+        "suite.list-window",
+        "http.refuses-zero-limit",
+        "http.refuses-signed-limit"
+      ],
+      "reason": "Clamping a limit above the advertised maximum is not tested."
+    },
+    {
+      "id": "revisions-continuation",
+      "source": "protocol.lumen.md",
+      "lines": [782, 792],
+      "sha256": "d8f1dc84e9cf2f1b91f62798a35e3f90a108f5b6a17880876705913975df27b7",
+      "requires": ["basis:revisions"],
+      "status": "partial",
+      "evidence": [
+        "suite.revisions",
+        "http.pins-revision-continues-history-through",
+        "storage.binds-signed-cursors-their-scope"
+      ],
+      "reason": "Oldest-first order, one next link that keeps limit and none on the last window, and cursor binding to scope, resource and read are tested. That later writes cannot change an open traversal, binding to the caller, and continuing with a changed limit are not."
+    },
+    {
+      "id": "revisions-refusal",
+      "source": "protocol.lumen.md",
+      "lines": [794, 796],
+      "sha256": "c2702e2622a443fdac79757ff25b8619b37d0c2ff91f502a7fee587ee6cd542f",
+      "requires": ["basis:revisions"],
+      "status": "partial",
+      "evidence": ["storage.binds-signed-cursors-their-scope"],
+      "reason": "Mismatched and altered cursors are refused at the store. The HTTP 400 for an invalid limit or cursor on the revisions route and the 404 for an unknown resource are untested. 410 cursor-expired cannot arise because history is never compacted."
+    },
+    {
+      "id": "changes-position",
+      "source": "protocol.lumen.md",
+      "lines": [830, 838],
+      "sha256": "e8e02b829b6aaba05e2fffb3015185142b8518f6d2232e28b2ca99343c30da68",
+      "requires": ["basis:changes"],
+      "status": "covered",
+      "evidence": [
+        "http.delivers-json-lines-through-head",
+        "suite.changes-transaction",
+        "changes-stream.reads-in-page-sized-batches"
+      ]
+    },
+    {
+      "id": "changes-delivery",
+      "source": "protocol.lumen.md",
+      "lines": [840, 854],
+      "sha256": "435cbc5fb5ff6ef91fb5d81dcf32f36edc36aabd267320c96ffd98530f71af67",
+      "requires": ["basis:changes"],
+      "status": "partial",
+      "evidence": [
+        "changes-stream.reads-in-page-sized-batches",
+        "changes-stream.stops-after-requested-number-events",
+        "changes-stream.refuses-resumption-cannot-read-before",
+        "http.delivers-json-lines-through-head",
+        "suite.changes-sse"
+      ],
+      "reason": "Not tested: SSE following commits made after the stream opens over HTTP, Cache-Control: no-store on the log, a negative position, and validation of a position on an empty log."
+    },
+    {
+      "id": "change-event-one-per-resource-commit",
+      "source": "protocol.lumen.md",
+      "lines": [856, 858],
+      "sha256": "7d8c30397f965cb8d6faa1e08cda023fefb5ebff85b0b86483cefd4e527fcde8",
+      "requires": ["basis:changes"],
+      "status": "partial",
+      "evidence": [
+        "suite.changes-transaction",
+        "core-writes.commits-all-writes-in-one",
+        "storage.rolls-back-every-effect-frame",
+        "core-writes.refuses-missing-property"
+      ],
+      "reason": "One event per changed resource and none for a refused or rolled-back change are tested. That each event's post-image suffices for replay is not asserted."
+    },
+    {
+      "id": "changes-transaction-end",
+      "source": "protocol.lumen.md",
+      "lines": [860, 873],
+      "sha256": "ea297bb550bf8ccefe2cc8930690e690d5d1f1ba2380576dad54f7d937bfa88a",
+      "requires": ["basis:changes"],
+      "status": "partial",
+      "evidence": [
+        "suite.changes-transaction",
+        "core-writes.commits-all-writes-in-one"
+      ],
+      "reason": "The singleton marker and the false-then-true markers of a two-write commit are tested. A limit or resume that splits a transaction is not."
+    },
+    {
+      "id": "types-installed",
+      "source": "protocol.lumen.md",
+      "lines": [889, 892],
+      "sha256": "944fd0238edb361b5a094474be7fdc966b542c2de86c74900d0cfb54c0364b1e",
+      "status": "covered",
+      "evidence": [
+        "suite.types-index",
+        "http.indexes-installed-types-operations-markdown"
+      ]
+    },
+    {
+      "id": "discovery-index",
+      "source": "protocol.lumen.md",
+      "lines": [894, 910],
+      "sha256": "8d0cd3c2a7524d537f12663e021a024783a89a8a8467d4d98884ab4dc30294a9",
+      "status": "partial",
+      "evidence": ["http.indexes-installed-types-operations-markdown"],
+      "reason": "The Types heading and one linked title with a summary are tested. The Operations Markdown, the neutral fallback, escaping of names and summaries, segment encoding of links and the empty-index message are not."
+    },
+    {
+      "id": "operations-installed",
+      "source": "protocol.lumen.md",
+      "lines": [930, 933],
+      "sha256": "56a75bc658f3951935080e9174fbe30e7fad41b174746a9fe1aceed82d225180",
+      "status": "partial",
+      "evidence": [
+        "suite.operations-index",
+        "graph-scope.offers-safe-operations-alone",
+        "http.indexes-installed-types-operations-markdown"
+      ],
+      "reason": "406 for an unavailable encoding on /-/operations and the exclusion of transient operations are not tested."
+    },
+    {
+      "id": "page-transfer",
+      "source": "protocol.lumen.md",
+      "lines": [955, 1030],
+      "sha256": "adc54356166012c528f5ef938ac72c4ecb31458963075fed3ad633992b5e1660",
+      "status": "partial",
+      "evidence": [
+        "suite.index-pages",
+        "suite.list-pages",
+        "suite.log-pages",
+        "suite.export-pages",
+        "suite.call-pages"
+      ],
+      "reason": "Not tested: an empty page with a successor, the closing text of a last Markdown page, and the Markdown-first offer of an initial GET without Accept."
+    },
+    {
+      "id": "page-resume",
+      "source": "protocol.lumen.md",
+      "lines": [1032, 1057],
+      "sha256": "88afd9c6bca13da9b97136b91bf8ba10888353ce04b8e4ee838245d35caf0d79",
+      "status": "partial",
+      "evidence": [
+        "suite.index-pages",
+        "suite.call-pages",
+        "http.continues-page-only-for-caller"
+      ],
+      "reason": "Retries, caller binding, an unreadable token and a Call that is never run again are tested. Expiry of a saved Call result is not. Tokens are unsigned: one can ask only for what its reader could ask for directly."
+    },
+    {
+      "id": "list-predicates",
+      "source": "protocol.lumen.md",
+      "lines": [1059, 1071],
+      "sha256": "43e534fbc928e4a7c39382e9231bd84663e089211b854ff02566b5eded613725",
+      "status": "covered",
+      "requires": ["basis:list"],
+      "evidence": ["suite.list-predicates"]
+    },
+    {
+      "id": "call-addressed-by-path",
+      "source": "protocol.lumen.md",
+      "lines": [1095, 1097],
+      "sha256": "fa106dd3f057da767fac908fcd72a1ac6b67a860d03d630b208d32d21fc4aa47",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": ["suite.call-input", "suite.call-reply"],
+      "reason": "Direct invocation and 404 for an unknown target are tested. 410 for a retired operation target is not."
+    },
+    {
+      "id": "call-success-always-200",
+      "source": "protocol.lumen.md",
+      "lines": [1099, 1101],
+      "sha256": "5efcc7f86f966697b402203791de30ed1379a0c0709144ee6f8a0e191b2b3d44",
+      "requires": ["basis:call"],
+      "status": "covered",
+      "evidence": [
+        "suite.call-reply",
+        "http.replies-with-outcome-replays-whole",
+        "suite.round-trip"
+      ]
+    },
+    {
+      "id": "call-local-scope",
+      "source": "protocol.lumen.md",
+      "lines": [1103, 1115],
+      "sha256": "0c354eefecd08556534a9c5e88a0708a5afcdf413ee3cb571c6e224c72907447",
+      "requires": ["basis:call"],
+      "status": "covered",
+      "evidence": [
+        "package-installation.offers-sequence-only-in-formats",
+        "core-writes.refuses-arguments-signature-does-not",
+        "suite.call-arguments",
+        "suite.write-refusals"
+      ]
+    },
+    {
+      "id": "call-atomic-guard",
+      "source": "protocol.lumen.md",
+      "lines": [1117, 1132],
+      "sha256": "cf109147565d5ae0d0bc049b449fc86097109893465bd661d631c103f296cfc1",
+      "requires": ["operation:core/update"],
+      "status": "partial",
+      "evidence": [
+        "suite.update-guard",
+        "resource-lifecycle.decides-every-state-command-tla",
+        "suite.write-refusals",
+        "suite.unversioned-guard"
+      ],
+      "reason": "A failed precondition answers a 412 Reply, and an unversioned scope refuses ifRevision before dispatch. No test races a guarded write against another writer over HTTP."
+    },
+    {
+      "id": "call-credential-terminates",
+      "source": "protocol.lumen.md",
+      "lines": [1134, 1136],
+      "sha256": "df8865596ad66f369e9b92cebbabcc4ef60b200a14f4348a7e1548b59c894ee5",
+      "requires": ["basis:call"],
+      "status": "gap",
+      "reason": "No test asserts that a Call never forwards the caller's credential. The TypeGraph Call engine makes no outbound request, so it holds by construction."
+    },
+    {
+      "id": "call-dispatch-rule",
+      "source": "protocol.lumen.md",
+      "lines": [1138, 1140],
+      "sha256": "22740440eb0bb0ff0cbd7ae2f7f202ddd66c132393ce9bc10d21e45262f82ee3",
+      "requires": ["basis:call"],
+      "status": "covered",
+      "evidence": [
+        "suite.call-input",
+        "http.refuses-body-cannot-read-or",
+        "suite.call-fault-status",
+        "suite.call-formats",
+        "core-writes.refuses-arguments-signature-does-not"
+      ]
+    },
+    {
+      "id": "call-input",
+      "source": "protocol.lumen.md",
+      "lines": [1163, 1178],
+      "sha256": "0719931351258bc2415c08f17ef7aa3d4bcebf3139189bf030e2cff213d1aced",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "suite.call-input",
+        "http.refuses-malformed-key-before-anything",
+        "http.refuses-repeated-member-before-anything",
+        "core-writes.refuses-arguments-signature-does-not",
+        "suite.call-arguments"
+      ],
+      "reason": "Not tested: application of a declared parameter default."
+    },
+    {
+      "id": "call-jsonl-input",
+      "source": "protocol.lumen.md",
+      "lines": [1180, 1208],
+      "sha256": "a82c76fd5e60250fb0199d991fb71aa7dbbb07f7f09f918df095b655e79bd0ab",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "http.binds-lines-after-first-one",
+        "http.refuses-body-cannot-read-or"
+      ],
+      "reason": "Not tested: a missing first line, a Request alone supplying zero items, a blank line in a Call upload, and that a keyed JSONL upload binds like the same JSON array."
+    },
+    {
+      "id": "caller-provenance-closed-input",
+      "source": "protocol.lumen.md",
+      "lines": [1210, 1212],
+      "sha256": "ac7caf70b50dd7ad0311f42c75b3d1f54332abbc47b43bcc6acd24f69b7417c5",
+      "requires": ["basis:call"],
+      "status": "covered",
+      "evidence": ["suite.call-arguments"]
+    },
+    {
+      "id": "reply-outcome-from-signature",
+      "source": "protocol.lumen.md",
+      "lines": [1247, 1249],
+      "sha256": "3cb3fc99de7fb0bbad17f24ad51ca2087839052539740c84e1326d92667729da",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "core-writes.commits-nothing-staged-when-declines",
+        "suite.call-formats"
+      ],
+      "reason": "A success or declared failure that breaks its schema is caught and commits nothing. Streamed items are checked only as the whole value, before any is sent."
+    },
+    {
+      "id": "upstream-outcome",
+      "source": "protocol.lumen.md",
+      "lines": [1251, 1290],
+      "sha256": "bd07928e33355456d0e48fd61df59d92159764efcf73d756d505d6a6f7c89451",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "reason": "An upstream failure during a dispatched Call settles as an upstream-failure Reply with status 502 and keeps nothing. No installed operation calls a service whose errors could match a failure it declares.",
+      "evidence": ["interrupted-call.settles-upstream-failure"]
+    },
+    {
+      "id": "outcome-open-non-domain-arms",
+      "source": "protocol.lumen.md",
+      "lines": [1292, 1294],
+      "sha256": "9d9bd4c50ab96e2db8dfb192f3671eacdbdb4c06d1dce98c24e3f7cf71ca4857",
+      "status": "outside",
+      "reason": "Binds readers of Replies, not the origin server."
+    },
+    {
+      "id": "call-sequence-signature",
+      "source": "protocol.lumen.md",
+      "lines": [1305, 1313],
+      "sha256": "81acc905d74fbdfb9c228c1b88aa6a7627280dff44561edb477365af5e5909ca",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "http.presents-success-markdown-or-streams",
+        "suite.call-formats",
+        "http.fails-stream-at-colliding-item"
+      ],
+      "reason": "Direct items and a reserved marker are tested. The JSON delivery of a refusal or failure when a stream was requested is not."
+    },
+    {
+      "id": "call-format-selection",
+      "source": "protocol.lumen.md",
+      "lines": [1315, 1329],
+      "sha256": "3a1e506afe47e84078ca5d6300e4ab134e3fd2bd8cbd2e9bed2962a208a43f37",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "suite.call-formats",
+        "http.refuses-body-cannot-read-or",
+        "http.presents-success-markdown-or-streams"
+      ],
+      "reason": "Not tested: Content-Type checked before Accept when both fail, the default to the first offer without Accept, and a failure keeping its JSON Reply when Markdown was requested."
+    },
+    {
+      "id": "service-ref-title",
+      "source": "protocol.lumen.md",
+      "lines": [1331, 1340],
+      "sha256": "8e2c7ed483f1ac6c629d978608fccb4b8b175fc01585bed9b0611b4cbee33822",
+      "status": "partial",
+      "evidence": ["markdown.gives-back-any-value-given"],
+      "reason": "This service never appends a title, so a reference label is always its ID. The cited test checks the projected front matter reads back as the machine values; no test checks a label."
+    },
+    {
+      "id": "call-stream-settlement",
+      "source": "protocol.lumen.md",
+      "lines": [1342, 1359],
+      "sha256": "1c25e40f454c0bb3b9e8889fb8292a977d78580ed7bb31b3b24d7816366ed92d",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "http.presents-success-markdown-or-streams",
+        "suite.call-formats",
+        "http.fails-stream-at-colliding-item"
+      ],
+      "reason": "A Call settles before its stream begins, so the only terminal error is a delivery failure, whose JSON Lines and SSE forms are tested. That it keeps the call ID and cause, and an empty successful stream, are not asserted. Rules for readers bind clients."
+    },
+    {
+      "id": "call-correlation",
+      "source": "protocol.lumen.md",
+      "lines": [1394, 1401],
+      "sha256": "59b2846c721edf63261e31cd1544d37d6c343bc25bdb2c28a95328cd83704d34",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "suite.call-replay",
+        "suite.changes-transaction",
+        "worker.replays-keyed-call-resumes-log"
+      ],
+      "reason": "A replay repeats the original callId and cause, and frames share the call ID. Passing calledBy and causedBy through, and the cause of nested or detached work, are not tested."
+    },
+    {
+      "id": "call-stream-retry",
+      "source": "protocol.lumen.md",
+      "lines": [1415, 1445],
+      "sha256": "a4ea1b3ef4350ce0cb44dc0330f4ce2af7b8614a4f8dda1d0d451da4f7f4c3fd",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "suite.call-replay",
+        "storage.forgets-key-only-after-window",
+        "storage.rolls-back-every-effect-frame",
+        "worker.replays-keyed-call-resumes-log",
+        "graph-scope.replays-refusals"
+      ],
+      "reason": "Replay, refusal of conflicting reuse, the retention window, rollback of a failed key and replay across Durable Object eviction are tested. Binding the key to the authenticated caller (keys are scope-wide), equivalence under member reordering and omitted metadata, a keyed JSONL upload, and replay after the operation's upgrade or removal are not."
+    },
+    {
+      "id": "call-create-retry",
+      "source": "protocol.lumen.md",
+      "lines": [1447, 1471],
+      "sha256": "53c4385f7c37e5e927e39e48b20b3a06f3dd74034183f788faccb128ab40e924",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "suite.call-replay",
+        "worker.replays-keyed-call-resumes-log"
+      ],
+      "reason": "A replay returns the identical JSON Reply. Replay in another format (Markdown or a stream from the saved result) and the bare 503 committed-result-unavailable for an unreadable saved reply are not tested. The retry rules for clients bind clients."
+    },
+    {
+      "id": "change-event-call-frames-unsafe-only",
+      "source": "protocol.lumen.md",
+      "lines": [1481, 1495],
+      "sha256": "e9aedeb492924fc7cbcb005f1342eb72c961ad00e1cc98d468e5ac5785b0151d",
+      "requires": ["basis:call", "basis:changes"],
+      "status": "partial",
+      "evidence": [
+        "suite.changes-transaction",
+        "core-writes.refuses-missing-property",
+        "core-writes.refuses-arguments-signature-does-not"
+      ],
+      "reason": "Frames around a commit, frames for a fault with no effects, and none for a pre-dispatch refusal are tested. No frames for a safe invocation or a keyed replay, streamed: true on a streamed success, and a shared cause on both frames are not."
+    },
+    {
+      "id": "export-end-required",
+      "source": "protocol.lumen.md",
+      "lines": [1506, 1512],
+      "sha256": "af0871025f202bd6768094a78cac848590762b28a1885d24683d52c615e8c63f",
+      "requires": ["basis:export"],
+      "status": "covered",
+      "evidence": [
+        "suite.export",
+        "http.streams-whole-backup-that-imports",
+        "http.refuses-backup-with-no-opening",
+        "http.refuses-backup-with-miscount",
+        "http.refuses-backup-with-unended-line",
+        "suite.import-refusals",
+        "suite.export-snapshot"
+      ]
+    },
+    {
+      "id": "export-change-position",
+      "source": "protocol.lumen.md",
+      "lines": [1514, 1520],
+      "sha256": "df6cb8f987da4268d7fbbf120461c8db8ee21edd03a39d05f6026be6568e976f",
+      "requires": ["basis:export"],
+      "status": "partial",
+      "reason": "A scope without a change log omits changeOrdinal and one with a log supplies it. That it equals the log's position at the snapshot is read only by the Pagination TLA+ trace.",
+      "evidence": ["suite.export-snapshot"]
+    },
+    {
+      "id": "export-snapshot",
+      "source": "protocol.lumen.md",
+      "lines": [1548, 1551],
+      "sha256": "0b6d3663861cf1ee24ce801832c02bd3187a6ca9250d0e997c2ceba4cc85dac1",
+      "requires": ["basis:export"],
+      "status": "partial",
+      "evidence": [
+        "suite.export",
+        "http.streams-whole-backup-that-imports",
+        "import.round-trips-whole-history-deletions"
+      ],
+      "reason": "Not tested: omission of retired heads from a current-state export, 406 for another encoding, and ending without a closing record when the snapshot fails after delivery begins."
+    },
+    {
+      "id": "export-continuation",
+      "source": "protocol.lumen.md",
+      "lines": [1553, 1571],
+      "sha256": "e97b49a5369f18322eced121e077ced7484c74f53fe15b1e6e9cf1422c9e5e3e",
+      "requires": ["basis:export"],
+      "status": "partial",
+      "evidence": [
+        "suite.export",
+        "http.buffers-limited-segment-behind-link",
+        "storage.binds-signed-cursors-their-scope"
+      ],
+      "reason": "Segments concatenate to the whole file and cursors are bound to scope, read and history selection. Refusal of a changed limit on a continuation, the at-least-one-record rule for nonfinal segments, and caller-view binding are not tested."
+    },
+    {
+      "id": "import-record-identity",
+      "source": "protocol.lumen.md",
+      "lines": [1588, 1596],
+      "sha256": "ac22e35795100dfebd7c5fa99393c14b2fc280655226fc6c7b397fc61541dc7d",
+      "requires": ["basis:import"],
+      "status": "partial",
+      "evidence": [
+        "import.commits-nothing-under-fail-everything",
+        "import.reports-what-current-state-would",
+        "import.round-trips-whole-history-deletions",
+        "suite.import",
+        "suite.import-history"
+      ],
+      "reason": "Not tested: a history record reusing an existing pin with different stored state reported as a conflict, and that a dry run reserves no ID."
+    },
+    {
+      "id": "import-file",
+      "source": "protocol.lumen.md",
+      "lines": [1598, 1600],
+      "sha256": "0b6ffe79ccc1b5328fc27dadfba00f7bd59085d25d793bf21e1eb1918a9833e9",
+      "requires": ["basis:import"],
+      "status": "covered",
+      "evidence": [
+        "suite.import",
+        "http.refuses-backup-with-blank-line",
+        "import.commits-nothing-under-fail-everything",
+        "import.refuses-history-file-whose-commits",
+        "suite.import-refusals"
+      ]
+    },
+    {
+      "id": "import-current-counts",
+      "source": "protocol.lumen.md",
+      "lines": [1602, 1618],
+      "sha256": "c4c1b1a48f0902359fa23f0b194335794324a0df0b9bb5a3ba1a0f26b2178f94",
+      "requires": ["basis:import"],
+      "status": "covered",
+      "evidence": [
+        "import.reports-what-current-state-would",
+        "import.commits-nothing-under-fail-everything",
+        "import.round-trips-whole-history-deletions",
+        "suite.import",
+        "graph-scope.imports-whole-file"
+      ]
+    },
+    {
+      "id": "import-history-counts",
+      "source": "protocol.lumen.md",
+      "lines": [1620, 1636],
+      "sha256": "438fbb6daa8a46ec4929a3d2fc89977003489df9a6f0aae1a7d359d8c9b49ebe",
+      "status": "partial",
+      "requires": ["basis:import.history"],
+      "evidence": [
+        "suite.import",
+        "import.round-trips-whole-history-deletions",
+        "suite.import-history"
+      ],
+      "reason": "A restore, a revival and an identical replay are tested. Counts after a skipped transaction, under a dry run and on a refused file are not."
+    },
+    {
+      "id": "import-inception",
+      "source": "protocol.lumen.md",
+      "lines": [1638, 1644],
+      "sha256": "e9fcb7f8df95120e6be8a4997199391523260c219299c9b8cb0b89e327ef1eb0",
+      "requires": ["basis:import"],
+      "status": "partial",
+      "evidence": [
+        "import.reports-what-current-state-would",
+        "import.commits-nothing-under-fail-everything"
+      ],
+      "reason": "Not tested: that source revision tokens are never presented as destination revisions, and that source provenance is kept apart from the importing principal."
+    },
+    {
+      "id": "import-faithful",
+      "source": "protocol.lumen.md",
+      "lines": [1646, 1662],
+      "sha256": "1fc5daca9889c13486088de541736b2dff6b00c4b84525cc7f4781b361ae5699",
+      "requires": ["basis:import"],
+      "status": "partial",
+      "evidence": [
+        "import.round-trips-whole-history-deletions",
+        "import.refuses-history-file-whose-commits",
+        "http.streams-whole-backup-that-imports"
+      ],
+      "reason": "Not tested: refusal of a divergent successor or of replacing an existing pin under replace, acceptance of a compatible extension, and not rewinding a newer destination head."
+    },
+    {
+      "id": "import-progress",
+      "source": "protocol.lumen.md",
+      "lines": [1664, 1682],
+      "sha256": "fbbffd577a02a3f8bd6872592d847d50561a184c4bd6fdf4ecffdb75ba44df46",
+      "requires": ["basis:import"],
+      "status": "covered",
+      "evidence": [
+        "import.commits-nothing-under-fail-everything",
+        "import.refuses-history-file-whose-commits",
+        "import.round-trips-whole-history-deletions",
+        "storage.rolls-back-every-effect-frame",
+        "http.refuses-backup-with-unended-line"
+      ]
+    },
+    {
+      "id": "capabilities-document",
+      "source": "protocol.lumen.md",
+      "lines": [1768, 1777],
+      "sha256": "7521e77427c541952a1bd682610b14fe2a326b83cf64dc979dfd832e8ac87ecf",
+      "status": "partial",
+      "evidence": [
+        "suite.capabilities",
+        "suite.root-descriptor",
+        "suite.types-index"
+      ],
+      "reason": "The direct record, its Markdown front matter and the absent sys/capabilities resource are tested. Its validators are not."
+    },
+    {
+      "id": "capabilities-markdown",
+      "source": "protocol.lumen.md",
+      "lines": [1779, 1799],
+      "sha256": "71ceb39d05e17fe3de91558e8adc4f08e4877015a57d4de8c70c7cb38ea6cdb5",
+      "status": "partial",
+      "evidence": [
+        "http.renders-capabilities-document-for-reader",
+        "suite.capabilities"
+      ],
+      "reason": "Not asserted: the scope-traits sentence and an explicit false feature."
+    },
+    {
+      "id": "scope-capabilities-versioned-requires-permanent",
+      "source": "protocol.lumen.md",
+      "lines": [1807, 1809],
+      "sha256": "86247bc734f6d4ad9da4e7a1e86c1724a1424c8446b4e3364f96e5dd3249a379",
+      "status": "covered",
+      "evidence": [
+        "suite.capabilities",
+        "graph-scope.offers-safe-operations-alone",
+        "nicia.offers-show-alone-brain-key"
+      ]
+    },
+    {
+      "id": "capabilities-presence-means-support",
+      "source": "protocol.lumen.md",
+      "lines": [1817, 1819],
+      "sha256": "3013a23e2d4dd859ca96c48fd7d7911d7dc0b246f3d9b90f66f9247943b89d6f",
+      "exceptions": {
+        "nicia": {
+          "status": "partial",
+          "reason": "Defect: the Nicia capabilities omit the mandatory list member and List answers 501 (src/adapters/nicia.ts:143). The rest of the clause is tested."
+        }
+      },
+      "status": "covered",
+      "evidence": [
+        "suite.capabilities",
+        "suite.unversioned-pin",
+        "http.answers-capability-this-scope-lacks",
+        "graph-scope.offers-safe-operations-alone",
+        "nicia.offers-show-alone-brain-key"
+      ]
+    },
+    {
+      "id": "alias-single-hop",
+      "source": "core.lumen.md",
+      "lines": [67, 69],
+      "sha256": "78e3797ffc6c64256f1a06da432a21848301b89fbd0b07ae72ecf37f4e5ba819",
+      "requires": ["operation:core/create"],
+      "status": "partial",
+      "evidence": ["core-writes.keeps-alias-one-step-from"],
+      "reason": "Writes refuse an alias that names itself, another alias or another scope. No test reads a stored alias at its own ID, keeps a dangling alias without creating its target, or exercises a pin-respecting overlay lookup."
+    },
+    {
+      "id": "core-computed-properties",
+      "source": "core.lumen.md",
+      "lines": [85, 101],
+      "sha256": "afe4406227b3f9d440309ede17edbc5776b0b28423bc6235bf64da8e88b61c06",
+      "status": "partial",
+      "evidence": [
+        "core-writes.fills-creation-defaults-names-authority",
+        "core-writes.refuses-computed-source",
+        "computed.pinned",
+        "computed.reads",
+        "computed.guards",
+        "computed.never-stored"
+      ],
+      "reason": "The response validator of a read whose computed values alone have changed is not tested."
+    },
+    {
+      "id": "core-show-get",
+      "source": "core.lumen.md",
+      "lines": [155, 182],
+      "sha256": "9ee81e9daadd7fb500f6d86ea217b86c1c7217c5b9b24e37db80973e907178ac",
+      "requires": ["operation:core/show"],
+      "status": "partial",
+      "evidence": [
+        "suite.show-media",
+        "suite.validators",
+        "http.refuses-body-cannot-read-or",
+        "http.answers-capability-this-scope-lacks",
+        "http.projects-selection-keeping-id-type",
+        "http.pins-revision-continues-history-through",
+        "selector.applies-omit-after-include-never",
+        "selector.omits-array-elements-by-original"
+      ],
+      "reason": "No test makes a conditional (304) read of a selected representation. Multi-ID show and the GET-only rule bind clients."
+    },
+    {
+      "id": "core-list-selection",
+      "source": "core.lumen.md",
+      "lines": [272, 285],
+      "sha256": "5d9ee9dcba62aa317efc17eaa12697a7138a6d57177343eed9d5c782c133edf8",
+      "requires": ["operation:core/list"],
+      "status": "partial",
+      "evidence": [
+        "suite.call-formats",
+        "http.presents-success-markdown-or-streams",
+        "query-language.matches-absence",
+        "query-language.matches-negation",
+        "query-language.matches-everything-when-empty-requires",
+        "query-language.matches-envelope-member",
+        "suite.list-bounds"
+      ],
+      "reason": "Filters, sort keys applied before the limit and an empty result are tested through a Call. That a Call of core/list excludes retired resources is not."
+    },
+    {
+      "id": "core-list-field-cost",
+      "source": "core.lumen.md",
+      "lines": [287, 301],
+      "sha256": "b872dcc8a83b0f872ade5170d61777b435158cf12cbbffb8f3c4545979e0923f",
+      "requires": ["operation:core/list"],
+      "status": "covered",
+      "evidence": ["suite.list-bounds"]
+    },
+    {
+      "id": "core-list-computed-order",
+      "source": "core.lumen.md",
+      "lines": [303, 307],
+      "sha256": "501a3d55ee181883a28119f1c9c011b40ce5838a6bc50cc86f16cd9742a400c7",
+      "requires": ["operation:core/list"],
+      "status": "covered",
+      "evidence": ["computed.reads"]
+    },
+    {
+      "id": "core-list-limits",
+      "source": "core.lumen.md",
+      "lines": [309, 322],
+      "sha256": "040e12f1e437a196a215bad178afb538adf6d1aed7dcbf4a4c5938183ed08453",
+      "requires": ["operation:core/list"],
+      "status": "partial",
+      "reason": "Negative, fractional and excessive limits are refused before dispatch. An unbounded request whose result exceeds maxLimit is not tested.",
+      "evidence": ["suite.list-bounds"]
+    },
+    {
+      "id": "core-export-binding",
+      "source": "core.lumen.md",
+      "lines": [335, 341],
+      "sha256": "1bb3cdb4a21a99bba92edc236d1dbd6e687359dbf13feef7552bef183cc7c374",
+      "requires": ["operation:core/export"],
+      "status": "covered",
+      "evidence": [
+        "suite.export",
+        "http.streams-whole-backup-that-imports",
+        "http.buffers-limited-segment-behind-link",
+        "suite.export-pages",
+        "suite.bound-operations"
+      ]
+    },
+    {
+      "id": "core-import-binding",
+      "source": "core.lumen.md",
+      "lines": [355, 363],
+      "sha256": "492820b76629f5b91383222e68d96942e1379f738a8dc4c9d54a93794eec0018",
+      "requires": ["operation:core/import"],
+      "status": "covered",
+      "evidence": [
+        "suite.import",
+        "http.streams-whole-backup-that-imports",
+        "import.reports-what-current-state-would",
+        "suite.bound-operations"
+      ]
+    },
+    {
+      "id": "write-scope",
+      "source": "core.lumen.md",
+      "lines": [371, 376],
+      "sha256": "762068512d4c7c1fa0d25b248212c78d219713e8b791b5fe33eeb758b744ca73",
+      "requires": ["operation:core/create"],
+      "status": "partial",
+      "reason": "A target in another scope is refused before dispatch. No test stores a foreign reference in a body.",
+      "evidence": ["suite.write-refusals"]
+    },
+    {
+      "id": "write-atomic",
+      "source": "core.lumen.md",
+      "lines": [378, 396],
+      "sha256": "84b145dc7fd02eb1f8de95e76c1e5d18bb826ae3b844a7ee6e21a67d0e1567eb",
+      "requires": ["operation:core/create"],
+      "status": "partial",
+      "evidence": [
+        "core-writes.commits-all-writes-in-one",
+        "core-writes.commits-nothing-staged-when-declines",
+        "core-writes.refuses-missing-property",
+        "storage.rolls-back-every-effect-frame",
+        "resource-lifecycle.decides-every-state-command-tla",
+        "suite.update-guard"
+      ],
+      "reason": "The order of the not-found, erased, revision and precondition checks is tested only on the pure transition. No Call test refuses a pinned update or delete target or fails a precondition guard."
+    },
+    {
+      "id": "write-guard-limits",
+      "source": "core.lumen.md",
+      "lines": [398, 410],
+      "sha256": "e4c725c3c65bc20f1797c7406dd891c9165e582f5c00c78bf9eef16756678bdd",
+      "requires": ["operation:core/update|operation:core/delete"],
+      "status": "covered",
+      "evidence": [
+        "suite.update-guard",
+        "suite.write-refusals",
+        "suite.unversioned-guard"
+      ]
+    },
+    {
+      "id": "write-type-resolution",
+      "source": "core.lumen.md",
+      "lines": [420, 458],
+      "sha256": "3b7a246ffec8518a04444b123e508addc4809089d8b23536716a26b5abd290f4",
+      "requires": ["operation:core/create"],
+      "status": "partial",
+      "evidence": [
+        "package-installation.reads-prefixed-name",
+        "package-installation.reads-null-authority",
+        "package-installation.reads-registered-media-type",
+        "package-installation.reads-another-authority",
+        "package-installation.refuses-shorthand-two-installed-types",
+        "core-writes.fills-creation-defaults-names-authority",
+        "storage.keeps-every-descriptor-revision-ever"
+      ],
+      "reason": "Resolution is tested on create and in resolveWrittenType. No test covers update-time rules: keeping the stored authority for a literally equal name, re-resolving a changed name, clearing the type with null, or refusing ordinary edits under a removed definition while still allowing delete."
+    },
+    {
+      "id": "write-dispatch",
+      "source": "core.lumen.md",
+      "lines": [460, 487],
+      "sha256": "ff92685b00c3958c06a0fdea3044f2bbbb27903da0b5bab4fb8c136470927135",
       "requires": [
-        "scope.revisionModel=unversioned",
-        "core.create|core.put|core.patch"
+        "operation:core/create|operation:core/update|operation:core/delete"
       ],
-      "status": "gap",
-      "reason": "No unversioned scope here accepts writes."
-    },
-    {
-      "id": "req:authority-server-resolved",
-      "lines": [670, 677],
-      "sha256": "e6791692b29b873b0f3894fe14b2cd5a743753be03949e0764209701d533b37e",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": ["wire.authority"],
-      "reason": "A registered type and supplied authority are tested. A bare Core type path resolves to Core and is refused; no other default authority is installed."
-    },
-    {
-      "id": "req:authority-core-authority-value",
-      "lines": [679, 687],
-      "sha256": "cac6b580871d9f5d20a765428b1f14142f46ea9655041f2eab68a6b90c8a14a1",
-      "status": "covered",
-      "evidence": ["wire.discovery", "wire.intrinsics"]
-    },
-    {
-      "id": "req:authority-reserved-core-types",
-      "lines": [689, 712],
-      "sha256": "1656cb8d391337ba2d0d35b7af9c8421fc4364d4ce4e2ca4d41acced6cb8308e",
-      "requires": ["core.create|core.put|core.patch"],
-      "status": "partial",
-      "evidence": ["wire.authority", "wire.intrinsics"],
-      "reason": "Writes of operation, beadtype/relationship-type and alias, bare or under the Core authority, are refused, the retired channel type is accepted, and the intrinsics are served at their reserved paths. The other reserved paths share the check but are not each exercised."
-    },
-    {
-      "id": "req:authority-ad-hoc-never-core-subtype",
-      "lines": [714, 719],
-      "sha256": "ff4bf75ba390efbf350aedc3c564fd0f8692fc285d66126a805aeac17641e5b6",
-      "requires": ["core.enumerate"],
-      "status": "covered",
-      "evidence": ["wire.authority"]
-    },
-    {
-      "id": "req:provenance-data-not-evidence",
-      "lines": [768, 775],
-      "sha256": "1d6c1d7d4d2433e5196c3dc4dee8353097817ee0c540a812557a7a78f9dd02b1",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": ["storage.trace", "durable-object.reopen"],
-      "reason": "The delete event links the previous revision. No test covers immutable inception and every provenance principal rule."
-    },
-    {
-      "id": "req:principal-display-name-not-identity",
-      "lines": [801, 803],
-      "sha256": "dbb6d0f0d2d3f2647256d0bcdbcf2459c88aea5db6eab4f13ae86380f7a430a0",
-      "requires": ["feature:provenance-principals"],
-      "status": "gap",
-      "reason": "No comparison scenario isolates displayName from principal identity."
-    },
-    {
-      "id": "req:identity-basis-open-union",
-      "lines": [822, 827],
-      "sha256": "bf3bf7a7782c83875fc06d3d8fad732bc353b4f30a7210ec8a13c234c809bb0c",
-      "requires": ["feature:provenance-principals"],
-      "status": "gap",
-      "reason": "Artifact check verifies the unknown-arm lowering. No provider reader test supplies a new identity basis."
-    },
-    {
-      "id": "req:caller-provenance-closed-input",
-      "lines": [847, 857],
-      "sha256": "3ee7c496f3d36ad6152c47f41da2e15f98d2d0483b1181c1126f53ddb6242a83",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:storage-class-export-durable-only",
-      "lines": [901, 906],
-      "sha256": "de6a43d8aaeef75238a4ad2c648e7512777ab35c8e98e9b9b73ad81a612c65b5",
-      "status": "partial",
-      "evidence": ["wire.intrinsics", "wire.discovery"],
-      "reason": "Intrinsic resources are observable. Export and Ephemeral allocation are not offered."
-    },
-    {
-      "id": "req:storage-class-intrinsic-validator-rev",
-      "lines": [908, 919],
-      "sha256": "ba7b9fb758f52fe4d146dfe124afe11d68b7f2f1342e1dec8f5ef9b999be714e",
       "status": "partial",
       "evidence": [
-        "wire.intrinsics",
-        "wire.intrinsic-history",
-        "wire.conditional-get"
+        "core-writes.runs-for-own-type-refinements",
+        "core-writes.checks-what-caller-wrote-before",
+        "package-installation.refuses-register-operation-without-write"
       ],
-      "reason": "Pinned reads and history of an intrinsic are refused, its validator changes with its content and revalidates with 304, and reconfiguration publishes no change. The validator is a stored rev that changes exactly when the content does, not a digest of it; an unversioned scope carries no rev on its intrinsics, so they cannot be revalidated there."
+      "reason": "Only an update registered on the type itself is exercised, through Core and directly. Lookup through ancestry, create and delete registrations, failing closed when the registered operation is unavailable, and a direct upsert without a live target are untested."
     },
     {
-      "id": "req:storage-class-intrinsic-wire-answers",
-      "lines": [921, 927],
-      "sha256": "58988dcf729dc2d8a41f038639fbb425e159067fd3162f48f476296ae9994387",
-      "status": "covered",
-      "evidence": [
-        "wire.intrinsic-history",
-        "wire.conditional-get",
-        "wire.intrinsics"
-      ]
-    },
-    {
-      "id": "req:storage-class-revisions-scope-wide",
-      "lines": [929, 934],
-      "sha256": "b228b1a020c5f168d2e7b39febdfbb1d6c41572e48ae44d31accc039c729e14c",
-      "status": "covered",
-      "evidence": ["wire.discovery", "wire.read", "wire.lifecycle"]
-    },
-    {
-      "id": "req:timestamp-rfc3339",
-      "lines": [946, 948],
-      "sha256": "08e0d8da3ba5571e68d6d8118205c78a34f8bce7b24840e21a61e4ac32f797b0",
-      "status": "gap",
-      "reason": "No provider test asserts uppercase RFC 3339 separators on all wire timestamps."
-    },
-    {
-      "id": "req:duration-iso8601",
-      "lines": [962, 965],
-      "sha256": "d27dcc99507f7bb706f70dcedb0e522a134442970c0ab7714e4a00570febfd35",
-      "status": "gap",
-      "reason": "No value served here carries a Duration."
-    },
-    {
-      "id": "req:integer-no-magnitude-bound",
-      "lines": [1008, 1015],
-      "sha256": "32190115df2f4e1a5425a2eb3eeaf3a57dc3007defb21b317a64792d9440aa9a",
-      "requires": ["core.create|core.put|core.patch"],
-      "status": "covered",
-      "evidence": ["wire.numbers", "wire.number-property"]
-    },
-    {
-      "id": "req:integer-no-exact-decimal",
-      "lines": [1017, 1021],
-      "sha256": "3b8037e6cc1d9d2c168dc3c0376c0ecdb40bd0f9324ffb9b3021455b8355be6d",
-      "status": "gap",
-      "reason": "No implementation installs or is configured with a package."
-    },
-    {
-      "id": "req:rel-relationship-is-resource",
-      "lines": [1044, 1051],
-      "sha256": "4f26df200a5a4b15626210f25924f4c5ce318d18796c863a1c51535031b238fb",
-      "requires": ["feature:relationship-types"],
-      "status": "gap",
-      "reason": "The Brain projection exposes point read records without relationship resources."
-    },
-    {
-      "id": "req:rel-referential-integrity-disposition",
-      "lines": [1053, 1076],
-      "sha256": "a1417b7f356cf0aed401a21f131118d5dd16014ad925347794c9bb8bb0d5511f",
-      "requires": ["feature:relationship-types"],
-      "status": "gap",
-      "reason": "The Brain projection exposes point read records without relationship resources."
-    },
-    {
-      "id": "req:rel-unique-natural-key",
-      "lines": [1078, 1092],
-      "sha256": "bbdf27a0e47be7256313f0a3162b258eae7667cbf287827fd7b38ce148b0c9e4",
-      "requires": ["feature:relationship-types"],
-      "status": "gap",
-      "reason": "The Brain projection exposes point read records without relationship resources."
-    },
-    {
-      "id": "req:alias-stored-bead",
-      "lines": [1140, 1155],
-      "sha256": "cf830c1527f99040b43831b6fe846ca56ac29fe6eae2dc89c1e24139c2504c71",
-      "requires": ["scope.aliases"],
-      "status": "gap",
-      "reason": "The provider does not offer aliases."
-    },
-    {
-      "id": "req:alias-name-is-id",
-      "lines": [1157, 1164],
-      "sha256": "2d3197c1349a0c26015704a8500b5a39cb6802056b8a3b2dad448ad445c53400",
-      "requires": ["scope.aliases"],
-      "status": "gap",
-      "reason": "The provider does not offer aliases."
-    },
-    {
-      "id": "req:alias-overlay-resolves-target",
-      "lines": [1166, 1180],
-      "sha256": "1d50cffcf0e30dc8236f692898f7f793e34d434dd8b47542d09d2a23d44f480a",
-      "requires": ["scope.aliases"],
-      "status": "gap",
-      "reason": "The provider does not offer aliases."
-    },
-    {
-      "id": "req:alias-single-hop",
-      "lines": [1182, 1191],
-      "sha256": "cd81cb88a964ad1f1c3c1918747679f68752059615a90b3d7f105126f71a4308",
-      "requires": ["scope.aliases"],
-      "status": "gap",
-      "reason": "The provider does not offer aliases."
-    },
-    {
-      "id": "req:alias-name-uniqueness",
-      "lines": [1193, 1202],
-      "sha256": "51882d43410c74e0584c0a93983c4a25a912d42e35fe4d530acd570fdffec5de",
-      "requires": ["scope.aliases"],
-      "status": "gap",
-      "reason": "The provider does not offer aliases."
-    },
-    {
-      "id": "req:bead-schema-wire-form",
-      "lines": [1316, 1327],
-      "sha256": "46387bdb57c1463221ec4f26404d80fce50df493a3bcf5cc29d69316e681f625",
-      "requires": ["feature:bead-schemas"],
-      "status": "gap",
-      "reason": "No served resource carries a BeadSchema: Core retired the changefeed descriptor, the one that did."
-    },
-    {
-      "id": "req:bead-schema-closed-union",
-      "lines": [1329, 1336],
-      "sha256": "15720ce2d533e7f21b61a86c4f640ef5c0f78406cf6ee6f5a9a85bc043d1f1cb",
-      "requires": ["feature:bead-schemas"],
-      "status": "gap",
-      "reason": "No served resource carries a BeadSchema: Core retired the changefeed descriptor, the one that did."
-    },
-    {
-      "id": "req:bead-schema-optional-not-nullable",
-      "lines": [1338, 1347],
-      "sha256": "ef61d034438d9afc9a6ef811c7fb6423586a7a3e2a02c57cf00835c8490c6651",
-      "requires": ["feature:bead-schemas"],
-      "status": "gap",
-      "reason": "No served resource carries a BeadSchema: Core retired the changefeed descriptor, the one that did."
-    },
-    {
-      "id": "req:json-schema-source-pinned-resolution",
-      "lines": [1362, 1375],
-      "sha256": "2e14ba75da30b820f301f27b77282fb9f2cec2b0e7209723796ca0edcd2e3ca9",
-      "requires": ["feature:bead-schemas"],
-      "status": "gap",
-      "reason": "No served resource carries a BeadSchema: Core retired the changefeed descriptor, the one that did."
-    },
-    {
-      "id": "req:type-ref-absolute-form",
-      "lines": [1403, 1410],
-      "sha256": "b054b85a957e693563e311f402f8ad79d8b26e3f7489c1e459e53b44ca5c8387",
-      "requires": ["core.enumerate"],
-      "status": "partial",
-      "evidence": ["wire.authority", "graph.pages"],
-      "reason": "Enumerate takes relative and authority-qualified references in is-type, and an authority narrows the match to that authority's type. A reference without an authority names its path under any authority, and the graph scope resolves an authority without a scope against itself. No served descriptor carries a TypeRef."
-    },
-    {
-      "id": "req:type-ref-served-absolute",
-      "lines": [1412, 1426],
-      "sha256": "e50f23f0ef0b51e9babe879a61475721cc0c02f94c694f6c252f58873a008a00",
-      "status": "partial",
-      "evidence": ["graph.resources", "graph.type-schemas"],
-      "reason": "No implementation serves a BeadType, Ref or refines edge. The graph scope names its types document under its absolute scope URL. A versioned scope relays a written authority as written, so a relative one stays relative in its changefeed."
-    },
-    {
-      "id": "req:type-ref-filter-served-form",
-      "lines": [1428, 1436],
-      "sha256": "3d3df6e70b52af5de43f7e61f6b6897defd508e23df0f2fdc01879fde2f94899",
-      "status": "partial",
-      "evidence": ["wire.authority", "graph.pages"],
-      "reason": "is-type references with a local, scope-qualified or URI authority select the served form. No test filters with a compare condition on /authority or a write precondition on it."
-    },
-    {
-      "id": "req:package-member-about-single-place",
-      "lines": [1467, 1474],
-      "sha256": "051e5b8b23e1aa0e583ba8e63a4963064e89af5e30b500e26280c9f344d2dc91",
-      "status": "gap",
-      "reason": "No served member declares an about, and no test checks that a descriptor carries no metadata.about."
-    },
-    {
-      "id": "req:package-member-abstract",
-      "lines": [1476, 1480],
-      "sha256": "c8634209252544a75412e3c34f3ef346bb30f00074ddda6631cea431db5dcc0f",
-      "status": "gap",
-      "reason": "No implementation serves a package member: Core retired the changefeed descriptor, and no BeadType or Operation is reflected."
-    },
-    {
-      "id": "req:package-member-identity-not-ref",
-      "lines": [1482, 1494],
-      "sha256": "ba86aba8fe320e0ce386ef1330dc132abb5773d6bae5c42c56beda1af9d01672",
-      "status": "gap",
-      "reason": "No implementation serves a package member: Core retired the changefeed descriptor, and no BeadType or Operation is reflected."
-    },
-    {
-      "id": "req:package-member-one-namespace",
-      "lines": [1496, 1501],
-      "sha256": "71e5c96102890ffd8654d9f8a1cfde08e425a7ac826605b3d3c6df043790a48f",
-      "status": "gap",
-      "reason": "No implementation serves a package member: Core retired the changefeed descriptor, and no BeadType or Operation is reflected."
-    },
-    {
-      "id": "req:bead-type-single-refinement",
-      "lines": [1530, 1546],
-      "sha256": "67132875a197d46a8c84f5752bd4363d2a8d95a54e7e748487f3e0c96a52e80c",
-      "requires": ["feature:bead-types"],
-      "status": "gap",
-      "reason": "No implementation serves BeadType descriptors; the graph scope publishes its kinds as JSON Schema documents."
-    },
-    {
-      "id": "req:bead-type-relationship-descriptor",
-      "lines": [1548, 1556],
-      "sha256": "1017cd0f7c7b6ba178756221d790eca5a93df80e565c3ea3e40165fb54889b34",
-      "requires": ["feature:bead-types"],
-      "status": "gap",
-      "reason": "No implementation serves BeadType descriptors; the graph scope publishes its kinds as JSON Schema documents."
-    },
-    {
-      "id": "req:relationship-type-inherited-modifiers",
-      "lines": [1593, 1604],
-      "sha256": "93f40a0d1dc5434dcd600484ba83f6289613bc0fe4e102ab800002248b90e2a9",
-      "requires": ["feature:bead-types"],
-      "status": "gap",
-      "reason": "No implementation serves RelationshipType descriptors; the graph scope publishes its edge kinds as JSON Schema documents."
-    },
-    {
-      "id": "req:cursor-carries-selection",
-      "lines": [1649, 1663],
-      "sha256": "d27e9429a95d6724a2d471d540f76414cbf42dd3c95a3363d9143f88e1052a18",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:changes-position",
-      "lines": [1708, 1716],
-      "sha256": "54c2de897d74f1e5f6da665de7dc3762748d86da109753ab98cbd61c5584e37a",
-      "requires": ["core.changes"],
-      "status": "covered",
-      "evidence": [
-        "wire.changes",
-        "wire.changes-limit",
-        "wire.lifecycle",
-        "wire.pagination-trace",
-        "wire.pagination-property"
-      ]
-    },
-    {
-      "id": "req:changes-delivery",
-      "lines": [1718, 1730],
-      "sha256": "9935d78a6de4ac3722b11d28f74cee6604f8a0469eabe378583574b92ff95a75",
-      "requires": ["core.changes"],
+      "id": "write-create",
+      "source": "core.lumen.md",
+      "lines": [513, 518],
+      "sha256": "fb72fe22e5b2af695a692e304cfeabdc8ebb08620256906fd885dce90ad00a5c",
+      "requires": ["operation:core/create"],
       "status": "partial",
       "evidence": [
-        "wire.changes",
-        "wire.changes-batches",
-        "wire.changes-abort",
-        "durable-object.reopen"
+        "suite.call-reply",
+        "suite.call-fault-status",
+        "core-writes.refuses-service-s-own-identities",
+        "core-writes.fills-creation-defaults-names-authority",
+        "suite.round-trip"
       ],
-      "reason": "JSON Lines catch-up through the head observed at the start, Vary, no-store, 406 for every unoffered format and 400 for a malformed position are covered, and a fault after delivery starts cuts the body off. SSE is advertised false, so live delivery and Last-Event-ID are not offered."
+      "reason": "Allocation of an omitted ID is tested. A create at a retired ID is tested only on the pure transition, and one that omits the body is not tested."
     },
     {
-      "id": "req:transport-vary-header",
-      "lines": [1732, 1736],
-      "sha256": "55b28b00b83cdbec37b012195089ec4665aee7984799956d6dff74c496eb42df",
-      "status": "covered",
-      "evidence": ["wire.accept", "wire.changes", "wire.cors-replies"]
-    },
-    {
-      "id": "req:read-request-floor-controls-honored",
-      "lines": [1738, 1743],
-      "sha256": "14cf5737de9c51729f08fd3c61c0eac992a5684ea8645c9a3731d1c3e126cc19",
-      "requires": ["core.enumerate|core.revisions|core.changes"],
+      "id": "write-type-change",
+      "source": "core.lumen.md",
+      "lines": [565, 576],
+      "sha256": "93b3d0c70cf04be8f479cd9ac91a9d67cf310531c826e5d187d93b10aaadbd2f",
+      "requires": ["operation:core/update"],
       "status": "partial",
       "evidence": [
-        "wire.pages",
-        "wire.changes",
-        "wire.changes-limit",
-        "storage.snapshot",
-        "wire.list-limit",
-        "wire.pagination-trace",
-        "wire.pagination-property"
+        "core-writes.refuses-retype-resource-that-links",
+        "core-writes.lets-ordinary-reference-dangle-though"
       ],
-      "reason": "Tests cover page and change log controls and cursor misuse on each offered read. They do not cover every malformed control of every read."
+      "reason": "No test retypes a resource and checks that unmodified properties and metadata survive in one successor revision validated against the destination type, or rejects an edit that breaks an explicit schema reference target."
     },
     {
-      "id": "req:operation-effect-markers",
-      "lines": [1785, 1789],
-      "sha256": "1c06f4004ae44e00a3317d4bd75a5cea692440a5f735af3c7444456fe17b1f07",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:operation-is-resource",
-      "lines": [1791, 1799],
-      "sha256": "091e43029e3295663b630c2011fd6df092c01ec9ea4ba5a4fd79b750628d5352",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:reply-outcome-from-signature",
-      "lines": [1899, 1905],
-      "sha256": "bd8037dd87d7da4aeb26a6136c0ba158bd5f121a9d02c6b8eae6f2128350f193",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:outcome-open-non-domain-arms",
-      "lines": [1940, 1947],
-      "sha256": "c57bb7cbfd1b5992ca34d028e1e2277c9848620b769e1053f674f736cd306250",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:outcome-present-means-settled",
-      "lines": [1949, 1953],
-      "sha256": "1b22d45620ad1520f7a85a4f15e20965bcbda3f76789c9dd4ebebd154af1099d",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:outcome-internally-tagged",
-      "lines": [1955, 1962],
-      "sha256": "bcd8bd6f7b1c96f2f8c779a07096b9a2aee1a960e5438d96012c123f9834298f",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:problem-rfc9457-members",
-      "lines": [2004, 2010],
-      "sha256": "af54b38b9f329c611566dfe5a16d56dd5afb8cea62a061aad6aa78963644cdcd",
+      "id": "write-edit",
+      "source": "core.lumen.md",
+      "lines": [578, 608],
+      "sha256": "8992ba1ea88ba09168fe755810ef91538a7a1f613ef5841a5dd76b0f2de78f44",
+      "requires": ["operation:core/update"],
       "status": "partial",
       "evidence": [
-        "wire.read",
-        "wire.unoffered",
-        "wire.pages",
-        "wire.put",
-        "wire.patch"
+        "edits.replaces-merges-whole-top-level",
+        "edits.merges-into-absent-value-only",
+        "edits.puts-back-service-s-members",
+        "edits.refuses-caller-who-assigns-one",
+        "edits.applies-all-operations-or-none",
+        "core-writes.checks-what-caller-wrote-before",
+        "core-writes.refuses-member-only-service-writes",
+        "suite.update-guard",
+        "graph-scope.writes-application-records"
       ],
-      "reason": "Selected faults assert the standard Problem members and BDP extensions."
+      "reason": "Edit semantics are tested on applyEdit directly. Through a Call, no test refuses a managed-field assignment on revival, an edit addressing a computed property on update, or final metadata that is not a record."
     },
     {
-      "id": "req:problem-fault-out-of-band",
-      "lines": [2012, 2019],
-      "sha256": "2c021031e562552fe6600e69924036371a91f949e20d510e9af637f9c39a38d4",
+      "id": "write-upsert",
+      "source": "core.lumen.md",
+      "lines": [610, 634],
+      "sha256": "d5da5aefb79630dff5ffdbdbd05312193772381fd6f367b5d9cca2e59ae2a8a1",
+      "requires": ["operation:core/update"],
       "status": "partial",
       "evidence": [
-        "wire.read",
-        "wire.unoffered",
-        "wire.pages",
-        "wire.patch",
-        "wire.lifecycle"
+        "import.round-trips-whole-history-deletions",
+        "resource-lifecycle.decides-every-state-command-tla",
+        "resource-lifecycle.carries-resource-each-transition-starts",
+        "suite.write-refusals"
       ],
-      "reason": "Selected success and fault responses are checked; the reachable cases are broader."
+      "reason": "Untested through a Call: ifAbsent on a live target, a typeless upsert, JSON Patch without a live target, and a revival's inception, createdAt and cleared state."
     },
     {
-      "id": "req:problem-http-status-governs",
-      "lines": [2021, 2025],
-      "sha256": "d33a5c307660e93ad80847db2b32ff16e7961c48a881aa2fb4833db99b9c0be1",
+      "id": "write-delete",
+      "source": "core.lumen.md",
+      "lines": [675, 696],
+      "sha256": "1d8466946b252b18e66e6e0cd86320ab7d88795727e3bd32328722811940aa24",
+      "requires": ["operation:core/delete"],
       "status": "partial",
       "evidence": [
-        "wire.read",
-        "wire.unoffered",
-        "wire.pages",
-        "wire.put",
-        "wire.patch"
+        "core-writes.restricts-retirement-while-incoming-link",
+        "package-installation.refuses-relationship-with-cascading-delete",
+        "suite.tombstone",
+        "annotation.cascade",
+        "annotation.restricted-cascade",
+        "annotation.limit",
+        "graph-scope.follows-delete-policy"
       ],
-      "reason": "Selected fault statuses are compared with Problem.status."
+      "reason": "Deletion policy belongs to the built-in packages, and none of their types registers a delete, so running one once per resource is not exercised. Per-resource permission to delete does not exist here."
     },
     {
-      "id": "req:call-named-arguments",
-      "lines": [2070, 2082],
-      "sha256": "35a28ad35d84e8eaf18cb3e0427126c24284e7ae17117fa68eb22e259e7c4068",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-dispatch-rule",
-      "lines": [2084, 2091],
-      "sha256": "b86f8bdeee97b7a5c84d9d09b49f2e3c7a939d626dbc24be08ebc1fdb7177b9b",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-addressed-by-path",
-      "lines": [2093, 2104],
-      "sha256": "2aed8c475903fac3968429e8137a94221e2bcfef9dbd0c5c8436ce612f38d157",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-success-always-200",
-      "lines": [2106, 2113],
-      "sha256": "7e28e842a51a0da444079449b94c46d1dd3794b4920f9175258b038d4da38527",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-credential-terminates",
-      "lines": [2115, 2122],
-      "sha256": "933217f5ff6fa76dca365a04ae3ebfdf9451e86de628fbf9ba74e3bf3125b162",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-sequence-signature",
-      "lines": [2124, 2132],
-      "sha256": "4dd71da5c09fadc2fbf3cea78e823dfb68da81789aa8f61e8d857b009d8b7af2",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-format-selection",
-      "lines": [2134, 2144],
-      "sha256": "827ceb6eef45c63b80d4eaaf59012c3655fb0e27f8c14b82ac4bf0e0a2490789",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-stream-settlement",
-      "lines": [2146, 2171],
-      "sha256": "8ecde90459a19fc23d84b2f1d88ccdde203ee4f90c2e4a7828d0f7bb972ba252",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:call-stream-retry",
-      "lines": [2173, 2178],
-      "sha256": "17dce1bb7baf2a8c748c8c5983ccb63256573d6ea202d9e19cfbdd7efefa4616",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:create-closed-input",
-      "lines": [2346, 2358],
-      "sha256": "06b06b9d4c19b42ea7d2e5e07dedf38b6671c668969784aaa37ec94f37f86829",
-      "requires": ["core.create"],
-      "status": "covered",
-      "evidence": ["wire.create-input"]
-    },
-    {
-      "id": "req:create-idempotency-key",
-      "lines": [2360, 2369],
-      "sha256": "6877adef6185e4e182591c402c5ccefefd609ddcfc482a1540192ccbddeb6ebd",
-      "requires": ["core.create"],
-      "status": "covered",
-      "evidence": [
-        "wire.create",
-        "storage.trace",
-        "durable-object.reopen",
-        "storage.race-property",
-        "pglite.single-instance"
-      ]
-    },
-    {
-      "id": "req:put-full-state-replace",
-      "lines": [2456, 2458],
-      "sha256": "005b076df3f032315a8ba98351660ead3631c6d9865163180293051c2cfb8605",
-      "requires": ["core.put"],
-      "status": "gap",
-      "reason": "No test replaces a multi-member body and checks removal of a member absent in the next full state."
-    },
-    {
-      "id": "req:put-no-change-no-revision",
-      "lines": [2460, 2463],
-      "sha256": "1a85283857e5a869c3f78cf848742d8a99c0ec84cfeaf84ed67421a70bae0e70",
-      "requires": ["core.put"],
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace"],
-      "reason": "ETag, transaction and feed witnesses cover no-ops. No test asserts provenance directly after an unchanged PUT."
-    },
-    {
-      "id": "req:put-closed-input",
-      "lines": [2465, 2477],
-      "sha256": "6106dbd75b2e0c0adc05762c42918186fbb3ebb0e4a03906f420a1fc70604acd",
-      "requires": ["core.put"],
-      "status": "partial",
-      "evidence": ["wire.put"],
-      "reason": "Server-managed members are stripped. A dedicated test for requestedId on PUT is missing."
-    },
-    {
-      "id": "req:put-guards-on-request-line",
-      "lines": [2479, 2501],
-      "sha256": "9f5566119779ff36d234aec989d42a528bb2956ac469998fd39092c587b931c5",
-      "requires": ["core.put"],
+      "id": "write-preview",
+      "source": "core.lumen.md",
+      "lines": [698, 711],
+      "sha256": "aaa9954a9215d666c965ecf5f2a661d0ee40bda42054afeecbfe1921dc02a0fd",
+      "requires": ["operation:core/delete"],
       "status": "partial",
       "evidence": [
-        "wire.put",
-        "storage.guards",
-        "storage.trace",
-        "storage.race-property",
-        "pglite.single-instance"
+        "core-writes.restricts-retirement-while-incoming-link",
+        "suite.tombstone",
+        "annotation.cascade",
+        "annotation.restricted-cascade",
+        "annotation.limit",
+        "suite.annotations"
       ],
-      "reason": "Body-form spill and oversized guard refusal are outside these witnesses."
+      "reason": "A preview with cascade consent, and guards on a preview, are not tested."
     },
     {
-      "id": "req:put-revive",
-      "lines": [2503, 2520],
-      "sha256": "023764a6a4dbdb7ec1ee307b98752c3d0bc27fcf8a3c4c1be5d1d13576486b44",
-      "requires": ["core.put"],
-      "status": "partial",
-      "evidence": ["wire.put", "wire.lifecycle"],
-      "reason": "revive is advertised false: a revive is refused 400, revive=false is an ordinary put, and a put on a deleted id faults 410. Reviving is not offered."
-    },
-    {
-      "id": "req:patch-test-failure-precondition",
-      "lines": [2580, 2585],
-      "sha256": "cb752e07b5a3327e3e0c5842cdcfef2a8e693353200d098f4f105be7663eeb57",
-      "requires": ["core.patch"],
-      "status": "covered",
-      "evidence": ["wire.patch"]
-    },
-    {
-      "id": "req:patch-non-settable-protected",
-      "lines": [2587, 2599],
-      "sha256": "8dc53d0a705c5eef3732a22c9a4b34a0900487f917f33ad0577869132afe6c5c",
-      "requires": ["core.patch"],
-      "status": "partial",
-      "evidence": ["storage.patch"],
-      "reason": "Covers a forbidden from pointer and rollback. No installed schema declares a nested non-settable member, so the ancestor rule reduces to the root and envelope paths, and no exhaustive matrix over every operation and protected path is mapped."
-    },
-    {
-      "id": "req:delete-result-wire-body",
-      "lines": [2682, 2688],
-      "sha256": "e7b2bb7a15e0a7c4cf644f33418ec56450c628a96f157702c0ca6ee35e6b83f9",
-      "requires": ["core.delete"],
-      "status": "covered",
-      "evidence": ["wire.delete"]
-    },
-    {
-      "id": "req:delete-not-erasure",
-      "lines": [2690, 2699],
-      "sha256": "50ce3c7acecd108934bb57628a277ffb60e38a9c326f681f324d7da77c772feb",
-      "requires": ["core.delete"],
-      "status": "partial",
-      "evidence": ["storage.trace", "durable-object.reopen"],
-      "reason": "Retirement keeps ID and immutable tombstone history, and connects previousRevision. Cascade is unadvertised."
-    },
-    {
-      "id": "req:delete-id-reuse-by-id-model",
-      "lines": [2701, 2707],
-      "sha256": "dfadbdd9add8332206a9734670184d8a8fdccb047ac96495d53580e8029986e2",
-      "requires": ["core.delete"],
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace"],
-      "reason": "SQLite retirement and rejected claims are covered. No reusable write or reference resolution is exercised."
-    },
-    {
-      "id": "req:delete-idempotent-existing-only",
-      "lines": [2709, 2723],
-      "sha256": "ccbcd3e690160fcf763529fcb86f397242811081962fa8ca4599f7a226ef8937",
-      "requires": ["core.delete"],
-      "status": "covered",
-      "evidence": ["storage.trace", "durable-object.reopen"]
-    },
-    {
-      "id": "req:delete-idempotency-unconditional",
-      "lines": [2725, 2737],
-      "sha256": "4d9d3e3f0607e61126957bfee0bbab501073462891907f9107b7d4846277af34",
-      "requires": ["core.delete"],
-      "status": "covered",
-      "evidence": ["storage.trace"]
-    },
-    {
-      "id": "req:delete-retired-target-write-gone",
-      "lines": [2739, 2751],
-      "sha256": "d31fc7a3722f82f8c214dd91c701193957758b5eb1e950488aba84952f6fd79a",
-      "requires": ["core.delete"],
-      "status": "covered",
-      "evidence": ["storage.trace", "wire.lifecycle"]
-    },
-    {
-      "id": "req:delete-dangle-references-dangle",
-      "lines": [2753, 2762],
-      "sha256": "a626dcd5f5aaf061484e56fe4bdee3580767b3851e3131eb70b8306bc211eadb",
-      "requires": ["core.delete"],
-      "status": "partial",
-      "evidence": ["storage.trace", "durable-object.reopen"],
-      "reason": "A directly pinned prior revision is still resolvable. There is no explicit structural dependency test."
-    },
-    {
-      "id": "req:delete-cascade-reaps-or-restricts",
-      "lines": [2764, 2780],
-      "sha256": "e59aa3d45a69681aaea4f8e4b06d6494e289a622980fd0fca240f87567b4c2c9",
-      "requires": ["core.delete"],
-      "status": "gap",
-      "reason": "Cascade is unadvertised, but the required invalid-parameter response to cascade=true has no mapped executable check."
-    },
-    {
-      "id": "req:delete-dry-run-preview",
-      "lines": [2782, 2789],
-      "sha256": "d0f26fac93992c5387ff48b74dab356b105b2fa8bfef61a438aee9cb7f907109",
-      "requires": ["core.delete"],
-      "status": "covered",
-      "evidence": ["wire.delete", "storage.trace", "storage.trace-property"]
-    },
-    {
-      "id": "req:enumerate-continuation",
-      "lines": [2869, 2879],
-      "sha256": "44c7d368902f665b000cf416dc1c27c260341a2d295855248cfe9831a07e3a08",
-      "requires": ["core.enumerate"],
-      "status": "partial",
-      "evidence": [
-        "wire.pages",
-        "wire.selector-pages",
-        "wire.pagination-trace",
-        "wire.pagination-property",
-        "storage.snapshot",
-        "graph.cursor"
-      ],
-      "reason": "A cursor is bound to the route, the target, the filter and the projection; a page continues at its own URL, with after alone or the selection repeated; a mismatched selection, a nonpositive limit and a malformed cursor are refused 400; pages are not stored. On versioned stores a continuation holds the cut of its first page across intervening writes, as the Pagination trace checks. The cursor is not bound to the caller: authorization is an opaque decision on each request, with no per-caller view to bind it to. Cursors do not expire, so 410 does not arise. The unversioned graph scope pages current state, so a change between pages can move a delivered position."
-    },
-    {
-      "id": "req:enumerate-current-members",
-      "lines": [2881, 2886],
-      "sha256": "5038890626e89defacf4762410207177cce5c3785bde0dd6c323fb68230e2529",
-      "requires": ["core.enumerate"],
-      "status": "covered",
-      "evidence": [
-        "wire.pagination-trace",
-        "wire.pagination-property",
-        "graph.pages"
-      ]
-    },
-    {
-      "id": "req:enumerate-computed-members-filterable",
-      "lines": [2888, 2894],
-      "sha256": "0d003e416e59233b96e5284692c66c5efc19809cbe24ea25c7626e1179636107",
-      "requires": ["core.enumerate"],
-      "status": "gap",
-      "reason": "No hosted schema declares a computed member."
-    },
-    {
-      "id": "req:enumerate-select-unsupported-faults",
-      "lines": [2896, 2899],
-      "sha256": "b6c7c24c11cb12d6d90f9adee3678bf174be4054f60c65c722cafc74c7f269e7",
-      "requires": ["core.enumerate.selector=false"],
-      "status": "gap",
-      "reason": "Every implementation here advertises enumerate selectors."
-    },
-    {
-      "id": "req:revisions-continuation",
-      "lines": [2960, 2966],
-      "sha256": "3acdf63652618b2ca42da7aa934e40043e3a13cc4becd941d4b4c37bcdd1337d",
-      "requires": ["core.revisions"],
-      "status": "partial",
-      "evidence": [
-        "wire.pages",
-        "wire.pagination-trace",
-        "wire.pagination-property",
-        "storage.snapshot"
-      ],
-      "reason": "History continues at its own URL, oldest first, with the cut of its first page, including with after alone, and a cursor from another read is refused. No test continues a projected history. The cursor is not bound to the caller: authorization is an opaque decision on each request, with no per-caller view to bind it to."
-    },
-    {
-      "id": "req:selector-query-encoding",
-      "lines": [2986, 2993],
-      "sha256": "fb62a24c6b8d3e3e89ab95feae4ef01a24f206d838a8232e69177f01a862ea9f",
-      "status": "covered",
-      "evidence": ["wire.selector", "wire.selector-pages"]
-    },
-    {
-      "id": "req:selector-combine-rules",
-      "lines": [2995, 3007],
-      "sha256": "39b195cf87e7f028496e16a0f698de8d3dfb5fb7634b239c18eebfd5aeebae5d",
-      "status": "partial",
-      "evidence": ["wire.selector", "wire.selector-pages"],
-      "reason": "Include then omit, absent pointers, refused expansion and the two exclusive encodings are checked on show, enumerate and revisions. Array compaction is checked only in unit tests of the shared projection, since no sample body holds an array."
-    },
-    {
-      "id": "req:selector-expand-name-by-scope",
-      "lines": [3009, 3018],
-      "sha256": "36f8cde6334b4a8e206be3f9189c9a4a8db756e1dd46d59332caa42ac3214bb4",
-      "status": "partial",
-      "evidence": ["wire.selector", "wire.selector-pages"],
-      "reason": "Every expand name is refused 400, unknown and unexpandable alike: authority, the one name these scopes know, is never local. No hosted type declares a reference member."
-    },
-    {
-      "id": "req:envelope-body-form-spill",
-      "lines": [3090, 3098],
-      "sha256": "23e23539a364f5846d0c45bad6b518496a01cab1edfa2e8ee9da2e6e5f0097d9",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "gap",
-      "reason": "Body-form spill is unadvertised; no test reaches the over-budget guard refusal."
-    },
-    {
-      "id": "req:list-condition-field-path-array",
-      "lines": [3145, 3151],
-      "sha256": "ebd9189321a229f0097dadce7a008f5edc64aa58e2c9e414f135c7f935e246fe",
-      "requires": ["core.enumerate"],
-      "status": "partial",
-      "evidence": ["wire.pages", "storage.snapshot", "graph.pages"],
-      "reason": "Tests address envelope and body paths as arrays. The full closed root set is not traversed."
-    },
-    {
-      "id": "req:list-condition-absence-operator-keyed",
-      "lines": [3153, 3165],
-      "sha256": "ae7b24e8e502a1664d5610e88dcbb32d776d5aea69f4c6b8b0513ca8e95bf992",
-      "requires": ["core.enumerate"],
-      "status": "partial",
-      "evidence": [
-        "wire.pages",
-        "storage.snapshot",
-        "wire.pagination-trace",
-        "graph.pages"
-      ],
-      "reason": "A non-envelope root and an empty path are refused and absent members do not match. No test checks every envelope root."
-    },
-    {
-      "id": "req:list-condition-not-matches-absence",
-      "lines": [3167, 3175],
-      "sha256": "340f59fd75fcad52b4d50712ab20d9206bf94f504e9087273a8d89bc9d0b3909",
-      "status": "gap",
-      "reason": "The optional not condition is not advertised, and a filter carrying one is refused 400 invalid-parameter."
-    },
-    {
-      "id": "req:list-condition-internally-tagged",
-      "lines": [3177, 3190],
-      "sha256": "c794bff14e0285cd1ee8994c850b24e708500cf0183c8d5fefb126ddaee0014a",
-      "requires": ["core.enumerate"],
-      "status": "covered",
-      "evidence": ["wire.pages", "wire.comparison"]
-    },
-    {
-      "id": "req:list-condition-sort-query-json",
-      "lines": [3192, 3198],
-      "sha256": "186b3b6920f914ff2ecc0ee8dab6567932ff43d3b49e4ef0f4e402d5e9d13d9b",
-      "requires": ["core.enumerate.sort=true"],
-      "status": "gap",
-      "reason": "No implementation offers sort."
-    },
-    {
-      "id": "req:list-condition-json-type-comparison",
-      "lines": [3200, 3216],
-      "sha256": "0aad887cf19af8469c39fb21af71083fa5e683c4fb1d12800b02e17401abf900",
-      "requires": ["core.enumerate"],
-      "status": "partial",
-      "evidence": ["wire.comparison"],
-      "reason": "eq, ne, in and the ordering operators are checked across every JSON type. Sort is not offered, so its total order is not exercised."
-    },
-    {
-      "id": "req:sort-key-missing-sorts-first",
-      "lines": [3243, 3252],
-      "sha256": "0f041cbe0e1e567abb5773b0e6738c0401a2bb4fe884cee8da1adb8b0ff82829",
-      "requires": ["core.enumerate.sort=true"],
-      "status": "gap",
-      "reason": "The provider does not offer sort."
-    },
-    {
-      "id": "req:change-event-one-per-resource-commit",
-      "lines": [3294, 3305],
-      "sha256": "975389f61f9e8c9e2a9654dca0cd8d26871613179824e08eecde9965d323b049",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
-      "reason": "Ordinary local commits are evidenced. The scope does not expose replication."
-    },
-    {
-      "id": "req:change-event-call-frames-unsafe-only",
-      "lines": [3307, 3315],
-      "sha256": "6b26199171e7fc70396f1f2b112e7bd1124644eee83afad10139f611bf14f9d4",
-      "requires": ["core.call"],
-      "status": "gap",
-      "reason": "The provider does not offer Call."
-    },
-    {
-      "id": "req:export-change-position",
-      "lines": [3472, 3485],
-      "sha256": "97f43a53e896d50a7b0aa1bef19465e2495a38a9ca159082845a1d30d16427f9",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:export-begin-filtered-projected-flags",
-      "lines": [3487, 3494],
-      "sha256": "561fde3edf94f054b3d66b84a3392ae77b5a38fc68357d9f37a9d0f0531861f1",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:export-end-required",
-      "lines": [3512, 3518],
-      "sha256": "b7f20f384a10bb3282135905053bbb772a81250076bc96e46e1e9fe950e129a4",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:export-end-count-checked",
-      "lines": [3520, 3524],
-      "sha256": "b9615cbb2abfa44987ed1eccbb82e798ea782ce09f0afc0921bfee403dd818d5",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:export-honors-after-and-limit",
-      "lines": [3591, 3597],
-      "sha256": "3879621dc5fb37563efa3b59f5d40ab87fc47e200d07633d8a922438d15b3f35",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:export-history-unfiltered",
-      "lines": [3599, 3606],
-      "sha256": "194eaccffeb4574e32d130c6b717b0a37176846203af4f09e18aaeb370c506ae",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:export-select-advertised",
-      "lines": [3608, 3614],
-      "sha256": "de83b98333b08453e929e1aed4eaf4fc18212c5dc78ecc97228f13e7aad5cd8d",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:export-chunk-framing",
-      "lines": [3616, 3626],
-      "sha256": "0f28891b9ba6149989bba3703d7da2d19d639f2aa72b10df0eda30190adbeb63",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "req:import-conflict-keyed-by-ordinal",
-      "lines": [3664, 3670],
-      "sha256": "8d32b84d6534597496792798fa1799870ca8fe22fb57f0a101f08fe58da06773",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-bulk-write",
-      "lines": [3824, 3827],
-      "sha256": "e721603a203977dc11788bc29be7b0914e2fb1d14d72f22bd446a5123f4029ca",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-refuses-projected",
-      "lines": [3829, 3834],
-      "sha256": "d8fc612bafedab3408a67fd2616fa0a0dcc47e75288cef89aafffca3ca447549",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-never-deletes-absent",
-      "lines": [3836, 3839],
-      "sha256": "d698fa9bc0dcc8d829ed6456c2bc184c56ea8890a6d056f8f64322b65574ed39",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-resumable-ordinals",
-      "lines": [3841, 3852],
-      "sha256": "021f2b154ac7aefd01b7499f8db3c546d5efd167c9a40100ec9f9763fda60cc9",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-retired-target-conflicted",
-      "lines": [3854, 3866],
-      "sha256": "0e9890a17dc1cb9bfb92f47a8ca88a19b6d1c862f1d94704d376481f06174eb2",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-two-idempotencies",
-      "lines": [3868, 3874],
-      "sha256": "126b9f9a2038e6e0ed05edc83afda798c8a11d036c9d04a330a99839e3a3e4c2",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-backpressure-not-error",
-      "lines": [3876, 3882],
-      "sha256": "fabaf417eb052750293b94ae04927e6e32e723c4e785afbea13d5c5799c20dbb",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-caller-driven",
-      "lines": [3884, 3888],
-      "sha256": "1972f0c07773e0bd2c52a058c17ff3372c677cec56a5e08115f4431670761a74",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:import-tombstone-record-minted",
-      "lines": [3890, 3897],
-      "sha256": "0f04e048586b63047d3e12dd974ff7692a1574145e6ba8aa9ad68a9797ef4057",
-      "requires": ["core.import"],
-      "status": "gap",
-      "reason": "The provider does not offer Import."
-    },
-    {
-      "id": "req:service-descriptor-floor-routes",
-      "lines": [3959, 3963],
-      "sha256": "d4e36195af76d81d4effbd51a0996d63c96693a623344f19874737cbbdba2658",
-      "status": "covered",
-      "evidence": ["wire.discovery", "wire.open-discovery"]
-    },
-    {
-      "id": "req:service-links-relations",
-      "lines": [3997, 4010],
-      "sha256": "5a22a7de1759a94f9947c5909f08028c56ed58773c9078dcd2cc613fa52ec352",
-      "status": "partial",
-      "evidence": ["wire.discovery"],
-      "reason": "service-meta, the changes extension relation at -/changes and the OpenAPI service-desc Link with its media type are served and checked. The OpenAPI description served is Core's own, so it also describes the primitives a scope here does not offer."
-    },
-    {
-      "id": "req:capabilities-presence-means-support",
-      "lines": [4030, 4035],
-      "sha256": "2e59e402bc7c711cdf86e26069319dddd5b3f79b917bb1d915a19e6a4faa9035",
-      "status": "covered",
-      "evidence": ["wire.discovery"]
-    },
-    {
-      "id": "req:capabilities-served-as-rep",
-      "lines": [4037, 4041],
-      "sha256": "7c451c7fdd6c1985037333169275aed019866598579c0a02436bde7f66226f5e",
-      "status": "covered",
-      "evidence": ["wire.discovery"]
-    },
-    {
-      "id": "req:core-capabilities-govern-behaviour",
-      "lines": [4081, 4087],
-      "sha256": "8ba7be8e4db8b72df7ad550c9544769ab3cb6916ec6412176ce887f0ced4032a",
-      "status": "partial",
-      "evidence": [
-        "wire.discovery",
-        "wire.unoffered",
-        "wire.pages",
-        "wire.list-limit",
-        "wire.pagination-trace",
-        "nicia.pinned-refusal"
-      ],
-      "reason": "Absent primitives and selected false options are refused as advertised; not every advertised limit and option is exercised."
-    },
-    {
-      "id": "req:scope-capabilities-versioned-requires-permanent",
-      "lines": [4117, 4129],
-      "sha256": "cd26e989f4f0c41e9ace2312973d1f2a9a9f189b0704dd89e05b1a08328f440c",
-      "status": "partial",
-      "evidence": ["wire.discovery"],
-      "reason": "Each scope advertises an allowed pair. No test exercises every forbidden combination."
-    },
-    {
-      "id": "req:revision-model-versioned-or-unversioned",
-      "lines": [4151, 4160],
-      "sha256": "5da285d38145dfb14752a9b777dd212feda767b8c27ba384c697741991e3ef96",
-      "status": "covered",
-      "evidence": [
-        "wire.discovery",
-        "wire.read",
-        "wire.lifecycle",
-        "storage.trace",
-        "durable-object.reopen",
-        "nicia.pinned-refusal"
-      ]
-    },
-    {
-      "id": "req:id-model-permanent-or-reusable",
-      "lines": [4173, 4190],
-      "sha256": "19f177fbbf1f624a1354977b90a097d014860e2cd61eeb0cb4eb2e42226f687a",
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "wire.delete", "storage.trace"],
-      "reason": "Permanent retirement and rejected claims are covered. No reusable write or reference resolution is exercised.",
-      "exceptions": {
-        "nicia": {
-          "status": "gap",
-          "reason": "Retiring and reallocating an identity needs the Brain to retire a record, which the fixture does not."
-        },
-        "graph": {
-          "status": "gap",
-          "reason": "The scope retires nothing itself, and no check deletes a node and reads its identity again."
-        }
-      }
-    },
-    {
-      "id": "req:id-model-declared-not-inferred",
-      "lines": [4192, 4198],
-      "sha256": "c07d69ad43f5aeb69cd704defe07bc36011c89f6e686c6ccb75c43733e542dcb",
-      "status": "covered",
-      "evidence": ["wire.discovery", "storage.trace"]
-    },
-    {
-      "id": "req:id-model-reusable-delete-precondition",
-      "lines": [4200, 4211],
-      "sha256": "17813574d9f3f204b1976e819678de76cff12bc19e34fd4f4defd762cdd3faba",
-      "requires": ["scope.idModel=reusable", "core.delete"],
-      "status": "gap",
-      "reason": "The provider does not offer writes."
-    },
-    {
-      "id": "req:condition-kind-kebab-wire",
-      "lines": [4259, 4264],
-      "sha256": "8d9ac027a7bc32d5e0685d0dce8776f1a0fb91832c207cf210a8d58250075171",
-      "requires": ["core.enumerate"],
-      "status": "covered",
-      "evidence": ["wire.discovery", "wire.pages"]
-    },
-    {
-      "id": "lumen:enumerate:sort-option",
-      "lines": [2864, 2865],
-      "sha256": "d829a6501f4b2e9ef585c38e1c38e30a055b3a47156c6a68c8ea6dff04bb92fb",
-      "requires": ["core.enumerate"],
-      "status": "covered",
-      "evidence": ["wire.sort-refusal", "wire.pages", "wire.list-limit"]
-    },
-    {
-      "id": "lumen:EnumerateCaps:sort",
-      "lines": [4245, 4246],
-      "sha256": "d75ec449a2340bafa033ee4868d956ff9b1a7312847a292cbb2b8978c1b53913",
-      "requires": ["core.enumerate"],
-      "status": "covered",
-      "evidence": ["wire.sort-refusal"]
-    },
-    {
-      "id": "http:D.1",
-      "lines": [4644, 4662],
-      "sha256": "1b776bfa4de9b01d46bf42c72a3d9b9bd3df294781cc109b67cae1e4c4703cf0",
-      "status": "partial",
-      "evidence": [
-        "wire.fence",
-        "wire.create",
-        "wire.discovery",
-        "wire.read",
-        "wire.unoffered"
-      ],
-      "reason": "Escaped identities, the fence, well-known resources and the route of every unoffered primitive are exercised. Bulk actions are not offered."
-    },
-    {
-      "id": "http:D.2",
-      "lines": [4664, 4675],
-      "sha256": "fbac02fcce5435030f56019364c4beab52e8c70b09193579bd5ba1e9a2364c42",
-      "status": "covered",
-      "evidence": ["wire.discovery", "wire.open-discovery"]
-    },
-    {
-      "id": "http:D.3",
-      "lines": [4677, 4704],
-      "sha256": "fdc60f30f678fc26734cac6172f9951b898196d7c819ffc9a4a40ad4569fe3ae",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": [
-        "wire.put",
-        "storage.guards",
-        "storage.trace",
-        "storage.race-property",
-        "pglite.single-instance"
-      ],
-      "reason": "Body-form spill and oversized guard refusal are outside these witnesses."
-    },
-    {
-      "id": "http:D.4",
-      "lines": [4706, 4722],
-      "sha256": "a8d7cd331f17f7aac11d4301f95a90fa8cee35aef5af6ef4a26640dbe54883fe",
-      "status": "partial",
-      "evidence": ["wire.pages", "wire.put", "wire.selector", "wire.show-only"],
-      "reason": "JSON filter and selector query encodings are tested, and show refuses page and change controls on its query string. Body-form spill and intermediary limits are not part of these cases."
-    },
-    {
-      "id": "http:D.5",
-      "lines": [4724, 4739],
-      "sha256": "c07552f770e3e79dbc4997f346ff6a4a69b27234a6f3b8e6a27b45f239fb8dd3",
-      "status": "covered",
-      "evidence": [
-        "wire.create",
-        "wire.read",
-        "storage.trace",
-        "durable-object.reopen",
-        "wire.request-size"
-      ]
-    },
-    {
-      "id": "http:D.6",
-      "lines": [4741, 4755],
-      "sha256": "5babb7e454485ce1b6a524ee0751817c1598a291817aac75e4bce957494f19d0",
-      "status": "partial",
-      "evidence": [
-        "wire.read",
-        "wire.create",
-        "wire.discovery",
-        "wire.lifecycle",
-        "wire.conditional-get",
-        "wire.accept"
-      ],
-      "reason": "Covers the cause echo, ETags by revision model, create Location, the discovery Link, Vary on every offered read and the transaction absence on a no-op. Alias, spill and export chunking are not offered."
-    },
-    {
-      "id": "http:D.7",
-      "lines": [4757, 4766],
-      "sha256": "3f747bea572b4ebf2d5df7edfdc14e3eb4747b56a996e3fb79519ff156250a3a",
-      "status": "partial",
-      "evidence": [
-        "wire.read",
-        "wire.patch",
-        "wire.pages",
-        "wire.accept",
-        "wire.changes"
-      ],
-      "reason": "JSON reads, JSON Lines change delivery, negotiation and the direct PATCH media type are covered. SSE, export, import, call and spill are not offered."
-    },
-    {
-      "id": "http:D.8",
-      "lines": [4768, 4881],
-      "sha256": "b985b6de5ec1a46f56166fd824e5245b083be79f25532e7d37ac5cb026e0e968",
-      "status": "partial",
-      "evidence": [
-        "wire.read",
-        "wire.unoffered",
-        "wire.put",
-        "wire.pages",
-        "wire.lifecycle"
-      ],
-      "reason": "Selected status clauses are individually mapped below."
-    },
-    {
-      "id": "http:D.9",
-      "lines": [4883, 4896],
-      "sha256": "537cab129b5fde811ca3cf37f9e782339a79ab77a7b227a22663e12fc65cdb9f",
-      "status": "partial",
-      "evidence": ["wire.read", "wire.unoffered", "wire.patch", "wire.pages"],
-      "reason": "Some Problem codes and canonical URIs are asserted. The projection verifies the whole Core code register separately."
-    },
-    {
-      "id": "http:D.10",
-      "lines": [4898, 4949],
-      "sha256": "ef6a520b11ea5236bf2648b3cdad948d2491fae4a853a59d60bc2970697f8ded",
-      "status": "covered",
-      "evidence": [
-        "wire.cors-preflight",
-        "wire.cors-headers",
-        "wire.cors-replies",
-        "wire.open-discovery"
-      ]
-    },
-    {
-      "id": "http:D.8:200",
-      "lines": [4770, 4770],
-      "sha256": "da528af4b0817f5a0cd669f951beadfa8bb20ecf3aa0d2c9735dbe8cc30ae93e",
-      "status": "partial",
-      "evidence": ["wire.read", "wire.pages", "wire.changes", "wire.lifecycle"],
-      "reason": "Covers the reads, writes and change delivery that are offered; Call is not offered."
-    },
-    {
-      "id": "http:D.8:201",
-      "lines": [4771, 4771],
-      "sha256": "bacae84c149f84139a10f06e774d578c5f81cdfa7110cc89ac52eae5132d04cf",
-      "requires": ["core.create"],
-      "status": "covered",
-      "evidence": ["wire.create"]
-    },
-    {
-      "id": "http:D.8:400",
-      "lines": [4777, 4804],
-      "sha256": "e182f591765b47ac14a05e2b08ae4f645c9512b8d758b6752f51a044ce1272c3",
-      "status": "partial",
-      "evidence": [
-        "wire.read",
-        "wire.selector",
-        "wire.pages",
-        "wire.patch",
-        "wire.create-input",
-        "wire.numbers",
-        "wire.json-depth",
-        "wire.id-length"
-      ],
-      "reason": "Only selected bodies, sub-options and guard faults are covered."
-    },
-    {
-      "id": "http:D.8:409",
-      "lines": [4818, 4819],
-      "sha256": "133524c0f9284c572df207cb4a046c74ed5074a9e40fdd4c3da592c57d1a69a8",
-      "requires": ["core.create|core.put"],
-      "status": "partial",
-      "evidence": ["wire.put", "storage.guards", "storage.trace"],
-      "reason": "Identity collisions are tested. Call failure and structural integrity conflicts are not offered."
-    },
-    {
-      "id": "http:D.8:412",
-      "lines": [4820, 4822],
-      "sha256": "634446d407291af6dc5ebb6cd12fa104b6ff6f8d70ca1f66141414a64bf313e1",
-      "requires": ["core.put|core.patch|core.delete"],
-      "status": "covered",
-      "evidence": ["wire.put", "storage.race-property", "storage.trace"]
-    },
-    {
-      "id": "http:D.8:413",
-      "lines": [4823, 4828],
-      "sha256": "69db29a648e5a55b4e22a2a3555ef2b9536d74cebc5b90bab41e2ff16c9ac89f",
-      "requires": ["core.put|core.create|core.patch"],
-      "status": "covered",
-      "evidence": ["wire.request-size"]
-    },
-    {
-      "id": "http:D.8:414",
-      "lines": [4829, 4834],
-      "sha256": "465a6bcf93cb0e5e149e2547867b79e6003abf5ec0241a71fecba3ee5485a4d4",
-      "status": "outside",
-      "reason": "The rule concerns intermediary URL limits. This authority does not own them."
-    },
-    {
-      "id": "http:D.8:415",
-      "lines": [4840, 4843],
-      "sha256": "3a554e39157004e1070ec431cbf469b863b232f7fc4898176c1171d583195577",
-      "requires": ["core.patch"],
-      "status": "covered",
-      "evidence": ["wire.patch"]
-    },
-    {
-      "id": "http:D.8:404",
-      "lines": [4844, 4844],
-      "sha256": "6dcc382c8d69f791f1bf03f5ff781cb8b3c454e78168ed64cd96588fc5d82f1c",
-      "status": "covered",
-      "evidence": ["wire.read", "wire.fence", "storage.trace", "nicia.hidden"]
-    },
-    {
-      "id": "http:D.8:406",
-      "lines": [4845, 4845],
-      "sha256": "a1326116842714c179274ed2c05d8b33eee549a86cf8b88f56b4110d5dff7e02",
-      "status": "covered",
-      "evidence": ["wire.accept", "wire.changes"]
-    },
-    {
-      "id": "http:D.8:405",
-      "lines": [4851, 4852],
-      "sha256": "4d2bed741f1ef5e8bee46ce5ba348b5a230047793883647b4152f4483398221d",
-      "status": "covered",
-      "evidence": ["wire.unoffered", "wire.method-allow"]
-    },
-    {
-      "id": "http:D.8:410",
-      "lines": [4853, 4853],
-      "sha256": "d9d03a2c14cc44bec04c219a2c79c0e27bcfbfbf4c901ecd1deb2f9fe2dec753",
-      "requires": ["scope.idModel=permanent"],
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace"],
-      "reason": "A current read of a tombstone returns 410. No cursor expires, so cursor-expired does not arise."
-    },
-    {
-      "id": "http:D.8:401",
-      "lines": [4854, 4856],
-      "sha256": "416cdc9cd4f7e81e527d5812f4873ecbf4d4c643d0a316a1bfa09f55418c08e3",
-      "status": "partial",
-      "evidence": ["wire.authorization"],
-      "reason": "The shared handler answers before dispatch with a stub authorizer's 401. The CLI's bearer authorizer is not exercised over HTTP."
-    },
-    {
-      "id": "http:D.8:403",
-      "lines": [4857, 4862],
-      "sha256": "a271f3271d2984ccfe8a027a7e99958fd9c54c135ef78c43ada9022e4d0eb9e9",
-      "requires": ["feature:operation-roles"],
-      "status": "gap",
-      "reason": "The scope uses a single bearer credential and does not expose operation-specific authorization roles."
-    },
-    {
-      "id": "http:D.8:429",
-      "lines": [4863, 4864],
-      "sha256": "fce87a5e59b8e99890aeb7a6a4545fe15c7662c78198a6cacf173a26016ecfcc",
-      "requires": ["feature:rate-limits"],
-      "status": "gap",
-      "reason": "No wire test checks an upstream throttling response through the gateway."
-    },
-    {
-      "id": "http:D.8:4xx",
-      "lines": [4865, 4866],
-      "sha256": "ad781e813cc535aca66f0919886aba337914a1096185608285e0511fa01276fc",
-      "status": "partial",
-      "evidence": [
-        "wire.read",
-        "wire.selector",
-        "wire.pages",
-        "wire.patch",
-        "wire.create-input",
-        "wire.numbers",
-        "wire.json-depth",
-        "wire.id-length"
-      ],
-      "reason": "Only selected bodies, sub-options and guard faults are covered."
-    },
-    {
-      "id": "http:D.8:5xx",
-      "lines": [4867, 4877],
-      "sha256": "51093447052af17bd2bb9b4f53747869f246ed3acf80bb4b61a235da37b2c5f5",
-      "status": "outside",
-      "reason": "D.8 states that server errors are outside its conformance surface."
-    },
-    {
-      "id": "http:D.8:d8-400",
-      "lines": [4773, 4804],
-      "sha256": "da21d7083294853cf5a5dfe172ea61cb44a56fb280a76223395771b744a47d22",
-      "status": "partial",
-      "evidence": [
-        "wire.read",
-        "wire.selector",
-        "wire.pages",
-        "wire.patch",
-        "wire.create-input",
-        "wire.numbers",
-        "wire.json-depth",
-        "wire.id-length"
-      ],
-      "reason": "Only selected bodies, sub-options and guard faults are covered."
-    },
-    {
-      "id": "http:D.8:d8-422-membership",
-      "lines": [4806, 4812],
-      "sha256": "71126c02cb50b0c1c3d8748427d740459f5aefb9c912eb5d06436a39c522bcfd",
-      "status": "covered",
-      "evidence": ["wire.pages", "wire.numbers", "wire.patch", "wire.selector"],
-      "exceptions": {
-        "nicia": {
-          "status": "partial",
-          "reason": "Only invalid-parameter is reachable on this point-read scope."
-        }
-      }
-    },
-    {
-      "id": "http:D.8:d8-409",
-      "lines": [4814, 4819],
-      "sha256": "b0661483a59f3cdcff65c17ae65142fede67c6221dc1afb6533155fcfcad9d06",
-      "requires": ["core.create|core.put"],
-      "status": "partial",
-      "evidence": ["wire.put", "storage.guards", "storage.trace"],
-      "reason": "Identity conflict is covered; operation-declared Call failures are not offered."
-    },
-    {
-      "id": "http:D.8:d8-415",
-      "lines": [4836, 4843],
-      "sha256": "12aa704ce4e025bc431c83e43a9fab8ca0753bb1a3d0393e4f7f2aed625b013d",
-      "requires": ["core.patch"],
-      "status": "covered",
-      "evidence": ["wire.patch"]
-    },
-    {
-      "id": "http:D.8:d8-405",
-      "lines": [4847, 4852],
-      "sha256": "6a6d7117be9e76c95239dc71ebdc41019a4df6e84e3c1867f20cf4d03e01d3ac",
-      "status": "covered",
-      "evidence": ["wire.unoffered", "wire.method-allow"]
-    },
-    {
-      "id": "guarantee:E.1",
-      "lines": [4462, 4467],
-      "sha256": "7580f36ea8f88b1868ed033e12474156811d6e1b960eb9193b5aa62e6c04c642",
-      "status": "covered",
-      "evidence": [
-        "storage.trace",
-        "storage.trace-property",
-        "nicia.point-read",
-        "graph.resources"
-      ],
-      "exceptions": {
-        "nicia": {
-          "status": "partial",
-          "reason": "Repeated reads keep one local identity. Reuse of a retired identity is unverified upstream."
-        },
-        "graph": {
-          "status": "partial",
-          "reason": "Identities read back stably. No check retires a node."
-        }
-      }
-    },
-    {
-      "id": "guarantee:E.2",
-      "lines": [4468, 4469],
-      "sha256": "9c29a9999f7677e21fe89fb648c275a8b00345f5687644a6f3d53bf804e1f85a",
-      "status": "partial",
-      "evidence": [
-        "wire.authority",
-        "nicia.point-read",
-        "graph.resources",
-        "graph.type-schemas"
-      ],
-      "reason": "Type and authority are preserved for representative resources. No test submits a later type change to verify the freeze."
-    },
-    {
-      "id": "guarantee:E.3",
-      "lines": [4470, 4470],
-      "sha256": "859af53a883310d451b8a40693ae2f34a9b9764b42e44b739262d07c93915ccf",
-      "status": "partial",
-      "evidence": [
-        "wire.authority",
-        "storage.patch",
-        "wire.numbers",
-        "wire.number-property",
-        "nicia.point-read",
-        "graph.resources"
-      ],
-      "reason": "Arbitrary body differences and JSON token exactness are evidenced. No metadata round-trip property is mapped."
-    },
-    {
-      "id": "guarantee:E.4",
-      "lines": [4471, 4472],
-      "sha256": "86433b05dbf6d66e50ac3753d21f765500d185128ae751d1f4a07542207ba9ae",
-      "status": "covered",
-      "evidence": ["wire.discovery", "wire.intrinsics", "wire.lifecycle"],
-      "exceptions": {
-        "nicia": {
-          "status": "partial",
-          "reason": "The intrinsic capabilities resource and the scope's revision model are observed. No check reads the storage class of a projected resource."
-        },
-        "graph": {
-          "status": "partial",
-          "reason": "The intrinsic capabilities resource and the scope's revision model are observed. No check reads the storage class of a projected resource."
-        }
-      }
-    },
-    {
-      "id": "guarantee:E.5",
-      "lines": [4473, 4476],
-      "sha256": "1db25cb9cb3059e0248eb290ab7f2e6bd4241f014762ba6a60756c1efcbab5c0",
+      "id": "wire-tombstone",
+      "source": "wire.lumen.md",
+      "lines": [68, 73],
+      "sha256": "a35ff441dbc0649d390eff1220d7477a219696ea35a71d5f5bd13dd8cea4db6e",
       "requires": ["scope.revisionModel=versioned"],
-      "status": "covered",
-      "evidence": ["wire.lifecycle", "storage.trace", "storage.trace-property"]
+      "status": "partial",
+      "evidence": [
+        "suite.tombstone",
+        "http.answers-retired-resource-erased",
+        "import.round-trips-whole-history-deletions"
+      ],
+      "reason": "No test checks that a tombstone keeps the last live type and authority, or that an earlier tombstone pin still reads it after revival."
     },
     {
-      "id": "guarantee:E.6",
-      "lines": [4477, 4477],
-      "sha256": "fe22fb0193b157635b3ce4584bdfde9188ad8b44a1e306b0ecaa65f6ee4e28fc",
-      "requires": ["core.revisions"],
+      "id": "wire-backup-context",
+      "source": "wire.lumen.md",
+      "lines": [75, 81],
+      "sha256": "9cfe11ff8b10c7784a4e9d99ca11b6ef6281d52fe46e0651dacd3faefffa24b7",
+      "requires": ["basis:export"],
+      "status": "partial",
+      "evidence": [
+        "suite.export",
+        "import.round-trips-whole-history-deletions",
+        "import.refuses-history-file-whose-commits"
+      ],
+      "reason": "No test asserts the current and transaction values a history export writes, including for a retired head, or that ordinary writes cannot set them."
+    },
+    {
+      "id": "wire-arguments",
+      "source": "wire.lumen.md",
+      "lines": [456, 469],
+      "sha256": "2550b769ead683a11d7ab683fffd5cce23ec6abec0e860c9bc2f46466971d1b6",
+      "requires": ["basis:call"],
       "status": "covered",
       "evidence": [
-        "wire.discovery",
-        "wire.lifecycle",
-        "storage.trace",
-        "durable-object.reopen",
-        "wire.intrinsics"
+        "suite.call-input",
+        "http.binds-lines-after-first-one",
+        "core-writes.refuses-arguments-signature-does-not"
       ]
     },
     {
-      "id": "guarantee:E.7",
-      "lines": [4478, 4478],
-      "sha256": "15fae4afd6838492ddcb4630f10295e94bc17fab6907ef168ee3a8bea39bf85b",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
+      "id": "wire-outcome",
+      "source": "wire.lumen.md",
+      "lines": [559, 561],
+      "sha256": "b0a980009fdd5b4cf5421fecd758727b0a899b0c9b5d6ef8b30222d246f4b0ea",
+      "requires": ["basis:call"],
       "status": "partial",
       "evidence": [
-        "wire.create",
-        "storage.trace",
-        "durable-object.reopen",
-        "storage.race-property"
+        "suite.call-reply",
+        "suite.call-fault-status",
+        "suite.call-formats",
+        "http.presents-success-markdown-or-streams",
+        "core-writes.commits-nothing-staged-when-declines"
       ],
-      "reason": "Single-commit writes carry a transaction marker shared with the feed. No multi-resource commit exists in this scope."
+      "reason": "No test checks the HTTP status (409) of a declared failure or delivers a canceled outcome over HTTP."
     },
     {
-      "id": "guarantee:E.8",
-      "lines": [4479, 4479],
-      "sha256": "fc94a31de478c18abac236dce5263bf6f514c36c02c5a82c71ee24d88168a34b",
+      "id": "wire-key",
+      "source": "wire.lumen.md",
+      "lines": [602, 604],
+      "sha256": "df2a42e51018c056924188c18dadfe8ce234ce72a1f1f66b660033b4378fdb88",
+      "requires": ["basis:call"],
       "status": "partial",
       "evidence": [
-        "wire.create",
-        "wire.read",
-        "storage.trace",
-        "durable-object.reopen"
+        "suite.call-replay",
+        "storage.forgets-key-only-after-window",
+        "storage.rolls-back-every-effect-frame",
+        "worker.replays-keyed-call-resumes-log",
+        "graph-scope.refuses-unsaved-key"
       ],
-      "reason": "A caller's cause is echoed and saved for each change. No multi-effect request is exercised."
+      "reason": "No test binds a key to the authenticated caller, replays a result under another response format, or refuses an unrecoverable result with 503."
     },
     {
-      "id": "guarantee:E.9",
-      "lines": [4480, 4480],
-      "sha256": "698a3b2611530311f2d76b9fed5cfb97a95b496fd9d4b26fa044976b90741bae",
-      "status": "partial",
-      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"],
-      "reason": "Ordinary local commits are evidenced. The scope does not expose replication.",
+      "id": "wire-capabilities",
+      "source": "wire.lumen.md",
+      "lines": [732, 734],
+      "sha256": "acd0cefc753be41b51b616ba5555ff9ce8a521f54d701224ff7725424f53fee8",
       "exceptions": {
         "nicia": {
-          "status": "gap",
-          "reason": "This read-only projection makes no commits, so it keeps no change record."
-        },
-        "graph": {
-          "status": "gap",
-          "reason": "This read-only projection makes no commits, so it keeps no change record."
+          "status": "partial",
+          "reason": "Protocol §7.1 makes List mandatory for every HTTP scope, and nicia offers none (src/adapters/nicia.ts), so the capabilities it serves accurately describe a scope below the mandatory set."
         }
-      }
-    },
-    {
-      "id": "guarantee:E.10",
-      "lines": [4481, 4481],
-      "sha256": "22277f50846863010e9667d9597a9d90ba7e7b24b06a6ab2c3696289e7c7143d",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
-      "status": "partial",
-      "evidence": ["storage.trace", "durable-object.reopen"],
-      "reason": "The delete event links the previous revision. No test covers immutable inception and every provenance principal rule."
-    },
-    {
-      "id": "guarantee:E.11",
-      "lines": [4482, 4484],
-      "sha256": "acfb233680ac811ef7c8fc9de620196d719e6721ed42f2610ee3d73fbdfdaf55",
-      "requires": ["core.changes"],
-      "status": "partial",
-      "evidence": [
-        "wire.lifecycle",
-        "wire.changes",
-        "storage.trace",
-        "durable-object.reopen"
-      ],
-      "reason": "Ordinary local commits are evidenced. The scope does not expose replication."
-    },
-    {
-      "id": "guarantee:E.12",
-      "lines": [4485, 4485],
-      "sha256": "2d8225f3607b77b1c54b56612822f877a6fd989d0f21ca11a1e026e9e4fcf12a",
-      "requires": ["core.export"],
-      "status": "gap",
-      "reason": "The provider does not offer Export."
-    },
-    {
-      "id": "guarantee:E.13",
-      "lines": [4486, 4486],
-      "sha256": "e28bb2e2757fe36eae13b6344f6895f64a7a8cf1e642e16bdf443cff6b17bdf8",
-      "requires": ["feature:authorization-view"],
-      "status": "partial",
-      "evidence": ["nicia.hidden"],
-      "reason": "Authorization gates the entire scope and exposes no per-resource view to exercise."
-    },
-    {
-      "id": "guarantee:E.14",
-      "lines": [4487, 4490],
-      "sha256": "4f3523ce0cc18648d66419c1846697981f698361bf29d34f4a7d2b64bbf5f7b4",
-      "requires": ["core.create|core.put|core.patch|core.delete"],
+      },
       "status": "covered",
-      "evidence": ["wire.lifecycle", "storage.trace", "durable-object.reopen"]
+      "evidence": [
+        "suite.capabilities",
+        "http.renders-capabilities-document-for-reader"
+      ]
     },
     {
-      "id": "guarantee:E.discovery",
-      "lines": [4451, 4455],
-      "sha256": "69a4590e019624101360bc9a1bc3ddd76350a23a647e4a5efe4e45594c6ee38a",
+      "id": "service-metadata",
+      "source": "wire.lumen.md",
+      "lines": [736, 750],
+      "sha256": "afeb8c87dbd774f6be9edd6430a4d1c8e3fa38c03941c2faabb29698e1301bfb",
       "status": "partial",
       "evidence": [
-        "wire.discovery",
-        "wire.unoffered",
-        "wire.pages",
-        "wire.list-limit"
+        "suite.service-metadata",
+        "suite.call-input",
+        "http.refuses-reserved-output-mode-before"
       ],
-      "reason": "Primitive advertisement and a subset of option refusals are covered. No request-context maximum field exists in the pinned schema."
+      "reason": "The scope declares no metadata, so declaration checks are vacuous. No test shows that unfamiliar Request.metadata keys are kept without being treated as arguments."
+    },
+    {
+      "id": "service-metadata-binding",
+      "source": "wire.lumen.md",
+      "lines": [752, 769],
+      "sha256": "053438cc1fff463fe3fea94511fe16ca1855f092e746df86cb4f54491750da03",
+      "status": "partial",
+      "evidence": ["suite.service-metadata"],
+      "reason": "With no declarations, defaults and requiredness never apply. No test shows that a Call carrying undeclared Request.metadata proceeds or that a Reply carries no metadata."
+    },
+    {
+      "id": "service-metadata-cli",
+      "source": "wire.lumen.md",
+      "lines": [771, 791],
+      "sha256": "b90afd9270ee97f84d16b9ed635471c2f17a467ec7ff20b307e77ee74d544007",
+      "status": "outside",
+      "reason": "Binds CLI clients projecting service metadata declarations as flags."
+    },
+    {
+      "id": "service-actor-hint",
+      "source": "wire.lumen.md",
+      "lines": [793, 800],
+      "sha256": "3581bcecd8c5ec961b9c30e697eb0f885b97651b9168e7d155f493ddab2d49d5",
+      "status": "outside",
+      "reason": "Binds CLI clients deciding whether to expose an --actor flag."
+    },
+    {
+      "id": "service-output-mode",
+      "source": "wire.lumen.md",
+      "lines": [802, 811],
+      "sha256": "6b8f2541692b458ffa464fdd30339a61b5a7ea8ee407c82c723f0f66f90b49e5",
+      "status": "outside",
+      "reason": "Binds CLI clients mapping --output-mode to the Accept header."
+    },
+    {
+      "id": "type-identity",
+      "source": "model.lumen.md",
+      "lines": [64, 76],
+      "sha256": "f89f94bb8c2f9cf3b9f310fc1435fdb3618ec791969800ff60a6c5bcd84a1e58",
+      "status": "partial",
+      "evidence": [
+        "package-installation.reads-authority",
+        "package-installation.reads-another-authority",
+        "package-installation.reads-null-authority",
+        "package-installation.follows-declared-ancestry-never-shape",
+        "storage.refuses-reopen-under-authority-that"
+      ],
+      "reason": "Tests show exact authority-and-path lookup and refusal of a changed definition under one URI on reopen, but nothing checks case-sensitive comparison, two mounts of one definition (the installer refuses a second mount of an authority, src/domain/packages/catalog.ts:86-87) or that the installed closure is verified against trusted inputs."
+    },
+    {
+      "id": "type-lookup",
+      "source": "model.lumen.md",
+      "lines": [78, 92],
+      "sha256": "cda5e2d7529f710a03aad43a52adfb682079fbe84c52f672c472f9db5ba2f8ca",
+      "status": "partial",
+      "evidence": [
+        "package-installation.reads-shorthand",
+        "package-installation.reads-prefixed-name",
+        "package-installation.reads-installed-address",
+        "package-installation.reads-uninstalled-address",
+        "package-installation.reads-missing-member",
+        "package-installation.reads-empty-name",
+        "package-installation.refuses-shorthand-two-installed-types",
+        "package-installation.follows-declared-ancestry-never-shape",
+        "package-installation.refuses-type-that-refines-itself",
+        "query-language.matches-installed-ancestor",
+        "query-language.refuses-ambiguous-type-before-reading",
+        "core-writes.fills-creation-defaults-names-authority"
+      ],
+      "reason": "Untested: that a keyed retry keeps the type pair resolved by the first attempt, that a missing or conflicting parent is refused before activation, and that write guards (update/delete preconditions) apply is-tests by declared ancestry."
+    },
+    {
+      "id": "type-ancestry",
+      "source": "model.lumen.md",
+      "lines": [180, 182],
+      "sha256": "0ffaf2d0788c99ba6860c6f395a4aae8d5beddaefd1c813be6e5f1d4579c4cc2",
+      "status": "covered",
+      "evidence": [
+        "package-installation.reflects-every-member-ancestry-package",
+        "package-installation.refuses-type-that-refines-itself",
+        "package-installation.resolves-names-from-module-outward",
+        "package-installation.follows-declared-ancestry-never-shape",
+        "query-language.matches-installed-ancestor"
+      ]
+    },
+    {
+      "id": "bead-schema-wire-form",
+      "source": "model.lumen.md",
+      "lines": [184, 186],
+      "sha256": "ee0d20d43168e3aa59f39b4a457cc0420f96dd05928ffda629004c14417bee8f",
+      "status": "partial",
+      "evidence": [
+        "package-installation.accepts-refinement-that-narrows-keeps",
+        "graph-scope.describes-embeddings-open-records-endpoints",
+        "graph-scope.keeps-formats-bounds-optionality-enums"
+      ],
+      "reason": "Only the graph scope's generated descriptors are checked arm by arm (reference shape without `to`, requiredness, bounds). No test compares a TypeGraph-family descriptor's bodySchema with its declaration for property access, descriptions, element schemas or constraints, or checks that only a relationship endpoint populates `Ref.to`."
+    },
+    {
+      "id": "bead-schema-native",
+      "source": "model.lumen.md",
+      "lines": [188, 231],
+      "sha256": "9efc19e11faf40ce7ba2af3d618e88bd963a427d0c9dbd1865def22da454e7fe",
+      "status": "partial",
+      "reason": "The graph scope publishes a kind's $ref, keyed records and enums as declarations. Its allOf and not, tuple positions and any pattern its matcher refuses are widened, because the Distribution language declares no json-type.",
+      "evidence": [
+        "graph-scope.describes-embeddings-open-records-endpoints",
+        "package-installation.refuses-typed-extra-members"
+      ]
+    },
+    {
+      "id": "relationship-definition",
+      "source": "model.lumen.md",
+      "lines": [233, 262],
+      "sha256": "112f6ea4b7da7c1120c0eb43525f925e2f1dcfb1523607c4ba980d51c2309b96",
+      "status": "partial",
+      "evidence": [
+        "package-installation.refuses-relationship-with-stored-source",
+        "package-installation.refuses-relationship-with-child-that",
+        "core-writes.fills-creation-defaults-names-authority",
+        "core-writes.refuses-computed-source",
+        "core-writes.refuses-target-another-type",
+        "core-writes.refuses-pinned-target",
+        "core-writes.refuses-target-in-another-scope",
+        "core-writes.restricts-retirement-while-incoming-link"
+      ],
+      "reason": "Untested: refusing to instantiate the sentinel, refusing a compact binding that would drop required payload, refusing a link whose enclosing bead is not the source type, a link inside a nested record or set, and omitting the source revision on reads."
+    },
+    {
+      "id": "relationship-occurrence",
+      "source": "model.lumen.md",
+      "lines": [264, 278],
+      "sha256": "e327438c028f475dde84c43ca64f0c2f0da260808c6bdaea2c94951c65e69230",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "query-language.declares-every-reference-path-installed",
+        "query-language.matches-outgoing-path",
+        "query-language.matches-incoming-path",
+        "query-language.matches-path-nothing-held",
+        "query-language.walks-breadth-first-each-node",
+        "core-writes.lets-ordinary-reference-dangle-though",
+        "core-writes.restricts-retirement-while-incoming-link"
+      ],
+      "reason": "Untested: that a reference-shaped literal inside `any`/JSON adds no occurrence, that an ordinary reference never restricts deleting its target, and that retiring an owner drops its outgoing occurrences for later traversal. Also untested: that a record link counts its target once while its other payload references are inspected separately."
+    },
+    {
+      "id": "relationship-policy",
+      "source": "model.lumen.md",
+      "lines": [280, 302],
+      "sha256": "edb27cda62fd7605ddc145e8786d0dd853808ffcdb5493c7b6db9d6157bbfc95",
+      "requires": ["basis:call", "operation:core/create"],
+      "status": "covered",
+      "evidence": [
+        "package-installation.refuses-relationship-with-cascading-delete",
+        "package-installation.refuses-relationship-with-policy-that",
+        "package-installation.refuses-relationship-with-child-that-2",
+        "core-writes.refuses-itself",
+        "core-writes.refuses-one-pair-twice",
+        "core-writes.finds-cycle-through-every-descendant",
+        "core-writes.restricts-retirement-while-incoming-link",
+        "core-writes.refuses-retype-resource-that-links",
+        "annotation.restricted-cascade",
+        "issue.opposite-adds",
+        "memory.separate-graphs",
+        "memory.concurrent",
+        "issue.dependency"
+      ]
+    },
+    {
+      "id": "schema-values",
+      "source": "model.lumen.md",
+      "lines": [304, 332],
+      "sha256": "4ceb8fb791b67a01bd7a5689a207efef281d3e9939e08ee3cc818b793f01e364",
+      "status": "partial",
+      "evidence": [
+        "schema-values.admits-nothing-optional",
+        "schema-values.admits-constrained-string",
+        "schema-values.admits-astral-characters-counted-once",
+        "schema-values.admits-decimal-multiple",
+        "schema-values.admits-integer-spelled-float",
+        "schema-values.admits-base64",
+        "schema-values.admits-distinct-items",
+        "schema-values.admits-set-distinct-by-key",
+        "schema-values.admits-one-alternative",
+        "schema-values.admits-other-alternative",
+        "schema-values.admits-tagged-arm",
+        "schema-values.admits-open-members",
+        "schema-values.admits-reference",
+        "schema-values.names-place-unmatched-pattern",
+        "schema-values.names-place-bound",
+        "schema-values.names-place-inexact-multiple",
+        "schema-values.names-place-fraction",
+        "schema-values.names-place-text-that-is",
+        "schema-values.names-place-repeated-items",
+        "schema-values.names-place-repeated-key",
+        "schema-values.names-place-neither-alternative",
+        "schema-values.names-place-unknown-arm",
+        "schema-values.names-place-arm-s-payload",
+        "schema-values.names-place-undeclared-member",
+        "schema-values.names-place-malformed-reference",
+        "schema-values.coerces-nothing-fills-nothing-in",
+        "package-installation.refuses-facet-another-scalar",
+        "package-installation.refuses-inverted-bound",
+        "core-writes.refuses-target-another-type",
+        "package-installation.refuses-optional-set-key",
+        "package-installation.refuses-absent-set-key",
+        "package-installation.refuses-typed-extra-members"
+      ],
+      "reason": "Untested: refusing empty unions, empty or payload-redeclaring DUs, and reporting an opaque schema that cannot be evaluated instead of substituting `any`."
+    },
+    {
+      "id": "type-refinement",
+      "source": "model.lumen.md",
+      "lines": [334, 340],
+      "sha256": "6ca9ca51fc1a82aac40c97158eba8c4660fc7d8bc539e801e4697c3d1a5c0a05",
+      "status": "partial",
+      "evidence": [
+        "package-installation.refuses-refinement-that-drops-requirement",
+        "package-installation.refuses-refinement-that-admits-another",
+        "package-installation.refuses-refinement-that-widens-bound",
+        "package-installation.accepts-refinement-that-narrows-keeps",
+        "package-installation.reflects-every-member-ancestry-package",
+        "core-writes.refuses-abstract-type"
+      ],
+      "reason": "Untested: refusing a refinement that drops an inherited access restriction, and refusing a concrete bead whose effective body is not a record."
+    },
+    {
+      "id": "type-presentation",
+      "source": "model.lumen.md",
+      "lines": [405, 424],
+      "sha256": "feb27cdc7a53b85db3a09188dffd25ff64ddddaafa57ca5c62e817e6bc1b3654",
+      "status": "partial",
+      "evidence": [
+        "package-installation.refuses-title-that-is-not",
+        "package-installation.refuses-one-property-title-body",
+        "package-installation.refuses-list-unknown-property",
+        "markdown.moves-one-body-out-front",
+        "markdown.leaves-every-selected-value-in",
+        "markdown.lists-rows-by-their-list",
+        "http.shows-body-markdown-by-default",
+        "http.presents-success-markdown-or-streams"
+      ],
+      "reason": "Untested: an explicit subtype selector replacing the inherited one, refusing a duplicate in `show` or `list`, and the `list` default without a title (all properties but the body)."
+    },
+    {
+      "id": "markdown-projection",
+      "source": "model.lumen.md",
+      "lines": [426, 440],
+      "sha256": "c2efd050fce9525b9008eedbee07d07a8ed214cecc1bb8155432383af22c70ed",
+      "status": "partial",
+      "evidence": [
+        "markdown.moves-one-body-out-front",
+        "markdown.gives-back-any-value-given",
+        "markdown.leaves-every-selected-value-in",
+        "markdown.lists-rows-by-their-list",
+        "markdown.renders-links-in-nested-collections",
+        "markdown.presents-sequence-representations-one-bullet",
+        "markdown.reads-scope-uri-id-javascript",
+        "markdown.reads-id-rev-r-1",
+        "markdown.escapes-every-ascii-punctuation-character",
+        "suite.show-media",
+        "suite.default-markdown",
+        "markdown.keeps-envelope-around-body",
+        "markdown.refuses-value-that-reads-as-pointer",
+        "suite.capabilities"
+      ],
+      "reason": "Untested: rendering a pinned read with that revision's schema, the compact list view for nested inline records, and rendered output showing an unsafe web destination as literal text. Field-level hiding is also untested, though no scope here hides fields."
+    },
+    {
+      "id": "markdown-body-property",
+      "source": "model.lumen.md",
+      "lines": [442, 490],
+      "sha256": "82e490ea33409793df4a6af92b2a03d45c60f86e0c327409c7cfc73f24dc7d99",
+      "status": "covered",
+      "evidence": [
+        "markdown.moves-one-body-out-front",
+        "markdown.keeps-envelope-around-body",
+        "markdown.gives-back-any-value-given",
+        "markdown.refuses-value-that-reads-as-pointer",
+        "markdown.leaves-every-selected-value-in",
+        "http.shows-body-markdown-by-default"
+      ]
+    },
+    {
+      "id": "member-address",
+      "source": "model.lumen.md",
+      "lines": [557, 564],
+      "sha256": "0a98ea3a71ba9b9da4ea244e204f8ef256903bf869e568ab719c1c255e706dc0",
+      "status": "partial",
+      "evidence": [
+        "package-installation.reflects-every-member-ancestry-package",
+        "suite.types-index",
+        "graph-scope.derives-authority"
+      ],
+      "reason": "An omitted authority is derived from the definition, and a changed definition gets another. A local binding that changes the address is not tested."
+    },
+    {
+      "id": "operation-is-resource",
+      "source": "model.lumen.md",
+      "lines": [566, 568],
+      "sha256": "e9e3281e90b4165f410c540463693ae464719383357c0584b62723ff239c4c5e",
+      "status": "covered",
+      "evidence": [
+        "suite.operations-index",
+        "package-installation.reflects-every-member-ancestry-package",
+        "suite.operation-descriptors"
+      ]
+    },
+    {
+      "id": "operation-effect-markers",
+      "source": "model.lumen.md",
+      "lines": [570, 580],
+      "sha256": "f236a8500c7b14ea8e078eee4768eb0360ffc8f66f569db31f5637e959feff56",
+      "status": "partial",
+      "evidence": [
+        "package-installation.offers-sequence-only-in-formats",
+        "core-writes.commits-nothing-staged-when-declines"
+      ],
+      "reason": "Only the contradiction pure-and-unsafe and a separately reported domain failure are tested. No test checks the `idempotent`/`idempotency` fields or `safe` derivation on a served Operation."
+    },
+    {
+      "id": "parameter-default",
+      "source": "model.lumen.md",
+      "lines": [582, 594],
+      "sha256": "3e0495b3d0cab20a826595def7e1e0f2f15f1147763affb8fcbaaf71e3e3cf7f",
+      "requires": ["basis:call"],
+      "status": "gap",
+      "reason": "No test exercises parameter defaults. src/engine/call.ts:115-125 fills defaults before checking requiredness, and src/domain/packages/operations.ts:127-133 refuses an invalid default at installation (probed). Nothing checks that explicit false/0/\"\"/null are preserved."
+    },
+    {
+      "id": "signature-binding",
+      "source": "model.lumen.md",
+      "lines": [596, 609],
+      "sha256": "32ab1a9c7d3c6fe45b34e7c7732adb52006f2b7be501397b7df10837b49c7529",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": ["core-writes.refuses-arguments-signature-does-not"],
+      "reason": "Untested: binding an empty arguments object, explicit null admitted only by schema, preservation of the return clause's description and metadata, and `creates` leaving the HTTP status unchanged."
+    },
+    {
+      "id": "signature-sequences",
+      "source": "model.lumen.md",
+      "lines": [611, 631],
+      "sha256": "050051c77da8f0a3c744239c0281d2fb4ebe7548b6502637ebe97e4f175bc3bd",
+      "status": "partial",
+      "evidence": [
+        "package-installation.offers-sequence-only-in-formats",
+        "package-installation.refuses-bead-that-holds-sequence",
+        "http.fails-stream-at-colliding-item"
+      ],
+      "reason": "Untested: refusing a default on a sequence parameter, and refusing a sequence held by a success record."
+    },
+    {
+      "id": "signature-transfer",
+      "source": "model.lumen.md",
+      "lines": [633, 649],
+      "sha256": "da3ce20e88ceb746c98022dbddb0e60cd94f6be4b746ca2b344a8012a305c242",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "evidence": [
+        "package-installation.offers-sequence-only-in-formats",
+        "suite.call-formats",
+        "http.presents-success-markdown-or-streams",
+        "http.binds-lines-after-first-one",
+        "http.refuses-body-cannot-read-or",
+        "http.fails-stream-at-colliding-item",
+        "suite.call-pages"
+      ],
+      "reason": "Untested: a `stream<T>` parameter, which takes JSON Lines alone, and offers fixed before execution for an empty sequence."
+    },
+    {
+      "id": "operation-limits-install",
+      "source": "model.lumen.md",
+      "lines": [660, 691],
+      "sha256": "04479a8ff3af1715fe425299185e7729a3505a1ad2d4fc6065b18b6adef0bdd8",
+      "status": "gap",
+      "reason": "No test reads `limitsFor` or `limits`. src/domain/packages/operations.ts:206-245 sets `limitsFor` to the package version, validates binding limits against a closed optional record and refuses limits nothing declares (probed). Nothing checks that ordinary writes cannot alter them or that the descriptor and enforcement are published atomically."
+    },
+    {
+      "id": "operation-limits-read",
+      "source": "model.lumen.md",
+      "lines": [693, 726],
+      "sha256": "9a3f92422d68c2fcabe01e13f814f7bf34aa0df23e2757e90a5195bf579872e6",
+      "status": "partial",
+      "evidence": [
+        "suite.types-index",
+        "suite.operations-index",
+        "suite.operation-descriptors"
+      ],
+      "reason": "Point reads equal the index entry and limits come with limitsFor. That limitsFor names the defining package version is not checked."
+    },
+    {
+      "id": "operation-limits-call",
+      "source": "model.lumen.md",
+      "lines": [728, 751],
+      "sha256": "3803c9221cef7ef122f765b5d4e205bbbf91d58c1074a6110fe1cc9bd668d73d",
+      "requires": ["basis:call"],
+      "status": "partial",
+      "reason": "List, query, search-mode, graph-depth and revision-guard restrictions are refused before dispatch. A restriction a host package declares is not tested.",
+      "evidence": [
+        "suite.list-bounds",
+        "suite.query-bounds",
+        "suite.unversioned-guard"
+      ]
+    },
+    {
+      "id": "member-path",
+      "source": "model.lumen.md",
+      "lines": [780, 797],
+      "sha256": "23ecb66413f65431779d1a27cce1832649d7377c624391fda7b59ac9a2d9f30b",
+      "status": "partial",
+      "evidence": [
+        "package-installation.resolves-names-from-module-outward",
+        "package-installation.reflects-every-member-ancestry-package"
+      ],
+      "reason": "Untested: refusing a module and a declaration with the same local name (src/domain/packages/namespace.ts:93-94) and refusing invalid segments."
+    },
+    {
+      "id": "member-target",
+      "source": "model.lumen.md",
+      "lines": [799, 816],
+      "sha256": "5b47e45a922fc10c914a6f599f7c185e3288f4f71bcb973ecec2a2f7a9f85720",
+      "status": "partial",
+      "evidence": [
+        "package-installation.reads-installed-address",
+        "package-installation.reads-prefixed-name",
+        "package-installation.reads-uninstalled-address",
+        "package-installation.reflects-every-member-ancestry-package"
+      ],
+      "reason": "Untested: that a missing or hidden binding is never guessed from mount plus name, and the descriptor authority check against the binding."
+    },
+    {
+      "id": "package-install",
+      "source": "model.lumen.md",
+      "lines": [840, 864],
+      "sha256": "3dd59cafd8c7902ca0b0fff5296ce9083583883f50bc0e282789aaa729b63200",
+      "status": "partial",
+      "evidence": [
+        "package-installation.refuses-undeclared-type",
+        "package-installation.refuses-import-at-another-version",
+        "package-installation.refuses-member-declared-twice",
+        "package-installation.refuses-empty-package",
+        "package-installation.reflects-every-member-ancestry-package",
+        "storage.refuses-reopen-under-authority-that",
+        "storage.keeps-every-descriptor-revision-ever"
+      ],
+      "reason": "Untested: refusing `scope` or `rev` in a Package member entry (enforced only by src/contracts/model.ts:281-284), and that a failed installation leaves the previous one visible on graph, nicia and durable-object, whose installations are not exercised by the reopen test."
+    },
+    {
+      "id": "package-visibility",
+      "source": "model.lumen.md",
+      "lines": [870, 879],
+      "sha256": "18fdaaf5d1e1b0ce7639cbb5eeaf1c3263b707dc62d236bf03a560f013a124df",
+      "status": "partial",
+      "reason": "A read-only graph scope withholds the operations it does not offer. No scope hides one resource from one caller.",
+      "evidence": ["graph-scope.offers-safe-operations-alone"]
+    },
+    {
+      "id": "package-reflection",
+      "source": "model.lumen.md",
+      "lines": [881, 896],
+      "sha256": "f610352ce6d5502ec09e24ab79bdefc47e1bb83d4b816a227e773ceb24628699",
+      "status": "partial",
+      "evidence": [
+        "suite.types-index",
+        "suite.operations-index",
+        "http.indexes-installed-types-operations-markdown",
+        "graph-scope.offers-safe-operations-alone",
+        "suite.operation-descriptors"
+      ],
+      "reason": "Point reads equal their index entries for types and operations. Preservation of parameter order, return metadata and unknown annotations is not asserted."
+    },
+    {
+      "id": "package-write-registration",
+      "source": "model.lumen.md",
+      "lines": [931, 952],
+      "sha256": "fb343caadb91d5f41dfd2bedcaec1d76e5bc1b79cfb8290aeae56f6d07115c02",
+      "status": "partial",
+      "evidence": [
+        "package-installation.refuses-register-operation-without-write",
+        "core-writes.runs-for-own-type-refinements",
+        "core-writes.checks-what-caller-wrote-before",
+        "core-writes.fills-creation-defaults-names-authority"
+      ],
+      "reason": "Untested: the effective `bdp.update` metadata entry `{id}` on the served BeadType, and signature comparison of defaults, failure schemas and formats. Also untested: that a broken registration fails closed."
+    },
+    {
+      "id": "duration-iso8601",
+      "source": "values.lumen.md",
+      "lines": [145, 148],
+      "sha256": "1b2ff9b0d01cc5b59b0b4043e4301a073d37ce3de9fd6ab65c137ee07a321079",
+      "status": "outside",
+      "reason": "Binds whoever produces a Duration value. No Set1 member this service serves is a Duration, and `format` is an annotation, so the value checker rightly accepts any string where a host declares model.Duration."
+    },
+    {
+      "id": "expression-check",
+      "source": "expressions.lumen.md",
+      "lines": [76, 84],
+      "sha256": "65e436860ab5f11686c95672ab7ac5426eb5d95ae048083b9dd3366ba884d53b",
+      "status": "gap",
+      "reason": "Not implemented: no code evaluates Model BeadExpression/GraphExpression trees, and no installed operation accepts one. stdlib query uses its own QueryExpr contract (src/domain/predicate.ts), which query-language.test.ts exercises only for that encoding."
+    },
+    {
+      "id": "expression-presence",
+      "source": "expressions.lumen.md",
+      "lines": [86, 101],
+      "sha256": "ea0d4a9f5d02aec1a3c511389808f901338b296253ff1f8d80048577c906ed87",
+      "status": "gap",
+      "reason": "Not implemented: no code evaluates Model BeadExpression/GraphExpression trees, and no installed operation accepts one. stdlib query uses its own QueryExpr contract (src/domain/predicate.ts), which query-language.test.ts exercises only for that encoding. The analogous QueryExpr cases ('a filter > matches presence of null', 'a query > matches all of none') do not witness this clause."
+    },
+    {
+      "id": "expression-traversal",
+      "source": "expressions.lumen.md",
+      "lines": [103, 110],
+      "sha256": "6a5cbfd3006b973fb7c7994e2e98f97a84f4f9709130dd28c7afa34b96891516",
+      "status": "gap",
+      "reason": "Not implemented: no code evaluates Model BeadExpression/GraphExpression trees, and no installed operation accepts one. stdlib query uses its own QueryExpr contract (src/domain/predicate.ts), which query-language.test.ts exercises only for that encoding. QueryExpr `via` traversal is tested ('a query > matches an outgoing path'), not GraphExpression."
+    },
+    {
+      "id": "package-document",
+      "source": "distribution.lumen.md",
+      "lines": [119, 143],
+      "sha256": "6afa91c78f9af1daa4d7ec93beb014da601d4b8402ab80491f2d6f212dbc5f9c",
+      "status": "partial",
+      "evidence": [
+        "package-installation.refuses-empty-package",
+        "package-installation.refuses-title-that-is-not",
+        "package-installation.refuses-one-property-title-body",
+        "package-installation.refuses-list-unknown-property",
+        "package-installation.reflects-every-member-ancestry-package"
+      ],
+      "reason": "The service takes only assembled front matter as a host object and parses no Markdown, so the duplicate-key and prose or fence rules cannot be exercised. Untested: refusing an author-supplied `supertypes` chain, which the strict schema rejects."
+    },
+    {
+      "id": "package-metadata",
+      "source": "distribution.lumen.md",
+      "lines": [145, 168],
+      "sha256": "bcb578a88782312009d4dbeae6df10d59ef5d6ca7adffb214f564522c1b496c9",
+      "status": "gap",
+      "reason": "No test checks annotations on served descriptors. Member `$metadata` becomes descriptor metadata (src/domain/packages/descriptors.ts:126-146), and property, parameter and return `$metadata` become inline metadata (lowering.ts:230, operations.ts:141-184, probed). Nothing asserts unknown, nested or null annotations survive."
+    },
+    {
+      "id": "package-named-collections",
+      "source": "distribution.lumen.md",
+      "lines": [170, 182],
+      "sha256": "d28272c4101252755b41e2371e0e9cb8377fb6037084629e06bb743b586c23e3",
+      "status": "partial",
+      "evidence": [
+        "package-installation.offers-sequence-only-in-formats",
+        "core-writes.refuses-arguments-signature-does-not",
+        "schema-values.admits-nothing-optional"
+      ],
+      "reason": "Untested: a reflected Signature naming each parameter and arm from its key, and an explicit null default preserved verbatim (implemented, probed)."
+    },
+    {
+      "id": "package-operation-limits",
+      "source": "distribution.lumen.md",
+      "lines": [184, 226],
+      "sha256": "798a8be15a47be20b58b82ac7f8f1684cd216b918d3fe6c671217b37131450aa",
+      "status": "gap",
+      "reason": "No test installs an operation's limits declaration. src/domain/packages/operations.ts:228-250 requires a closed record of optional fields, and the strict operation schema refuses an author's `limitsFor`. The package-bundle projection tests (`stdlib.*.limits`) cover JSON Schema output only. Checking a restriction against the contract (e.g. `maxHits < 100`) is left to the host implementation."
+    },
+    {
+      "id": "package-composition",
+      "source": "distribution.lumen.md",
+      "lines": [228, 243],
+      "sha256": "3814d3354b66c4d907ff688f26836008b58d9f3782c324d9b0e8f617e552bced",
+      "status": "partial",
+      "evidence": [
+        "package-installation.resolves-names-from-module-outward",
+        "package-installation.refuses-import-at-another-version"
+      ],
+      "reason": "Untested: refusing an ambiguous qualifier (src/domain/packages/namespace.ts:121-122). Includes and reopened modules cannot be exercised: the service accepts only assembled distributions, and the strict schema refuses `includes`."
+    },
+    {
+      "id": "package-value-reference",
+      "source": "distribution.lumen.md",
+      "lines": [245, 260],
+      "sha256": "8144f9826e93a7629ace023d81df0efb991b992050ba9e11e8180e50609f9662",
+      "status": "covered",
+      "evidence": [
+        "schema-values.admits-recursive-value",
+        "schema-values.names-place-deep-mistake",
+        "schema-values.agrees-with-json-schema-publishes",
+        "graph-scope.describes-embeddings-open-records-endpoints",
+        "package-installation.refuses-alias-cycle"
+      ]
+    },
+    {
+      "id": "package-bundle",
+      "source": "distribution.lumen.md",
+      "lines": [262, 272],
+      "sha256": "333523d7a65bd933c7dc42ee32ca51795c49f56fd15e6a2b4c365426098d55be",
+      "status": "outside",
+      "reason": "Binds package publishers and tools that assemble Markdown distributions into a bundle. This service installs only assembled distributions its host supplies. Its vendored Set1 bundle is checked against the pinned sources by check:bdp (test/unit/bdp-pin.test.ts), which is not in the ledger's test list."
+    },
+    {
+      "id": "package-addresses",
+      "source": "distribution.lumen.md",
+      "lines": [289, 299],
+      "sha256": "450bbcb3d0e130cbaeea7da6ffc2aa2cb916badd25105500b6d402d9b63cfe9b",
+      "status": "outside",
+      "reason": "Binds package authors and publishers (document layout and heading anchors); headings play no part in resolution."
+    },
+    {
+      "id": "package-requirements",
+      "source": "distribution.lumen.md",
+      "lines": [301, 326],
+      "sha256": "828cfbcdb2cc079f930fc16b18d605af3fdbd94fbb2460c6490e2db6f9d0df23",
+      "status": "outside",
+      "reason": "Binds package authors (requirement heading layout) and conformance tooling that reads normative prose."
+    },
+    {
+      "id": "package-authority",
+      "source": "distribution.lumen.md",
+      "lines": [328, 345],
+      "sha256": "e22aacfbedf31ad897f483d81038185ba1ef78716cdf36a1d9888f84b4dd3aae",
+      "status": "covered",
+      "evidence": ["package-installation.refuses-member-declared-twice"]
+    },
+    {
+      "id": "stdlib-binding",
+      "source": "stdlib.lumen.md",
+      "lines": [22, 27],
+      "sha256": "0f18ce6d3aee3ae42a083ca672568371266cde553318a73a34a4c358a20384d3",
+      "status": "outside",
+      "reason": "Binds clients resolving an installed Stdlib member to its operation ID."
+    },
+    {
+      "id": "stdlib-addressed-scope",
+      "source": "stdlib.lumen.md",
+      "lines": [29, 44],
+      "sha256": "b0a34964605395b8388d8eeb6fbff4d4313df831cdb0a296c8b3147b9572c97d",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": ["suite.call-arguments"]
+    },
+    {
+      "id": "stdlib-faults",
+      "source": "stdlib.lumen.md",
+      "lines": [46, 66],
+      "sha256": "0d86b95b974f89a2512379ee77767b49ecc68867b6f6cdf50747398d7c073465",
+      "requires": ["operation:stdlib/query"],
+      "status": "partial",
+      "evidence": [
+        "suite.query",
+        "query-language.refuses-path-no-installed-type",
+        "query-language.refuses-malformed-regex-before-reading",
+        "suite.query-bounds"
+      ],
+      "reason": "match-mode-unsupported cannot arise, since every match mode is offered. An invalid branch below a via is not tested."
+    },
+    {
+      "id": "stdlib-field-cost",
+      "source": "stdlib.lumen.md",
+      "lines": [68, 81],
+      "sha256": "8333d02d7262ecf1f3c5777a120afffa34c792ebf7236b6a3575b02b94a95abc",
+      "requires": ["operation:stdlib/query"],
+      "status": "partial",
+      "evidence": ["computed.reads"],
+      "reason": "The reads advertise no field sets and never refuse on cost, which no test checks. Search predicates over computed fields are not tested."
+    },
+    {
+      "id": "queryexpr-wire-encoding",
+      "source": "stdlib.lumen.md",
+      "lines": [233, 235],
+      "sha256": "4bd8ec2364238c0a2f3926c0435b3ecceb9ed20b6eef838092ef6ebf5b1635ca",
+      "requires": ["operation:stdlib/query"],
+      "status": "partial",
+      "evidence": [
+        "suite.query",
+        "query-language.matches-negated-branch",
+        "query-language.matches-outgoing-path",
+        "suite.query-bounds"
+      ],
+      "reason": "all, any, not, cond and via are decoded from a Call. The equivalence with a flat filter is not checked."
+    },
+    {
+      "id": "queryexpr-conditions",
+      "source": "stdlib.lumen.md",
+      "lines": [237, 245],
+      "sha256": "83309a5dc3548fad9c7ef8161200d5e0bcb9dfa6bf62b4acf1bbd1360c04c15a",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": [
+        "suite.query",
+        "query-language.matches-path-with-condition-on",
+        "query-language.matches-inequality-present-values",
+        "query-language.refuses-path-no-installed-type"
+      ]
+    },
+    {
+      "id": "query-malformed",
+      "source": "stdlib.lumen.md",
+      "lines": [249, 251],
+      "sha256": "c840d7f7b04e9704a1058335274c68e50bf260c89a76c0d492d68a8d0fd34207",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": [
+        "suite.query",
+        "query-language.refuses-malformed-regex-before-reading",
+        "query-language.refuses-backreference-before-reading-anything"
+      ]
+    },
+    {
+      "id": "query-checked-on-call",
+      "source": "stdlib.lumen.md",
+      "lines": [253, 255],
+      "sha256": "2d53e5018842aa44de51fd99a042e7085e3c41be1819589f2cd33b87d4b1fecb",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": [
+        "suite.query",
+        "query-language.refuses-path-no-installed-type"
+      ]
+    },
+    {
+      "id": "query-safe",
+      "source": "stdlib.lumen.md",
+      "lines": [257, 259],
+      "sha256": "287b01d9699829be55edcb7e463e360bdc093b257ffc4a5d1d86e8d0c2824387",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": ["suite.query-bounds"]
+    },
+    {
+      "id": "query-result",
+      "source": "stdlib.lumen.md",
+      "lines": [261, 267],
+      "sha256": "ea22f4cee4a4ace44a00caedcfa28fd8ee44a60d81595c89cff711983402fd90",
+      "requires": ["operation:stdlib/query"],
+      "status": "partial",
+      "evidence": [
+        "suite.query",
+        "query-language.orders-by-keys-across-json",
+        "suite.query-bounds"
+      ],
+      "reason": "A zero limit is refused and a supplied limit cuts the result. An unbounded result over the maximum is not tested."
+    },
+    {
+      "id": "query-combinators",
+      "source": "stdlib.lumen.md",
+      "lines": [269, 271],
+      "sha256": "1dbde4847db6d1fec827da89eb3d13faaae4342f21a816b9b92bc7766c5fe14d",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": [
+        "suite.query",
+        "query-language.matches-all-none",
+        "query-language.matches-any-none",
+        "query-language.matches-negated-branch",
+        "query-language.refuses-path-no-installed-type"
+      ]
+    },
+    {
+      "id": "query-order",
+      "source": "stdlib.lumen.md",
+      "lines": [273, 279],
+      "sha256": "aa2f76abc7dcb18ffcfb3ded192e9dbc932191c6877449bfabdc6a3a28077517",
+      "requires": ["operation:stdlib/query"],
+      "status": "covered",
+      "evidence": [
+        "query-language.orders-by-keys-across-json",
+        "query-language.sorts-without-keys-by-id"
+      ]
+    },
+    {
+      "id": "query-delivery",
+      "source": "stdlib.lumen.md",
+      "lines": [281, 283],
+      "sha256": "43edb4a08737d5793f79a831b7da43f2a90bba073d752b49f6226378da243475",
+      "status": "outside",
+      "reason": "Binds clients reading a streamed query, who check it for a terminal error and a clean end."
+    },
+    {
+      "id": "search-not-paged",
+      "source": "stdlib.lumen.md",
+      "lines": [359, 361],
+      "sha256": "d7036bdbf774bd927930a4882df9fb37fdedf4015efd34da7ce2d73956a8b93e",
+      "requires": ["operation:stdlib/search"],
+      "status": "covered",
+      "evidence": ["suite.search-hits"]
+    },
+    {
+      "id": "search-modes",
+      "source": "stdlib.lumen.md",
+      "lines": [363, 365],
+      "sha256": "b7cc2ebed9922275c14f461191ea9efa69f9bdcdc1b29589e5c2051c5df7571f",
+      "requires": ["operation:stdlib/search"],
+      "status": "covered",
+      "evidence": [
+        "query-language.ranks-rarer-denser-terms-higher",
+        "suite.search-hits",
+        "suite.query-bounds"
+      ]
+    },
+    {
+      "id": "search-score-scope",
+      "source": "stdlib.lumen.md",
+      "lines": [367, 369],
+      "sha256": "0e549b854844f4fab86e1c64f80a56084a8ba46ea588cb6ec22cd256337b702e",
+      "status": "outside",
+      "reason": "Binds clients interpreting search scores."
+    },
+    {
+      "id": "subgraph-membership",
+      "source": "stdlib.lumen.md",
+      "lines": [463, 465],
+      "sha256": "4ad2f66e392bc0847c30ec05e472639b0f5d6ea385196d28d31f56aef5d7960c",
+      "requires": ["operation:stdlib/graph"],
+      "status": "partial",
+      "evidence": [
+        "query-language.walks-breadth-first-each-node",
+        "graph-scope.walks-cycle"
+      ],
+      "reason": "Cycle-closing edges are kept through a Call on the graph scope. The walk is the same code everywhere, but no other scope is called."
+    },
+    {
+      "id": "graph-visible-neighborhood",
+      "source": "stdlib.lumen.md",
+      "lines": [469, 476],
+      "sha256": "a40842acab9bab766be742b5920e6e59bf03cef601e6d687b318accad034ac20",
+      "requires": ["operation:stdlib/graph"],
+      "status": "partial",
+      "evidence": [
+        "query-language.walks-breadth-first-each-node",
+        "graph-scope.walks-cycle"
+      ],
+      "reason": "Incoming and outgoing walks over a cycle and a self-link are tested on the graph scope. An isolated root is not."
+    },
+    {
+      "id": "graph-selection",
+      "source": "stdlib.lumen.md",
+      "lines": [478, 489],
+      "sha256": "f912403561aec105cbc560144d703dae406ec434f977ab02bef91ffb31203d8e",
+      "requires": ["operation:stdlib/graph"],
+      "status": "partial",
+      "reason": "rootSelect without a neighbor selector is tested on the graph scope. The fallback to select and an empty selector are not.",
+      "evidence": ["graph-scope.walks-cycle"]
+    },
+    {
+      "id": "graph-result-bounds",
+      "source": "stdlib.lumen.md",
+      "lines": [491, 497],
+      "sha256": "8ef4ddb166be4620b9e08f1d89aeb532f2c175945de1fd3df7917d61ff24e2d3",
+      "requires": ["operation:stdlib/graph"],
+      "status": "partial",
+      "reason": "The walk stops at the first node past its maximum. No Call exceeds maxNodes or maxEdges.",
+      "evidence": ["query-language.stops-past-maximum"]
+    },
+    {
+      "id": "graph-depth-bound",
+      "source": "stdlib.lumen.md",
+      "lines": [499, 501],
+      "sha256": "ea592c53cd91bc1365d24cf19b17e5ab64897b742ad2fddc4b41634a7e4f3b56",
+      "requires": ["operation:stdlib/graph"],
+      "status": "covered",
+      "evidence": ["suite.query-bounds"]
+    },
+    {
+      "id": "graph-breadth-first",
+      "source": "stdlib.lumen.md",
+      "lines": [503, 505],
+      "sha256": "f2209ca9bc9157dc3a2016926a9480586bd85c75aa9b241afde4a72e3894fe21",
+      "requires": ["operation:stdlib/graph"],
+      "status": "partial",
+      "evidence": [
+        "query-language.walks-breadth-first-each-node",
+        "graph-scope.walks-cycle"
+      ],
+      "reason": "Order, single visits, termination and cycle edges are tested through a Call on the graph scope alone."
+    },
+    {
+      "id": "count-predicate",
+      "source": "stdlib.lumen.md",
+      "lines": [528, 535],
+      "sha256": "07e6b56d29395f5bac56064e520587f3050b242aa704f39ad5ca83000abc6d34",
+      "requires": ["operation:stdlib/count"],
+      "status": "covered",
+      "evidence": [
+        "suite.query",
+        "query-language.matches-negated-branch",
+        "query-language.matches-outgoing-path"
+      ]
+    },
+    {
+      "id": "group-count-membership",
+      "source": "stdlib.lumen.md",
+      "lines": [582, 592],
+      "sha256": "d6e2382e3699b827588edec19d474711cb5cf5c76f8b1f54075c29134c83767b",
+      "status": "partial",
+      "requires": ["operation:stdlib/groupCount"],
+      "evidence": ["suite.group-count"],
+      "reason": "Not tested: grouping without a predicate, by a computed field, and through a traversal predicate."
+    },
+    {
+      "id": "group-count-result",
+      "source": "stdlib.lumen.md",
+      "lines": [594, 604],
+      "sha256": "ae6ecf2964c70a16ee7f30a5d869f7741995a58c59cd44137e0c28d86457968f",
+      "status": "covered",
+      "requires": ["operation:stdlib/groupCount"],
+      "evidence": ["suite.group-count"]
+    },
+    {
+      "id": "annotation-live-target",
+      "source": "annotation.lumen.md",
+      "lines": [53, 58],
+      "sha256": "c0fb8c2db917c2592d92c4ee4e2c152c950a216f65e9125569b09680d32c853b",
+      "requires": ["operation:annotation/addComment"],
+      "status": "partial",
+      "evidence": [
+        "annotation.comments",
+        "annotation.adds",
+        "suite.annotations"
+      ],
+      "reason": "Retargeting an annotation through Core, and importing one whose target is missing, are not tested. The managed-link check that refuses both is tested on other links."
+    },
+    {
+      "id": "annotation-retirement",
+      "source": "annotation.lumen.md",
+      "lines": [60, 70],
+      "sha256": "c4ffe6df5858b09b0e50e18b874133c894c23c4ec8de8f91e5713279877649bd",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": [
+        "annotation.cascade",
+        "annotation.restricted-cascade",
+        "annotation.import",
+        "suite.annotations"
+      ]
+    },
+    {
+      "id": "annotation-rev-neutral",
+      "source": "annotation.lumen.md",
+      "lines": [72, 77],
+      "sha256": "3aca2a745c6240e4ac295d0e80465ed664f5e5dd640d9f7b64790e1b313964f2",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": [
+        "annotation.comments",
+        "annotation.new-application",
+        "computed.pinned"
+      ]
+    },
+    {
+      "id": "label-live-key",
+      "source": "annotation.lumen.md",
+      "lines": [91, 100],
+      "sha256": "6f3ba96ce7760a9db6c516e7dcf1dd9064332b6bc00ee34d03bcc309283b6ad4",
+      "requires": ["operation:annotation/addComment"],
+      "status": "partial",
+      "evidence": [
+        "annotation.adds",
+        "annotation.concurrent-adds",
+        "annotation.import"
+      ],
+      "reason": "Not tested: a bead retyped into a Label already applied, a label moved onto a target that has its name, and a history restore that repeats a key. All run the same check on the final state."
+    },
+    {
+      "id": "label-new-application",
+      "source": "annotation.lumen.md",
+      "lines": [102, 106],
+      "sha256": "36a3a3bc6ab12d90793e3f2654faa2794a8af946448d118a565b04403925d3f6",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.new-application"]
+    },
+    {
+      "id": "comment-attribution",
+      "source": "annotation.lumen.md",
+      "lines": [124, 130],
+      "sha256": "138c1e6670eb09bacee44a7ed2ee3b92a3ee0409537ccebbe9ca0e70986df8b9",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.comments"]
+    },
+    {
+      "id": "comment-order",
+      "source": "annotation.lumen.md",
+      "lines": [132, 139],
+      "sha256": "c759cdf55eb05c7e68ea4a19517399947c774ae64257cd6ebcfdb2d6ecb99976",
+      "requires": ["operation:annotation/addComment"],
+      "status": "partial",
+      "evidence": ["annotation.comments", "computed.rollups"],
+      "reason": "Concurrent appends are not tested."
+    },
+    {
+      "id": "comment-reply-shares-target",
+      "source": "annotation.lumen.md",
+      "lines": [141, 145],
+      "sha256": "19d2b6109431f4f4cd7e691af2c2d699ee1642d93101b2e2d77f4c94e017da10",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.import"]
+    },
+    {
+      "id": "annotation-comment-author",
+      "source": "annotation.lumen.md",
+      "lines": [175, 179],
+      "sha256": "46bda4cdbd08f6695f68a0180ec0ed511115731707b5a02956614a62e3613fa7",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.comments"]
+    },
+    {
+      "id": "label-key-upsert",
+      "source": "annotation.lumen.md",
+      "lines": [220, 225],
+      "sha256": "988705a63f29642ed3c47441df54539def4810236213921c783d06f51a666b6c",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": [
+        "annotation.adds",
+        "annotation.concurrent-adds",
+        "suite.annotations"
+      ]
+    },
+    {
+      "id": "label-remove-absent",
+      "source": "annotation.lumen.md",
+      "lines": [251, 255],
+      "sha256": "62299dcb88e701fe538d78f132346c8d0be2c144c8c82fc1896e2c3594893e6c",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.removes"]
+    },
+    {
+      "id": "label-bulk-selection",
+      "source": "annotation.lumen.md",
+      "lines": [265, 273],
+      "sha256": "1087b733ff53c0e72a55da283e12ddd03b8328bd2ac41e363b5286640b785fc1",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": [
+        "annotation.adds",
+        "annotation.removes",
+        "annotation.renames"
+      ]
+    },
+    {
+      "id": "label-rename-selection",
+      "source": "annotation.lumen.md",
+      "lines": [327, 334],
+      "sha256": "3caf356c0a8ee8bc53f2ce85373d050f7d8ee91684e918a45d4901e12b9fcfb1",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.renames"]
+    },
+    {
+      "id": "label-rename-coalesce",
+      "source": "annotation.lumen.md",
+      "lines": [336, 344],
+      "sha256": "6e3d332a41a5437e15c6d6b3cbeb4335aa7013b2c9cb3d5b9650550e1204e505",
+      "requires": ["operation:annotation/addComment"],
+      "status": "partial",
+      "evidence": ["annotation.renames"],
+      "reason": "An add racing a rename, and a rename that fails partway, are not tested."
+    },
+    {
+      "id": "label-propagate-direct",
+      "source": "annotation.lumen.md",
+      "lines": [369, 375],
+      "sha256": "11d0456c6daa7bd773ebe4beb335f42d52740e114cec4dd7bdc75183f1c87285",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.propagates"]
+    },
+    {
+      "id": "label-remove-prefix",
+      "source": "annotation.lumen.md",
+      "lines": [400, 407],
+      "sha256": "0447ecd67f5e8cd10176bfaf40e142bc63217cb0a99cd986b36a5870383df654",
+      "requires": ["operation:annotation/addComment"],
+      "status": "covered",
+      "evidence": ["annotation.removes"]
+    },
+    {
+      "id": "issue-dependency-family",
+      "source": "issue.lumen.md",
+      "lines": [427, 444],
+      "sha256": "b5084cc6b2ead86a110e9b55f459b99555e816a2e4e7d0a840e530ba03f7bfcd",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "partial",
+      "evidence": ["issue.dependency", "issue.reads"],
+      "reason": "A stored value with a missing or conflicting tag, and an ambiguous mapping of names, are not tested against the installed Issue package."
+    },
+    {
+      "id": "issue-dependency-lookup",
+      "source": "issue.lumen.md",
+      "lines": [446, 458],
+      "sha256": "a5f97d9c664246bc2a959373107646f4ed1ddf24094c66f7e7126a213ce394f2",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "partial",
+      "evidence": ["issue.dependency", "issue.removal", "issue.opposite-adds"],
+      "reason": "No test holds an inconsistent state with a pair stored twice, which every write path refuses."
+    },
+    {
+      "id": "issue-dependency-owner",
+      "source": "issue.lumen.md",
+      "lines": [460, 472],
+      "sha256": "34d773bdb7a467bcc8d115e2213f3ae8f2217bccde96e95be9435cbe990af58a",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": ["issue.dependency", "issue.retyped"]
+    },
+    {
+      "id": "issue-parent-slot",
+      "source": "issue.lumen.md",
+      "lines": [474, 489],
+      "sha256": "d27d59950a735fbb21089a3a1a4db91c06abc70d6107bcb6eb9c6d9aa64ddd4e",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "partial",
+      "evidence": [
+        "issue.dependency",
+        "issue.removal",
+        "issue.reads",
+        "computed.no-edge"
+      ],
+      "reason": "Refusing a graph read whose requested path cannot be followed is not tested."
+    },
+    {
+      "id": "issue-dependency-write",
+      "source": "issue.lumen.md",
+      "lines": [491, 505],
+      "sha256": "2f989d89932540790b118bd2914f8e1ccd5136e001e3e168425b02c3e01f2d72",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": ["issue.dependency", "issue.mutual", "issue.removal"]
+    },
+    {
+      "id": "issue-scheduling-cycle",
+      "source": "issue.lumen.md",
+      "lines": [507, 513],
+      "sha256": "a5943b5804fd32997c12ec46e159e2f3412270d253f2aab52a79ef4c829dc83d",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": ["issue.dependency", "issue.opposite-adds"]
+    },
+    {
+      "id": "issue-blocked-by",
+      "source": "issue.lumen.md",
+      "lines": [515, 527],
+      "sha256": "dd5af4ba598e59646b95e9129b23b3e2dc3c936aebaf65700f581ed48348e57a",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": [
+        "computed.blocking",
+        "issue.dependency",
+        "suite.issue-workflow"
+      ]
+    },
+    {
+      "id": "issue-close-transition",
+      "source": "issue.lumen.md",
+      "lines": [529, 549],
+      "sha256": "3b83912e06512ba66d7284751eac3e4ce0c3b42a66b28d40415edcf919ec4778",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": ["issue.closing", "issue.stamps", "suite.issue-workflow"]
+    },
+    {
+      "id": "issue-claim-transitions",
+      "source": "issue.lumen.md",
+      "lines": [551, 557],
+      "sha256": "83a7e79e3352c0a2865674958139b33f2622ace045eba6c53e2ed52ecd0531b9",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": [
+        "issue.lease",
+        "issue.claim-kept",
+        "suite.issue-workflow",
+        "issue.reclaims"
+      ]
+    },
+    {
+      "id": "issue-ready-view",
+      "source": "issue.lumen.md",
+      "lines": [559, 571],
+      "sha256": "92977e89216d3bf26719aef6db441135b0876ed2cbcd0b63e2369c08552b8156",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": [
+        "issue.claim-next",
+        "issue.ready",
+        "computed.deferred",
+        "suite.issue-workflow"
+      ]
+    },
+    {
+      "id": "issue-dependency-reads",
+      "source": "issue.lumen.md",
+      "lines": [573, 586],
+      "sha256": "e4c383feabf647531557a6938d7d701a9d357278882a6a77f6c6781cc2d65238",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "partial",
+      "evidence": ["issue.reads"],
+      "reason": "listDependencyCycles is tested empty through a Call. Its search is tested as a function, since no write path here, import included, stores a cycle."
+    },
+    {
+      "id": "issue-retirement",
+      "source": "issue.lumen.md",
+      "lines": [588, 594],
+      "sha256": "f15fc60e13c05cc30c1ff8dc8e92e65ac16dfef8cf96eb78807728e3bdc2920d",
+      "requires": ["operation:issue/claimIssue"],
+      "status": "covered",
+      "evidence": ["issue.removal", "annotation.restricted-cascade"]
+    },
+    {
+      "id": "memory-content",
+      "source": "memory.lumen.md",
+      "lines": [89, 96],
+      "sha256": "6c70738bd7cba38ee585b831fbb0653ee3da86496bb03ea4dd279b41a2cf8177",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.keys", "memory.separate-graphs"]
+    },
+    {
+      "id": "superseded-by-one-successor",
+      "source": "memory.lumen.md",
+      "lines": [98, 103],
+      "sha256": "1f2044503732222385dbd244171e9b1ca87d325f2fdfb6757127dc50d6c3fad7",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.supersession", "suite.memory-links"]
+    },
+    {
+      "id": "memory-current",
+      "source": "memory.lumen.md",
+      "lines": [105, 117],
+      "sha256": "fe92d08e03e499da80db50d402496478390eacf82c8044ec85c828a704bfca87",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": [
+        "computed.successors",
+        "computed.dangling-successor",
+        "memory.supersession",
+        "suite.memory-links"
+      ]
+    },
+    {
+      "id": "requires-cycles",
+      "source": "memory.lumen.md",
+      "lines": [140, 146],
+      "sha256": "ef3d5abd8f37929bf265477dad9c15579f7594ec5fdfcd8327fd1cbdb7c86ec3",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": [
+        "memory.constraints",
+        "memory.separate-graphs",
+        "computed.inverses"
+      ]
+    },
+    {
+      "id": "subrequirement-one-parent",
+      "source": "memory.lumen.md",
+      "lines": [148, 153],
+      "sha256": "a6969edf3954f2c0cac812c424cd5ce58f25ac4cf5f5255be72a5213b3fb0b1f",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.constraints"]
+    },
+    {
+      "id": "subrequirement-is-requires",
+      "source": "memory.lumen.md",
+      "lines": [155, 161],
+      "sha256": "4801f0d473dc8b93f2dd4c4be37be959bf5ddfa86a75da2f21e3dc3b3c9617d7",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.constraints"]
+    },
+    {
+      "id": "memory-reference-owner",
+      "source": "memory.lumen.md",
+      "lines": [167, 180],
+      "sha256": "032e5882cc5a19cee7e02fe37fff1b46fa37c7e73306439a8b220b4a9534ae17",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.reference-owner"]
+    },
+    {
+      "id": "memory-governance-owner",
+      "source": "memory.lumen.md",
+      "lines": [182, 196],
+      "sha256": "f781cedb80c423b2f810450e7b20cfc5a05611f3a46cf068c0bcbc2e320de474",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.governance"]
+    },
+    {
+      "id": "memory-acyclic-fields",
+      "source": "memory.lumen.md",
+      "lines": [198, 213],
+      "sha256": "cd54ca2378a17f43fbecd8bed72f10b9ad10b7d98fa8c1ff046a5b832b8eb2eb",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": ["memory.separate-graphs", "memory.concurrent"]
+    },
+    {
+      "id": "memory-owner-atomicity",
+      "source": "memory.lumen.md",
+      "lines": [215, 227],
+      "sha256": "1eda85dd5251e3b7131750e991332c094090f3092fbc1fb163138d9689cecc9b",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": [
+        "memory.supersession",
+        "memory.reference-owner",
+        "memory.dangling",
+        "memory.separate-graphs"
+      ]
+    },
+    {
+      "id": "memory-traversal-depth",
+      "source": "memory.lumen.md",
+      "lines": [229, 239],
+      "sha256": "ba90cc4a1e1114efb26fcf6028dcad716b1bacd9dde548a594f5101f7289003e",
+      "requires": ["operation:memory/remember"],
+      "status": "covered",
+      "evidence": [
+        "memory.supersession",
+        "memory.constraints",
+        "memory.long-chain"
+      ]
     }
   ]
 }

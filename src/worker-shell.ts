@@ -1,20 +1,13 @@
 import { AppError, type FaultReport, reportToConsole } from "./errors.ts";
 import { withReplyHeaders } from "./http/cors.ts";
-import { type Cause, readCause } from "./http/input.ts";
 import { serverFailure } from "./http/responses.ts";
 
 // What both Workers do outside the BDP handler: answer the replies they make
 // themselves the way the handler answers its own.
 
-// The cause of a request the handler has not read: the caller's when it is
-// well formed, and otherwise a minted one, refusing the caller's.
-export function causeOf(request: Request): Cause {
-  return readCause(request.headers, crypto.randomUUID());
-}
-
 // A reply a Worker makes itself carries the headers the handler puts on its own.
-export function workerReply(response: Response, cause: string): Response {
-  withReplyHeaders(response.headers, cause);
+export function workerReply(response: Response): Response {
+  withReplyHeaders(response.headers);
   return response;
 }
 
@@ -22,12 +15,12 @@ export function workerReply(response: Response, cause: string): Response {
 // without detail.
 export function faultReply(report: FaultReport): Response {
   reportToConsole(report);
-  return workerReply(serverFailure(report.error), report.cause);
+  return workerReply(serverFailure(report.error));
 }
 
-// Cloudflare compresses a reply the client accepts compressed and then weakens
-// its ETag, which BDP requires to be the quoted revision. `no-transform` keeps
-// the reply as the handler wrote it.
+// Cloudflare compresses a reply the client accepts compressed, weakens its ETag
+// and buffers an event stream. `no-transform` keeps the reply as the handler
+// wrote it.
 function untransformed(response: Response): Response {
   const reply = new Response(response.body, response);
   reply.headers.append("cache-control", "no-transform");
@@ -76,6 +69,6 @@ export async function serveWorker(
     await finish();
     return untransformed(response);
   } catch (error) {
-    return untransformed(faultReply({ error, cause: causeOf(request).id }));
+    return untransformed(faultReply({ error, cause: crypto.randomUUID() }));
   }
 }

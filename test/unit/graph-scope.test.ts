@@ -1,4 +1,9 @@
-import { defineGraph, defineNode, embedding } from "@nicia-ai/typegraph";
+import {
+  defineEdge,
+  defineGraph,
+  defineNode,
+  embedding,
+} from "@nicia-ai/typegraph";
 import { createLocalPgliteStore } from "@nicia-ai/typegraph/postgres/pglite";
 import { createLocalSqliteStore } from "@nicia-ai/typegraph/sqlite/local";
 import fc from "fast-check";
@@ -10,47 +15,57 @@ import {
   type GraphScopeOptions,
 } from "../../src/adapters/graph-scope.ts";
 import {
-  JSON_SCHEMA_DIALECT,
-  nodeTypeSchema,
-  relationshipTypeSchema,
-} from "../../src/adapters/graph-scope/type-schemas.ts";
-import {
-  LIMITS,
-  type Resource,
+  isLive,
+  jsonValueSchema,
+  type LiveResource,
   resourceIdSchema,
   resourceSchema,
 } from "../../src/contracts.ts";
-import { compareCodeUnits } from "../../src/domain/compare.ts";
-import { AppError, ValidationError } from "../../src/errors.ts";
-import { openBdpHandler } from "../../src/http/handler.ts";
-import { localUrl } from "../../src/http/route.ts";
-import { parseJson, parseJsonWith } from "../../src/parsing.ts";
+import type { BeadSchema } from "../../src/contracts/model.ts";
+import { compareCodePoints } from "../../src/domain/compare.ts";
+import { typeKey } from "../../src/domain/packages/relationships.ts";
+import { valueProblem } from "../../src/domain/packages/value.ts";
+import { relationshipSchemas } from "../../src/domain/references.ts";
+import { localUrl } from "../../src/domain/resource-url.ts";
+import { AppError } from "../../src/errors.ts";
 import { requireDefined } from "../../src/result.ts";
-import { coreSchema } from "./conformance-model.ts";
-import { pageSchema } from "./conformance-wire.ts";
 import {
   graph,
   type GraphStore,
   openSqliteGraph,
-  Person,
   person,
   seeded,
 } from "./graph-fixture.ts";
+import {
+  accepting,
+  bodyOf,
+  expectProblem,
+  JSON_TYPE,
+  SCOPE_URL,
+  serve,
+} from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
 import { withStore } from "./storage-engines.ts";
 
-const baseUrl = "https://graph.example.test/";
-// The types document, named under the scope's own URL so it is absolute.
-const typesAuthority = { scope: baseUrl, id: "types" };
-
-// More pages than any listing here can take; reaching it means a cursor stopped advancing.
-const MAX_PAGES = 50;
+const identity = {
+  name: "people",
+  authority: "urn:example:people:1",
+  version: "1.0.0",
+} as const;
+const scopeOf = (
+  store: GraphScopeOptions["store"],
+  options: Partial<Omit<GraphScopeOptions, "store">> = {},
+) =>
+  createGraphScope({
+    store,
+    package: identity,
+    engine: "embedded",
+    access: "read",
+    ...options,
+  });
 
 const engines = [
-  {
-    name: "SQLite",
-    open: openSqliteGraph,
-  },
+  { name: "SQLite", open: openSqliteGraph },
   {
     name: "PGlite",
     open: () =>
@@ -58,472 +73,370 @@ const engines = [
   },
 ] as const;
 
-async function serve(
-  store: GraphStore,
-  options: Partial<Omit<GraphScopeOptions, "store" | "baseUrl">> = {},
-) {
-  const service = createGraphScope({
-    store,
-    baseUrl,
-    semVer: "1.2.0",
-    engine: "embedded",
-    ...options,
-  });
-  const handle = await openBdpHandler({
-    service,
-    baseUrl,
-    openapi: "{}",
-    revisionModel: "unversioned",
-    idModel: "reusable",
-    reportFault: () => undefined,
-  });
-  const send = async (path: string) => {
-    const response = await handle(new Request(new URL(path, baseUrl)));
-    const parsed = parseJson(await response.text());
-    return {
-      status: response.status,
-      body: parsed.ok ? parsed.value : undefined,
-    };
-  };
-  return { service, send };
-}
-
-async function drain(
-  send: Awaited<ReturnType<typeof serve>>["send"],
-  query: string,
-): Promise<ReadonlyArray<Resource>> {
-  const items: Resource[] = [];
-  const limit = Number(
-    new URLSearchParams(query).get("limit") ?? LIMITS.pageDefault,
-  );
-  // Each page continues at the same URL, with the same window size, until a
-  // page carries no cursor.
-  let path = `-/enumerate?${query}`;
+// Every resource the scope lists, a window of `limit` at a time.
+async function listed(
+  scope: ReturnType<typeof scopeOf>,
+  limit: number,
+): Promise<ReadonlyArray<LiveResource>> {
+  const found: LiveResource[] = [];
   for (;;) {
-    const { status, body } = await send(path);
-    expect({ status, body }).toMatchObject({ status: 200 });
-    const page = pageSchema.parse(body);
-    expect(page.items.length).toBeLessThanOrEqual(limit);
-    items.push(...page.items);
-    expect(items.length).toBeLessThan(MAX_PAGES * 10);
-    if (page.cursor === undefined) return items;
-    path = `-/enumerate?limit=${String(limit)}&after=${encodeURIComponent(page.cursor)}`;
+    const window = await scope.list({
+      after: found.at(-1)?.id.id ?? "",
+      limit: z.int().min(1).brand<"PageLimit">().parse(limit),
+    });
+    found.push(...window);
+    if (window.length === 0) return found;
   }
 }
 
-// Validates a value against one definition of a published JSON Schema document.
-const definitionIn = (
-  document: Readonly<Record<string, unknown>>,
-  definition: string,
-): z.ZodType =>
-  z.fromJSONSchema({ ...document, $ref: `#/$defs/${definition}` });
+const schemaOf = (
+  scope: ReturnType<typeof scopeOf>,
+  kind: string,
+): BeadSchema =>
+  requireDefined(
+    scope.catalog.types.get(
+      typeKey({ authority: identity.authority, type: kind }),
+    ),
+    `${kind} is not installed`,
+  ).schema;
 
-describe("the graph scope's type package", () => {
-  it("publishes each exposed kind's JSON Schema, and every served record satisfies its type's", async () => {
-    await withStore(seeded(engines[0].open), async (store) => {
-      const { send } = await serve(store);
-      const { status, body } = await send("types");
-      expect(status).toBe(200);
-      const resource = resourceSchema.parse(body);
-      expect(resource).toMatchObject({
-        type: "json-schema",
-        metadata: { version: "1.2.0" },
-        storageClass: "intrinsic",
-      });
-      const document = z
-        .strictObject({
-          $schema: z.literal(JSON_SCHEMA_DIALECT),
-          $defs: z.record(z.string(), z.looseObject({})),
-        })
-        .parse(resource.body);
-      expect(Object.keys(document.$defs).toSorted()).toEqual([
-        "knows",
-        "member-of",
-        "person",
-        "team",
+describe("the graph scope's package", () => {
+  it("installs a bead type per exposed kind, and every served record satisfies its own", async () => {
+    await withStore(seeded(openSqliteGraph), async (store) => {
+      const scope = scopeOf(store);
+      expect(
+        scope.descriptors
+          .map(({ id }) => id.id)
+          .filter((id) => id.startsWith("sys/packages/people"))
+          .toSorted(compareCodePoints),
+      ).toStrictEqual([
+        "sys/packages/people",
+        "sys/packages/people/Person",
+        "sys/packages/people/Team",
+        "sys/packages/people/knows",
+        "sys/packages/people/memberOf",
       ]);
-      for (const [path, schema] of Object.entries(document.$defs)) {
-        const served = resourceSchema.parse((await send(`types/${path}`)).body);
-        expect({ path, body: served.body }).toEqual({
-          path,
-          body: { $schema: JSON_SCHEMA_DIALECT, ...schema },
-        });
-      }
-      expect((await send("types/person")).body).toMatchObject({
-        type: "json-schema",
-        metadata: { description: "Someone on a team" },
-      });
-      const records = (await drain(send, "limit=2")).filter(
-        ({ id }) => id.id !== "types" && !id.id.startsWith("types/"),
+      const resources = (await listed(scope, 3)).filter(
+        ({ authority }) => authority === identity.authority,
       );
-      expect(records.map(({ id }) => id.id).toSorted()).toEqual([
+      expect(resources.map(({ id }) => id.id)).toStrictEqual([
+        "Person/alice",
+        "Person/bob",
+        "Team/graph",
         "knows/k1",
-        "member-of/m1",
-        "person/alice",
-        "person/bob",
-        "team/graph",
+        "memberOf/m1",
       ]);
-      for (const record of records) {
-        expect(record.authority).toEqual(typesAuthority);
-        const verdict = definitionIn(document, record.type).safeParse(
-          record.body,
-        );
-        expect({ id: record.id.id, error: verdict.error }).toEqual({
-          id: record.id.id,
-          error: undefined,
+      for (const resource of resources)
+        expect({
+          id: resource.id.id,
+          problem: valueProblem({
+            schema: schemaOf(scope, resource.type),
+            value: resource.body,
+            relationships: relationshipSchemas(scope.catalog),
+          }),
+        }).toStrictEqual({ id: resource.id.id, problem: undefined });
+    });
+  });
+
+  it("keeps formats, bounds, optionality, enums and nested records, and refuses a value outside them", async () => {
+    await withStore(openSqliteGraph(), (store) => {
+      const schema = schemaOf(scopeOf(store), "Person");
+      const problemOf = (value: object) =>
+        valueProblem({
+          schema,
+          value: jsonValueSchema.parse({ ...person("x"), ...value }),
+          relationships: () => ({
+            kind: "record",
+            properties: [],
+            open: false,
+          }),
         });
-      }
-      const membership = requireDefined(
-        records.find(({ id }) => id.id === "member-of/m1"),
-        "the membership",
+      expect(problemOf({})).toBeUndefined();
+      expect(problemOf({ name: "" })).toMatch(/at least 1/u);
+      expect(problemOf({ age: -1 })).toMatch(/at least 0/u);
+      expect(problemOf({ age: 1.5 })).toMatch(/integer/u);
+      expect(problemOf({ status: "gone" })).toMatch(/alternatives/u);
+      expect(problemOf({ nickname: 3 })).toMatch(/alternatives/u);
+      expect(problemOf({ tags: ["a", "b", "c", "d", "e", "f"] })).toMatch(
+        /at most 5 items/u,
       );
-      const memberOf = definitionIn(document, "member-of");
+      expect(problemOf({ profile: { bio: "b", extra: 1 } })).toMatch(
+        /not declared/u,
+      );
+      const { email: _email, ...unreachable } = person("x");
       expect(
-        memberOf.safeParse({
-          ...z.looseObject({}).parse(membership.body),
-          target: { id: "person/bob" },
-        }).success,
-      ).toBe(false);
-      expect(
-        definitionIn(document, "person").safeParse({
-          ...person("carol"),
-          email: "not an address",
-        }).success,
-      ).toBe(false);
-    });
-  });
-
-  it("keeps formats, bounds, optionality, nullability, enums and nested records", () => {
-    expect(
-      nodeTypeSchema({ kind: "Person", schema: Person.schema }),
-    ).toMatchObject({
-      type: "object",
-      required: ["name", "email", "status", "nickname", "tags", "profile"],
-      additionalProperties: false,
-      properties: {
-        name: { type: "string", minLength: 1 },
-        email: { type: "string", format: "email" },
-        age: { type: "integer", minimum: 0 },
-        status: { type: "string", enum: ["active", "away"] },
-        nickname: { type: ["string", "null"] },
-        tags: { type: "array", items: { type: "string" }, maxItems: 5 },
-        profile: {
-          type: "object",
-          required: ["bio"],
-          additionalProperties: false,
-          properties: {
-            bio: { type: "string" },
-            links: { type: "array", items: { type: "string", format: "uri" } },
-          },
-        },
-      },
-    });
-  });
-
-  it("describes TypeGraph embeddings, open records and relationship endpoints", () => {
-    const { $schema: _dialect, ...counts } = z.toJSONSchema(
-      z.record(z.string(), z.int()),
-      { io: "output" },
-    );
-    expect(
-      nodeTypeSchema({
-        kind: "Doc",
-        schema: z.object({
-          vector: embedding(3),
-          extra: z.looseObject({}),
-          counts: z.record(z.string(), z.int()),
-        }),
-      })["properties"],
-    ).toEqual({
-      vector: {
-        type: "array",
-        items: { type: "number" },
-        minItems: 3,
-        maxItems: 3,
-      },
-      extra: { type: "object", properties: {}, additionalProperties: {} },
-      counts,
-    });
-    const relationship = relationshipTypeSchema({
-      kind: "memberOf",
-      schema: z.object({ since: z.int() }),
-      sources: ["person"],
-      targets: ["team", "person", "team"],
-    });
-    const endpoint = (pattern: string) => ({
-      type: "object",
-      properties: { id: { type: "string", pattern } },
-      required: ["id"],
-      additionalProperties: false,
-    });
-    expect(relationship).toMatchObject({
-      required: ["since", "source", "target"],
-      properties: {
-        source: endpoint(String.raw`^(?:person)\/`),
-        target: endpoint(String.raw`^(?:team|person)\/`),
-      },
-    });
-  });
-
-  it("refuses kinds it cannot describe or address before serving anything", async () => {
-    const store = await seeded(engines[0].open);
-    try {
-      const refused = (
-        options: Partial<Omit<GraphScopeOptions, "store">>,
-      ): unknown => {
-        try {
-          createGraphScope({
-            store,
-            baseUrl,
-            semVer: "1.0.0",
-            engine: "embedded",
-            ...options,
-          });
-          return undefined;
-        } catch (error) {
-          return error instanceof ValidationError ? error.message : error;
-        }
-      };
-      expect(refused({ semVer: "v1" })).toBe("v1 is not a semantic version");
-      expect(refused({ kinds: ["Robot"] })).toBe(
-        "The graph has no node or edge kind Robot",
-      );
-      expect(refused({ kinds: ["Person", "memberOf"] })).toBe(
-        "Edge kind memberOf connects no exposed node kinds",
-      );
-      expect(() =>
-        nodeTypeSchema({ kind: "Clock", schema: z.object({ at: z.date() }) }),
-      ).toThrow("Clock.at has no JSON representation");
-      expect(() =>
-        nodeTypeSchema({
-          kind: "Size",
-          schema: z.object({
-            n: z.string().transform((value) => value.length),
+        valueProblem({
+          schema,
+          value: jsonValueSchema.parse(unreachable),
+          relationships: () => ({
+            kind: "record",
+            properties: [],
+            open: false,
           }),
         }),
-      ).toThrow("Size.n has no JSON representation");
-      expect(() =>
-        relationshipTypeSchema({
-          kind: "link",
-          schema: z.object({ source: z.string() }),
-          sources: ["a"],
-          targets: ["b"],
-        }),
-      ).toThrow(
-        "Edge kind link has a source property, which a BDP relationship reserves",
+      ).toMatch(/email/u);
+    });
+  });
+
+  it("describes embeddings, open records and the endpoints of an edge", async () => {
+    const Doc = defineNode("Doc", {
+      schema: z.object({
+        vector: embedding(3),
+        extra: z.looseObject({}),
+        counts: z.record(z.string(), z.int()),
+      }),
+    });
+    const Tag = defineNode("Tag", { schema: z.object({}) });
+    const tagged = defineEdge("tagged", {
+      schema: z.object({ w: z.number() }),
+    });
+    const store = await createLocalSqliteStore(
+      defineGraph({
+        id: "docs",
+        nodes: { Doc: { type: Doc }, Tag: { type: Tag } },
+        edges: { tagged: { type: tagged, from: [Doc, Tag], to: [Tag] } },
+      }),
+      { fulltext: false },
+    );
+    try {
+      const scope = scopeOf(store);
+      const doc = schemaOf(scope, "Doc");
+      const fits = (value: object) =>
+        valueProblem({
+          schema: doc,
+          value: jsonValueSchema.parse(value),
+          relationships: relationshipSchemas(scope.catalog),
+        });
+      expect(
+        fits({ vector: [1, 2, 3], extra: { a: 1 }, counts: { a: 1 } }),
+      ).toBeUndefined();
+      expect(fits({ vector: [1, 2], extra: {}, counts: {} })).toMatch(
+        /at least 3/u,
       );
+      expect(
+        fits({ vector: [1, 2, 3], extra: {}, counts: { a: 0.5 } }),
+      ).toMatch(/counts\/a/u);
+      const edge = schemaOf(scope, "tagged");
+      const managed = (type: string) => ({
+        kind: "link",
+        relationship: { authority: identity.authority, type },
+        compact: true,
+      });
+      expect(
+        edge.kind === "record" ?
+          edge.properties.map(({ name, type, required }) => ({
+            name,
+            type,
+            required,
+          }))
+        : edge,
+      ).toStrictEqual([
+        {
+          name: "source",
+          type: managed("tagged_source"),
+          required: true,
+        },
+        { name: "target", type: managed("tagged_target"), required: true },
+        { name: "w", type: { kind: "scalar", of: "number" }, required: true },
+      ]);
     } finally {
       await store.close();
     }
   });
 
-  it("refuses kinds whose type paths collide or claim a reserved path", async () => {
-    const plain = z.object({ title: z.string() });
-    const claim = async (kinds: ReadonlyArray<string>) => {
-      const nodes = Object.fromEntries(
-        kinds.map((kind) => [
-          kind,
-          { type: defineNode(kind, { schema: plain }) },
-        ]),
-      );
-      const store = await createLocalSqliteStore(
-        defineGraph({ id: "collision", nodes, edges: {} }),
-        { fulltext: false },
-      );
-      try {
-        createGraphScope({
-          store,
-          baseUrl,
-          semVer: "1.0.0",
-          engine: "embedded",
-        });
-        return "served";
-      } catch (error) {
-        return error instanceof ValidationError ? error.message : error;
-      } finally {
-        await store.close();
-      }
-    };
-    expect(await claim(["TeamMember", "team_member"])).toBe(
-      "Kinds TeamMember and team_member share the type path team-member",
+  it.each([
+    ["an unknown kind", { kinds: ["Robot"] }, /no node or edge kind Robot/u],
+    [
+      "an edge without its endpoints",
+      { kinds: ["Person", "memberOf"] },
+      /memberOf connects no exposed node kinds/u,
+    ],
+    [
+      "an inexact version",
+      { package: { ...identity, version: "v1" } },
+      /semantic version/u,
+    ],
+  ])("refuses %s before serving anything", async (_name, options, reason) => {
+    await withStore(openSqliteGraph(), (store) => {
+      expect(() => scopeOf(store, options)).toThrow(reason);
+      return Promise.resolve();
+    });
+  });
+
+  it.each([
+    [
+      "a value with no JSON form",
+      "Clock",
+      { at: z.date() },
+      /Clock.at has no JSON representation/u,
+    ],
+    [
+      "a transformed value",
+      "Size",
+      { n: z.string().transform((v) => v.length) },
+      /Size.n has no JSON/u,
+    ],
+    ["a reserved name", "sys", { title: z.string() }, /Kind sys cannot name/u],
+    [
+      "a name that is no local name",
+      "two words",
+      { title: z.string() },
+      /cannot name a BDP type/u,
+    ],
+  ])("refuses a kind with %s", async (_name, kind, shape, reason) => {
+    const node = defineNode(kind, { schema: z.object(shape) });
+    const store = await createLocalSqliteStore(
+      defineGraph({
+        id: "refused",
+        nodes: { [kind]: { type: node } },
+        edges: {},
+      }),
+      { fulltext: false },
     );
-    expect(await claim(["Types"])).toBe(
-      "Kind Types would claim the reserved path types",
+    try {
+      expect(() => scopeOf(store)).toThrow(reason);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("refuses an edge whose own property would hide an endpoint", async () => {
+    const Node = defineNode("Node", { schema: z.object({}) });
+    const link = defineEdge("link", {
+      schema: z.object({ source: z.string() }),
+    });
+    const store = await createLocalSqliteStore(
+      defineGraph({
+        id: "clash",
+        nodes: { Node: { type: Node } },
+        edges: { link: { type: link, from: [Node], to: [Node] } },
+      }),
+      { fulltext: false },
     );
-    expect(await claim(["Sys"])).toBe(
-      "Kind Sys would claim the reserved path sys",
-    );
-    expect(await claim(["HTTPServer"])).toBe("served");
+    try {
+      expect(() => scopeOf(store)).toThrow(/link has a source property/u);
+    } finally {
+      await store.close();
+    }
   });
 });
 
 describe.each(engines)("the graph scope on $name", (engine) => {
-  it("serves nodes as typed resources and edges as relationships under the package authority", async () => {
+  it("serves nodes and edges by kind and key, under the package's authority", async () => {
     await withStore(seeded(engine.open), async (store) => {
-      const { send } = await serve(store);
-      const bob = await send("person/bob");
-      expect(bob.status).toBe(200);
-      expect(bob.body).toMatchObject({
-        id: { id: "person/bob" },
-        type: "person",
-        authority: typesAuthority,
-        body: { ...person("bob"), age: 41, nickname: "B" },
-      });
-      expect(resourceSchema.parse(bob.body).createdAt).toBeDefined();
-      const membership = await send("member-of/m1");
-      expect(membership.body).toMatchObject({
-        id: { id: "member-of/m1" },
-        type: "member-of",
-        authority: typesAuthority,
+      const { send } = serve({ store: scopeOf(store) });
+      const edge = await bodyOf(
+        await send("memberOf/m1", accepting(JSON_TYPE)),
+        resourceSchema,
+      );
+      expect(edge).toMatchObject({
+        id: { id: "memberOf/m1" },
+        type: "memberOf",
+        authority: identity.authority,
         body: {
-          source: { id: "person/alice" },
-          target: { id: "team/graph" },
+          source: { id: "Person/alice" },
+          target: { id: "Team/graph" },
           role: "lead",
           since: 2024,
         },
+        storageClass: "durable",
       });
-      const relationship = resourceSchema.parse(membership.body);
-      expect(coreSchema("rel").safeParse(relationship.body).success).toBe(true);
-      const target = await send("team/graph");
-      expect(target.body).toMatchObject({ body: { title: "Graph" } });
-      const missing = [
-        "person/carol",
-        "team/alice",
-        "robot/x",
-        "person",
-        "types/robot",
-      ];
-      const statuses = await Promise.all(
-        missing.map(async (id) => [id, (await send(id)).status] as const),
-      );
-      expect(Object.fromEntries(statuses)).toEqual(
-        Object.fromEntries(missing.map((id) => [id, 404])),
-      );
-      expect((await send("person/bob?revision=r1")).status).toBe(400);
+      expect(edge.id.rev).toBeUndefined();
+      expect(await (await send("Person/bob")).text()).toContain("nickname: B");
+      for (const path of ["Person/carol", "Team/alice", "Robot/x", "Person"])
+        await expectProblem(await send(path), {
+          status: 404,
+          code: "resource-not-found",
+        });
     });
   });
 
-  it("pages every exposed resource once and narrows by type and body filters", async () => {
+  it("offers a read-only scope its safe operations alone, and no revisions", async () => {
     await withStore(seeded(engine.open), async (store) => {
-      const { send } = await serve(store);
-      const everything = await drain(send, "limit=2");
-      expect(everything.map((resource) => resource.id.id)).toEqual([
-        "knows/k1",
-        "member-of/m1",
-        "person/alice",
-        "person/bob",
-        "team/graph",
-        "types",
-        "types/knows",
-        "types/member-of",
-        "types/person",
-        "types/team",
-      ]);
-      const people = await drain(
-        send,
-        `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: { type: "person" } }]))}&limit=1`,
+      const scope = scopeOf(store);
+      expect(scope.capabilities).toStrictEqual({
+        scope: {
+          storageClasses: ["durable"],
+          revisionModel: "unversioned",
+          idModel: "reusable",
+        },
+        basis: {
+          show: {},
+          list: { maxLimit: 200 },
+          types: {},
+          operations: {},
+          export: { history: false },
+          call: {},
+        },
+      });
+      const { send } = serve({ store: scope });
+      await expectProblem(await send("Person/alice?revision=r"), {
+        status: 400,
+        code: "invalid-parameter",
+      });
+      for (const [path, init] of [
+        ["Person/alice/-/revisions", {}],
+        ["-/changes", {}],
+        ["-/import", { method: "POST" }],
+      ] as const)
+        await expectProblem(await send(path, init), {
+          status: 501,
+          code: "capability-not-supported",
+        });
+      const operations = await bodyOf(
+        await send("-/operations", accepting(JSON_TYPE)),
+        z.array(resourceSchema),
       );
-      expect(people.map((resource) => resource.id.id)).toEqual([
-        "person/alice",
-        "person/bob",
-      ]);
-      const byAuthority = async (authority: unknown) =>
-        (
-          await drain(
-            send,
-            `where=${encodeURIComponent(JSON.stringify([{ kind: "is-type", type: { type: "person", authority } }]))}`,
-          )
-        ).map((resource) => resource.id.id);
-      expect(await byAuthority(typesAuthority)).toEqual([
-        "person/alice",
-        "person/bob",
-      ]);
-      // A relative authority resolves in this scope, so it names the same document.
-      expect(await byAuthority({ id: "types" })).toEqual([
-        "person/alice",
-        "person/bob",
-      ]);
       expect(
-        await byAuthority({
-          scope: "https://other.example.test/",
-          id: "types",
-        }),
-      ).toEqual([]);
-      const leads = await drain(
-        send,
-        `where=${encodeURIComponent(JSON.stringify([{ kind: "compare", field: ["body", "role"], op: "eq", value: "lead" }]))}`,
-      );
-      expect(leads.map((resource) => resource.id.id)).toEqual(["member-of/m1"]);
-      const limited = await serve(store, { kinds: ["Team"] });
-      expect(
-        (await drain(limited.send, "limit=1")).map(
-          (resource) => resource.id.id,
-        ),
-      ).toEqual(["team/graph", "types", "types/team"]);
-      expect((await limited.send("person/alice")).status).toBe(404);
+        operations.map(({ id }) => id.id).toSorted(compareCodePoints),
+      ).toStrictEqual([
+        "sys/packages/core/export",
+        "sys/packages/core/list",
+        "sys/packages/core/show",
+        "sys/packages/stdlib/count",
+        "sys/packages/stdlib/graph",
+        "sys/packages/stdlib/groupCount",
+        "sys/packages/stdlib/query",
+        "sys/packages/stdlib/search",
+      ]);
+      expect(operations[0]?.id.rev).toBeUndefined();
     });
   });
 
-  it("binds a cursor to its filter and refuses one it did not issue", async () => {
-    await withStore(seeded(engine.open), async (store) => {
-      const { send } = await serve(store);
-      const first = pageSchema.parse((await send("-/enumerate?limit=1")).body);
-      const cursor = requireDefined(first.cursor, "Cursor missing");
-      const typed = encodeURIComponent(
-        JSON.stringify([{ kind: "is-type", type: { type: "team" } }]),
-      );
-      const resume = (token: string, where = "") =>
-        send(`-/enumerate?after=${encodeURIComponent(token)}${where}`);
-      expect((await resume(cursor, `&where=${typed}`)).status).toBe(400);
-      expect((await resume("not-a-cursor!")).status).toBe(400);
-      const encode = (value: unknown) =>
-        Buffer.from(JSON.stringify(value)).toString("base64url");
-      const decode = <T extends z.ZodType>(token: string, schema: T) => {
-        const decoded = parseJsonWith(
-          Buffer.from(token, "base64url").toString(),
-          schema,
-        );
-        if (!decoded.ok) throw new TypeError(`Undecodable cursor ${token}`);
-        return decoded.value;
-      };
-      const issued = decode(cursor, z.looseObject({ position: z.string() }));
-      const position = decode(
-        issued.position,
-        z.looseObject({ selection: z.string() }),
-      );
-      const forged = (body: unknown) =>
-        encode({ ...issued, position: encode(body) });
-      // A position the scope did not sign, and the same filter carried in
-      // the token while the signed position names another, are refused.
-      expect(
-        (
-          await resume(
-            forged({
-              selection: position.selection,
-              section: "robot",
-              after: "",
-            }),
-          )
-        ).status,
-      ).toBe(400);
-      expect(
-        (
-          await resume(
-            encode({
-              ...issued,
-              where: [{ kind: "is-type", type: { type: "team" } }],
-            }),
-          )
-        ).status,
-      ).toBe(400);
-    });
+  it("reports a closed store as a fault of the declared engine", async () => {
+    for (const [kind, status] of [
+      ["embedded", 500],
+      ["server", 502],
+    ] as const) {
+      const store = await engine.open();
+      const scope = scopeOf(store, { engine: kind });
+      await store.close();
+      const failure = await scope
+        .get({ id: resourceIdSchema.parse("Person/alice") })
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(AppError);
+      expect(failure).toMatchObject({
+        kind: status === 500 ? "internal" : "upstream",
+      });
+    }
   });
 });
 
 // Fragments that compose TypeGraph ids BDP cannot address: dot segments, empty
 // segments, backslashes and control characters, beside ones it can.
 const idFragment = fc.oneof(
-  fc.constantFrom(".", "..", "/", "\\", "\t", "-", "%2F", "~"),
+  fc.constantFrom(
+    ".",
+    "..",
+    "/",
+    "\\",
+    "\t",
+    "-",
+    "%2F",
+    "~",
+    "\uE000",
+    "\u{10000}",
+  ),
   fc.string({ unit: "grapheme", minLength: 1, maxLength: 3 }),
 );
 const graphId = fc
@@ -533,17 +446,20 @@ const isResourceId = (id: string): boolean =>
   resourceIdSchema.safeParse(id).success;
 
 describe("the graph scope's addressing", () => {
-  it("lists, each once, exactly the records GET serves at their ids, for any ids and page size", async () => {
+  it("lists, each once and in code point order, exactly the records GET serves at their IDs", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.uniqueArray(graphId, { maxLength: 12 }),
         fc.uniqueArray(
           fc.record({ id: graphId, from: fc.nat(), to: fc.nat() }),
-          { maxLength: 12, selector: (edge) => edge.id },
+          {
+            maxLength: 12,
+            selector: (edge) => edge.id,
+          },
         ),
         fc.integer({ min: 1, max: 7 }),
         async (people, acquaintances, limit) => {
-          await withStore(openSqliteGraph(), async (store) => {
+          await withStore(openSqliteGraph(), async (store: GraphStore) => {
             for (const id of people)
               await store.nodes.Person.create(person("p"), { id });
             const edges =
@@ -551,11 +467,8 @@ describe("the graph scope's addressing", () => {
                 []
               : acquaintances.map(({ id, from, to }) => ({
                   id,
-                  from: requireDefined(
-                    people[from % people.length],
-                    "no source",
-                  ),
-                  to: requireDefined(people[to % people.length], "no target"),
+                  from: requireDefined(people[from % people.length], "source"),
+                  to: requireDefined(people[to % people.length], "target"),
                 }));
             for (const { id, from, to } of edges)
               await store.edges.knows.create(
@@ -564,77 +477,53 @@ describe("the graph scope's addressing", () => {
                 {},
                 { id },
               );
-            const { send } = await serve(store, {
-              kinds: ["Person", "knows"],
-            });
-            const listed = await drain(send, `limit=${String(limit)}`);
-            const ids = listed.map((resource) => resource.id.id);
+            const scope = scopeOf(store, { kinds: ["Person", "knows"] });
+            const { send } = serve({ store: scope });
+            const ids = (await listed(scope, limit))
+              .map(({ id }) => id.id)
+              .filter((id) => !id.startsWith("sys/"));
+            expect(ids).toStrictEqual(ids.toSorted(compareCodePoints));
             expect(new Set(ids).size).toBe(ids.length);
-            for (const resource of listed) {
-              const served = await send(
-                localUrl(new URL(baseUrl), resource.id.id),
-              );
-              expect(served).toEqual({ status: 200, body: resource });
-            }
             const expected = [
-              ...people
-                .map((id) => `person/${id}`)
-                .filter((id) => isResourceId(id)),
+              ...people.map((id) => `Person/${id}`).filter(isResourceId),
               ...edges
                 .filter(
                   ({ id, from, to }) =>
                     isResourceId(`knows/${id}`) &&
-                    isResourceId(`person/${from}`) &&
-                    isResourceId(`person/${to}`),
+                    isResourceId(`Person/${from}`) &&
+                    isResourceId(`Person/${to}`),
                 )
                 .map(({ id }) => `knows/${id}`),
             ];
-            expect(
-              ids
-                .filter((id) => id !== "types" && !id.startsWith("types/"))
-                .toSorted(compareCodeUnits),
-            ).toEqual(expected.toSorted(compareCodeUnits));
-            const records = [
-              ...people.map((id) => `person/${id}`),
-              ...edges.map(({ id }) => `knows/${id}`),
-            ];
-            for (const id of records) {
-              const served = await send(localUrl(new URL(baseUrl), id));
-              const servesRecord =
-                served.status === 200 &&
-                resourceSchema.safeParse(served.body).data?.id.id === id;
-              expect({ id, servesRecord }).toEqual({
+            expect(ids).toStrictEqual(expected.toSorted(compareCodePoints));
+            for (const id of [
+              ...people.map((key) => `Person/${key}`),
+              ...edges.map(({ id: key }) => `knows/${key}`),
+            ]) {
+              const served = await send(
+                new URL(localUrl(SCOPE_URL, id)).pathname.slice(
+                  new URL(SCOPE_URL).pathname.length,
+                ),
+                accepting(JSON_TYPE),
+              );
+              // A dot segment resolves away in the URL, so it reaches
+              // another resource or none.
+              const resource =
+                served.status === 200 ?
+                  resourceSchema.safeParse(await served.json()).data
+                : undefined;
+              expect({
                 id,
-                servesRecord: ids.includes(id),
-              });
+                serves:
+                  resource !== undefined &&
+                  isLive(resource) &&
+                  resource.id.id === id,
+              }).toStrictEqual({ id, serves: ids.includes(id) });
             }
           });
         },
       ),
       { numRuns: propertyRuns({ ci: 40, local: 60 }) },
     );
-  });
-
-  it("reports a closed store as a fault of the declared engine", async () => {
-    for (const [engine, status] of [
-      ["embedded", 500],
-      ["server", 502],
-    ] as const) {
-      const store = await openSqliteGraph();
-      const service = createGraphScope({
-        store,
-        baseUrl,
-        semVer: "1.0.0",
-        engine,
-      });
-      await store.close();
-      const failure = await service
-        .get({ id: resourceIdSchema.parse("person/alice") })
-        .catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(AppError);
-      expect(failure).toMatchObject({
-        kind: status === 500 ? "internal" : "upstream",
-      });
-    }
   });
 });

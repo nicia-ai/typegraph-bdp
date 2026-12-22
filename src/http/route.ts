@@ -1,101 +1,85 @@
-import type { ResourceId } from "../contracts.ts";
+import type { Fault, ResourceId } from "../contracts.ts";
 import { LIMITS, resourceIdSchema } from "../contracts.ts";
-import { err, ok } from "../result.ts";
-import type { Input } from "./input.ts";
-import { invalid, missing } from "./responses.ts";
+import { err, ok, type Result } from "../result.ts";
+import { invalid } from "./query.ts";
 
-const scopeActions = [
-  "enumerate",
+// The intrinsics behind the action fence: those of the scope, whose left side
+// is empty, and those of one resource.
+const SCOPE_ACTIONS = [
+  "capabilities",
+  "list",
   "changes",
-  "create",
+  "types",
+  "operations",
   "export",
   "import",
 ] as const;
-const resourceActions = [
-  "revisions",
-  "call",
-  "show",
-  "put",
-  "patch",
-  "delete",
-] as const;
-
-type ScopeAction = (typeof scopeActions)[number];
-type ResourceAction = (typeof resourceActions)[number];
+const RESOURCE_ACTIONS = ["revisions", "call"] as const;
+export type ScopeAction = (typeof SCOPE_ACTIONS)[number];
+type ResourceAction = (typeof RESOURCE_ACTIONS)[number];
 
 export type Route =
-  | Readonly<{ kind: "root" | "openapi" }>
-  | Readonly<{ kind: "scope-action"; action: ScopeAction }>
-  | Readonly<{
-      kind: "resource-action";
-      action: ResourceAction;
-      id: ResourceId;
-    }>
-  | Readonly<{ kind: "resource"; id: ResourceId }>;
+  | Readonly<{ kind: "root" }>
+  | Readonly<{ kind: "page"; token: string }>
+  | Readonly<{ kind: ScopeAction }>
+  | Readonly<{ kind: ResourceAction; id: ResourceId }>
+  | Readonly<{ kind: "show"; id: ResourceId }>;
 
-export function localUrl(base: URL, id: string): string {
-  const path = id
-    .split("/")
-    .map((segment) => (segment === "-" ? "%2D" : encodeURIComponent(segment)))
-    .join("/");
-  return new URL(path, base).href;
-}
-
-// A scope action's URL: the left side of the fence is empty at the scope root.
 export const scopeActionUrl = (base: URL, action: ScopeAction): string =>
   new URL(`-/${action}`, base).href;
 
-function decodeResourcePath(path: string): Input<ResourceId> {
+const PAGES = "pages/";
+export const pageUrl = (base: URL, token: string): URL =>
+  new URL(`-/${PAGES}${token}`, base);
+
+const missing = err<Fault>({ code: "resource-not-found" });
+
+function decodeResourcePath(path: string): Result<ResourceId, Fault> {
   const segments = path.split("/");
-  if (segments.includes("-")) return err(missing());
+  if (segments.includes("-")) return missing;
   try {
     const decoded = segments.map((segment) => decodeURIComponent(segment));
-    if (decoded.some((segment) => segment.includes("/"))) {
-      return err(invalid("Encode path separators as literal slashes"));
-    }
+    if (decoded.some((segment) => segment.includes("/")))
+      return invalid("Encode path separators as literal slashes");
     const parsed = resourceIdSchema.safeParse(decoded.join("/"));
     if (parsed.success) return ok(parsed.data);
-    // No resource can hold such an id, but a client must learn it is the
+    // No resource can hold such an ID, but a client must learn it is the
     // length it sent that is refused, not that nothing is there yet.
     return parsed.error.issues.some((issue) => issue.code === "too_big") ?
-        err(
-          invalid(
-            `A resource id is at most ${String(LIMITS.idLength)} UTF-16 code units`,
-          ),
+        invalid(
+          `A resource ID is at most ${String(LIMITS.idLength)} UTF-16 code units`,
         )
-      : err(missing());
+      : missing;
   } catch (error) {
     if (!(error instanceof URIError)) throw error;
-    return err(invalid("The resource path contains invalid URI encoding"));
+    return invalid("The resource path contains invalid percent-encoding");
   }
 }
 
-export function parseRoute(input: {
-  pathname: string;
-  basePath: string;
-}): Input<Route> {
+// Matches the fence on the raw path, so an encoded hyphen stays part of an ID.
+export function parseRoute(
+  input: Readonly<{ pathname: string; basePath: string }>,
+): Result<Route, Fault> {
   const { pathname, basePath } = input;
-  if (pathname === basePath.slice(0, -1)) return ok({ kind: "root" });
-  if (!pathname.startsWith(basePath)) return err(missing());
+  if (pathname === basePath || `${pathname}/` === basePath)
+    return ok({ kind: "root" });
+  if (!pathname.startsWith(basePath)) return missing;
   const path = pathname.slice(basePath.length - 1);
-  if (path === "/") return ok({ kind: "root" });
-  if (path === "/bdp/openapi") return ok({ kind: "openapi" });
   const fence = path.lastIndexOf("/-/");
   if (fence < 0) {
     const id = decodeResourcePath(path.slice(1));
-    return id.ok ? ok({ kind: "resource", id: id.value }) : id;
+    return id.ok ? ok({ kind: "show", id: id.value }) : id;
   }
-  const action = path.slice(fence + 3);
+  const name = path.slice(fence + 3);
   if (fence === 0) {
-    const matched = scopeActions.find((candidate) => candidate === action);
-    return matched === undefined ?
-        err(missing())
-      : ok({ kind: "scope-action", action: matched });
+    const token = name.startsWith(PAGES) ? name.slice(PAGES.length) : "";
+    if (token !== "" && !token.includes("/"))
+      return ok({ kind: "page", token });
+    const action = SCOPE_ACTIONS.find((candidate) => candidate === name);
+    return action === undefined ? missing : ok({ kind: action });
   }
-  const matched = resourceActions.find((candidate) => candidate === action);
-  if (matched === undefined) return err(missing());
+  const action = RESOURCE_ACTIONS.find((candidate) => candidate === name);
+  if (action === undefined) return missing;
   const id = decodeResourcePath(path.slice(1, fence));
-  return id.ok ?
-      ok({ kind: "resource-action", action: matched, id: id.value })
-    : id;
+  return id.ok ? ok({ kind: action, id: id.value }) : id;
 }

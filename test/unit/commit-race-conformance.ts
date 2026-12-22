@@ -23,47 +23,63 @@ import {
 const model = tlaModel("CommitRace");
 
 const storeActions = {
-  create: ["Start", "Finish", "Retry"],
-  put: ["Start", "Finish", "Retry"],
+  call: ["Start", "Finish", "Retry"],
   get: ["Observe"],
   changes: ["Observe"],
-  enumerate: ["Observe"],
+  export: ["Observe"],
   revisions: ["Observe"],
   close: ["Restart"],
 } as const satisfies ActionsOf<
   keyof Pick<
     TypeGraphStore,
-    "create" | "put" | "get" | "changes" | "enumerate" | "revisions" | "close"
+    "call" | "get" | "changes" | "export" | "revisions" | "close"
   >
 >;
 
+const APPENDS = "IF wins THEN Append(commits, Author(caller)) ELSE commits";
 const mutations = [
   {
     name: "AtMostOneCommit",
-    before: "IF wins THEN Append(commits, caller) ELSE commits",
-    after: "Append(commits, caller)",
+    before: APPENDS,
+    after: "Append(commits, Author(caller))",
   },
   {
     name: "CommitIsDurable",
-    before: "IF wins THEN Append(commits, caller) ELSE commits",
-    after: "IF wins THEN Append(commits, caller) ELSE <<caller>>",
-  },
-  {
-    name: "CommitIsDurable",
-    before: "IF wins THEN Append(commits, caller) ELSE commits",
+    before: APPENDS,
     after:
-      'IF wins /\\ publish # "lost" THEN Append(commits, caller) ELSE commits',
+      "IF wins THEN Append(commits, Author(caller)) ELSE <<Author(caller)>>",
+  },
+  {
+    name: "CommitIsDurable",
+    before: APPENDS,
+    after:
+      'IF wins /\\ publish # "lost" THEN Append(commits, Author(caller)) ELSE commits',
+  },
+  {
+    name: "LogsAcceptedCalls",
+    before: "IF accepted THEN calls + 1 ELSE calls",
+    after: "calls + 1",
+  },
+  {
+    name: "LogsAcceptedCalls",
+    before: "IF accepted THEN calls + 1 ELSE calls",
+    after: "IF wins THEN calls + 1 ELSE calls",
   },
   {
     name: "DeliveryMatches",
-    before: 'Reply("ok", commits[1], 1, 0)',
-    after: 'Reply("ok", caller, 1, 0)',
+    before: "IF commits[1] = Author(caller) THEN Committed(commits[1])",
+    after: "IF TRUE THEN Committed(commits[1])",
+  },
+  {
+    name: "DeliveryMatches",
+    before: "IF commits[1] = Author(caller) THEN",
+    after: "IF FALSE THEN",
   },
 ] as const satisfies ReadonlyArray<Mutation>;
 
 describeModelChecks({
   model,
-  distinct: 58,
+  distinct: 77,
   actionMaps: [storeActions],
   mutations,
 });
@@ -88,7 +104,10 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
           first: "a",
           delivery: { a: "lost", b: "lost" },
         });
-        expect(conforming(candidates)).toHaveLength(1);
+        // Identical requests leave nothing that tells the two orders apart.
+        expect(conforming(candidates)).toHaveLength(
+          scenario === "keyed-create" ? 2 : 1,
+        );
         expect(commits).toHaveLength(1);
       },
     );
@@ -102,7 +121,7 @@ describe.each(storageEngines.filter((engine) => engine.concurrentStores))(
       });
       for (const trace of candidates)
         expect(model.match(trace)).toEqual(conforms(trace));
-      expect(commits).toEqual(["b"]);
+      expect(commits).toEqual(["shared"]);
     });
 
     it("rejects serializations that count the lost response and retry as two commits", async () => {

@@ -3,10 +3,14 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { HTTP_STATUS } from "../contracts.ts";
 import { authorizeBearer, type BearerToken } from "../http/bearer.ts";
 import { preflight } from "../http/cors.ts";
-import type { Cause } from "../http/input.ts";
-import { missing, unavailable, unsupported } from "../http/responses.ts";
+import {
+  missing,
+  refusal,
+  unavailable,
+  wrongMethod,
+} from "../http/responses.ts";
 import { assertNever, requireDefined } from "../result.ts";
-import { causeOf, faultReply, workerReply } from "../worker-shell.ts";
+import { faultReply, workerReply } from "../worker-shell.ts";
 import { grantStoreAccess, readStoreRequest } from "./store-access.ts";
 
 export type ControlPlaneSettings = Readonly<{
@@ -14,14 +18,14 @@ export type ControlPlaneSettings = Readonly<{
   token: BearerToken;
 }>;
 
-type ControlPlane = { Bindings: Env; Variables: { cause: Cause } };
+type ControlPlane = { Bindings: Env; Variables: { cause: string } };
 export type ControlPlaneApp = Hono<ControlPlane>;
 
 // The IDs the control plane mints, as `crypto.randomUUID` spells them.
 const STORE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 // Every route pattern starts with a slash, so a path without one matches only
-// the catch-all middleware, which reads the cause the not-found reply carries.
+// the catch-all middleware and the not-found reply.
 const OUTSIDE_SERVICE = "outside-the-service";
 
 // Routes match the request's path below the service URL's own, so the service
@@ -44,8 +48,7 @@ const storeOf = (c: Context<ControlPlane>) =>
 
 // The control plane lives at `<service URL>stores`, authorized by the service
 // token. Each store's BDP endpoint is `<service URL><store ID>/`, passed through
-// untouched to the store's object, which admits requests by its own access and
-// answers them with their cause.
+// untouched to the store's object, which admits requests by its own access.
 export function createControlPlane(
   settings: ControlPlaneSettings,
 ): ControlPlaneApp {
@@ -55,27 +58,24 @@ export function createControlPlane(
   });
 
   app.use(async (c, next) => {
-    c.set("cause", causeOf(c.req.raw));
+    c.set("cause", crypto.randomUUID());
     await next();
   });
 
   // In the BDP handler's order: preflights carry no credentials, so they are
-  // answered first, then the request is authorized, then its cause is checked.
+  // answered first, then the request is authorized.
   const controlRequests: MiddlewareHandler<ControlPlane> = async (c, next) => {
-    const cause = c.get("cause");
     if (c.req.method === "OPTIONS") {
-      c.res = workerReply(preflight(), cause.id);
+      c.res = workerReply(preflight());
       return;
     }
-    const refusal =
-      (await authorize(c.req.raw)) ??
-      (cause.kind === "refused" ? cause.refusal : undefined);
-    if (refusal !== undefined) {
-      c.res = workerReply(refusal, cause.id);
+    const blocked = await authorize(c.req.raw);
+    if (blocked !== undefined) {
+      c.res = workerReply(blocked);
       return;
     }
     await next();
-    workerReply(c.res, cause.id);
+    workerReply(c.res);
   };
   app.use("/stores/*", controlRequests);
 
@@ -84,14 +84,14 @@ export function createControlPlane(
   // fails to open is erased, so the creator retries with a fresh one.
   app.post("/stores", async (c) => {
     const input = await readStoreRequest(c.req.raw);
-    if (!input.ok) return input.error;
+    if (!input.ok) return refusal(input.error);
     const { authentication } = input.value;
     const { access, credentials } = grantStoreAccess(authentication);
     const id = crypto.randomUUID();
     const endpoint = new URL(`${id}/`, settings.serviceUrl).href;
     const creation = await c.env.BDP_STORES.getByName(id).create(
       { endpoint, access },
-      c.get("cause").id,
+      c.get("cause"),
     );
     switch (creation) {
       case "created":
@@ -108,16 +108,11 @@ export function createControlPlane(
         return assertNever(creation);
     }
   });
-  app.all("/stores", (c) =>
-    unsupported(`${c.req.method} is unsupported at the store collection`, [
-      "OPTIONS",
-      "POST",
-    ]),
-  );
+  app.all("/stores", () => wrongMethod(["OPTIONS", "POST"]));
 
   // Deletes a store and everything in it.
   app.delete(`/stores/:store{${STORE_ID}}`, async (c) => {
-    const deletion = await storeOf(c).destroy(c.get("cause").id);
+    const deletion = await storeOf(c).destroy(c.get("cause"));
     switch (deletion) {
       case "deleted":
         return new Response(null, { status: HTTP_STATUS.NO_CONTENT });
@@ -127,22 +122,13 @@ export function createControlPlane(
         return assertNever(deletion);
     }
   });
-  app.all(`/stores/:store{${STORE_ID}}`, (c) =>
-    unsupported(`${c.req.method} is unsupported at a store`, [
-      "OPTIONS",
-      "DELETE",
-    ]),
+  app.all(`/stores/:store{${STORE_ID}}`, () =>
+    wrongMethod(["OPTIONS", "DELETE"]),
   );
 
   app.all(`/:store{${STORE_ID}}/*`, (c) => storeOf(c).fetch(c.req.raw));
 
-  app.notFound((c) => {
-    const cause = c.get("cause");
-    return workerReply(
-      cause.kind === "refused" ? cause.refusal : missing(),
-      cause.id,
-    );
-  });
-  app.onError((error, c) => faultReply({ error, cause: c.get("cause").id }));
+  app.notFound(() => workerReply(missing()));
+  app.onError((error, c) => faultReply({ error, cause: c.get("cause") }));
   return app;
 }

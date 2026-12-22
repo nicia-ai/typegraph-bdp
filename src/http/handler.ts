@@ -1,431 +1,157 @@
-import type { PageLimit, ResourceId } from "../contracts.ts";
-import { defaultPageLimit } from "../contracts.ts";
-import {
-  anchorFilter,
-  anchorPatch,
-  anchorResource,
-} from "../domain/authority.ts";
-import {
-  capabilitiesId,
-  isIntrinsicId,
-} from "../domain/intrinsic-lifecycle.ts";
-import { isReservedId, RESERVED_IDENTITY } from "../domain/resource-id.ts";
+import type { Fault } from "../contracts.ts";
 import { type FaultReporter, reportToConsole } from "../errors.ts";
-import { assertNever } from "../result.ts";
-import type {
-  BdpStore,
-  PutGuards,
-  UnversionedStore,
-  WriteGuards,
-} from "../store.ts";
-import { refuseBody } from "./body.ts";
+import { assertNever, ok, type Result } from "../result.ts";
+import type { BdpStore } from "../store.ts";
+import { serveCall } from "./calls.ts";
+import { serveChanges } from "./changes.ts";
 import { preflight, withReplyHeaders } from "./cors.ts";
 import {
-  describeScope,
   scopeBase,
-  type ScopeDescription,
-  serveDiscovery,
+  serveCapabilities,
+  serveIndex,
+  serveRoot,
 } from "./discovery.ts";
-import type { Cause } from "./input.ts";
-import {
-  intrinsicHistory,
-  readCause,
-  readDeleteMode,
-  readIdempotencyKey,
-  readPatch,
-  readPutGuards,
-  readSelector,
-  readWriteBody,
-  readWriteContext,
-  readWriteGuards,
-  unpinnable,
-  validateQuery,
-} from "./input.ts";
-import { type Intrinsics, openIntrinsics } from "./intrinsics.ts";
-import { withAllow } from "./methods.ts";
-import { classifyRead, type Read } from "./read.ts";
-import {
-  serveCreated,
-  serveDelete,
-  serveResource,
-  serveWrite,
-} from "./representation.ts";
-import {
-  invalid,
-  malformed,
-  missing,
-  problem,
-  serverFailure,
-  unsupported,
-} from "./responses.ts";
-import type { Route } from "./route.ts";
-import { localUrl, parseRoute } from "./route.ts";
-import {
-  handleChanges,
-  handleEnumerate,
-  handleRevisions,
-} from "./sequences.ts";
-
-// A versioned scope mints permanent IDs and may offer any primitive. An
-// unversioned one serves only current state, from a store that holds no history.
-export type ScopeModel =
-  | Readonly<{
-      revisionModel?: "versioned";
-      idModel?: "permanent";
-      service: Pick<BdpStore, "get"> & Partial<BdpStore>;
-    }>
-  | Readonly<{
-      revisionModel: "unversioned";
-      idModel?: "permanent" | "reusable";
-      service: UnversionedStore;
-    }>;
-
-// Admits a request by answering nothing, or refuses it with the reply to send.
-export type Authorize = (
-  request: Request,
-) => Response | undefined | Promise<Response | undefined>;
+import type { Answer, Authorize, Exchange, Scope } from "./exchange.ts";
+import { controlFormat } from "./formats.ts";
+import { asksForPages } from "./page-position.ts";
+import { continuePages, startPages } from "./pages.ts";
+import { invalid } from "./query.ts";
+import { serveList, serveResource, serveRevisions } from "./reads.ts";
+import { refusal, serverFailure, wrongMethod } from "./responses.ts";
+import { parseRoute, type Route } from "./route.ts";
+import { serveExport, serveImport } from "./transfer.ts";
 
 export type BdpHandlerOptions = Readonly<{
+  store: BdpStore;
   baseUrl: string | URL;
-  openapi: string;
-  maxListLimit?: PageLimit;
-  mintCause?: () => string;
-  reportFault?: FaultReporter;
+  // Markdown that says what the scope is for, shown to anyone.
+  about?: string;
+  // Admits callers by their Bearer token. Without it the scope is open.
   authorize?: Authorize;
-}> &
-  ScopeModel;
+  reportFault?: FaultReporter;
+}>;
 
 export type BdpHandler = (request: Request) => Promise<Response>;
 
-// Opens the HTTP face of one BDP scope. Its `sys/*` intrinsics are built, and
-// stored by a store that keeps them, before the handler is returned, so every
-// request meets a ready scope.
-export async function openBdpHandler(
-  options: BdpHandlerOptions,
-): Promise<BdpHandler> {
-  const scope = await openScope(options);
-  return (request) => serveRequest(scope, request);
-}
-
-// Everything a request is answered from, fixed when the handler opens.
-type Scope = Readonly<{
-  service: ScopeModel["service"];
-  // Only a versioned scope's store serves a pinned revision.
-  getPinned: BdpStore["get"] | undefined;
-  base: URL;
-  description: ScopeDescription;
-  openapi: string;
-  intrinsics: Intrinsics;
-  maxListLimit: PageLimit;
-  authorize: Authorize | undefined;
-  mintCause: () => string;
-  reportFault: FaultReporter;
-}>;
-
-async function openScope(options: BdpHandlerOptions): Promise<Scope> {
-  const { maxListLimit = defaultPageLimit } = options;
-  const base = scopeBase(options.baseUrl);
-  return {
-    service: options.service,
-    getPinned:
-      options.revisionModel === "unversioned" ? undefined : options.service.get,
-    base,
-    description: describeScope({
-      base,
-      offersChanges: options.service.changes !== undefined,
-    }),
-    openapi: options.openapi,
-    intrinsics: await openIntrinsics({ scope: options, maxListLimit }),
-    maxListLimit,
+// The HTTP face of one BDP scope.
+export function createBdpHandler(options: BdpHandlerOptions): BdpHandler {
+  const scope: Scope = {
+    store: options.store,
+    base: scopeBase(options.baseUrl),
+    about: options.about,
     authorize: options.authorize,
-    mintCause: options.mintCause ?? (() => crypto.randomUUID()),
     reportFault: options.reportFault ?? reportToConsole,
   };
+  return async (request) =>
+    finishReply(scope, request, await settle(scope, request));
 }
 
-// The cause is read before anything else, so every reply names it, a fault's
-// included.
-async function serveRequest(scope: Scope, request: Request): Promise<Response> {
-  const cause = readCause(request.headers, scope.mintCause());
-  let response: Response;
+async function settle(scope: Scope, request: Request): Promise<Response> {
+  const cause = crypto.randomUUID();
   try {
-    response = await respond({ scope, request, cause });
+    return await respond(scope, request, cause);
   } catch (error) {
-    scope.reportFault({ error, cause: cause.id });
-    response = serverFailure(error);
+    scope.reportFault({ error, cause });
+    return serverFailure(error);
   }
-  return finishReply({ request, response, cause: cause.id });
 }
 
-// One request in flight: its scope, its parsed target, and its cause.
-export type Exchange = Readonly<{
-  scope: Scope;
-  request: Request;
-  url: URL;
-  route: Route;
-  cause: string;
-}>;
+const READS: ReadonlyArray<string> = ["GET", "HEAD"];
+const WRITES: ReadonlyArray<string> = ["POST"];
+
+const methodsAt = ({ kind }: Route): ReadonlyArray<string> =>
+  kind === "import" || kind === "call" ? WRITES : READS;
 
 // Preflights carry no credentials, so they are answered before authorization,
-// and so is discovery. An authorized request with a malformed cause is refused
-// before its route is served.
+// and so is discovery. Everything else learns nothing until it is admitted.
 async function respond(
-  input: Readonly<{ scope: Scope; request: Request; cause: Cause }>,
+  scope: Scope,
+  request: Request,
+  cause: string,
 ): Promise<Response> {
-  const { scope, request, cause } = input;
   if (request.method === "OPTIONS") return preflight();
   const url = new URL(request.url);
   const route = parseRoute({
     pathname: url.pathname,
     basePath: scope.base.pathname,
   });
-  if (!(route.ok && isOpenDiscovery(request, route.value))) {
+  if (!(route.ok && route.value.kind === "root")) {
     const blocked = await scope.authorize?.(request);
     if (blocked !== undefined) return blocked;
   }
-  if (cause.kind === "refused") return cause.refusal;
-  if (!route.ok) return route.error;
-  const exchange = { scope, request, url, route: route.value, cause: cause.id };
-  return withAllow(await dispatch(exchange), {
-    route: route.value,
-    service: scope.service,
-  });
+  if (!route.ok) return refusal(route.error);
+  const methods = methodsAt(route.value);
+  if (!methods.includes(request.method))
+    return wrongMethod(["OPTIONS", ...methods]);
+  const metadata = refuseMetadata(request);
+  if (!metadata.ok) return refusal(metadata.error);
+  const control = controlFormat({ request, url });
+  if (!control.ok) return refusal(control.error);
+  const answer = await dispatch(
+    { scope, cause, ...control.value },
+    route.value,
+  );
+  return answer.ok ? answer.value : refusal(answer.error);
 }
 
-// Discovery and the capabilities document answer without credentials (D.2).
-function isOpenDiscovery(request: Request, route: Route): boolean {
-  return (
-    (request.method === "GET" || request.method === "HEAD") &&
-    (route.kind === "root" ||
-      (route.kind === "resource" && route.id === capabilitiesId))
+const METADATA_FIELD = "bdp-meta-";
+
+// The capabilities declare no service metadata, so every field that claims to
+// carry some is unknown.
+function refuseMetadata(request: Request): Result<undefined, Fault> {
+  const field = [...request.headers.keys()].find((name) =>
+    name.startsWith(METADATA_FIELD),
   );
+  return field === undefined ?
+      ok(undefined)
+    : invalid(`Undeclared service metadata: ${field}`);
 }
 
 // HEAD runs as GET; `finishReply` drops the body.
-function dispatch(exchange: Exchange): Response | Promise<Response> {
-  const { method } = exchange.request;
-  return method === "GET" || method === "HEAD" ?
-      dispatchRead(exchange)
-    : dispatchWrite(exchange);
-}
-
-async function dispatchRead(exchange: Exchange): Promise<Response> {
-  const read = classifyRead(exchange);
-  if (!read.ok) return read.error;
-  switch (read.value.kind) {
-    case "discovery":
-      return serveDiscovery(exchange.scope.description);
-    case "openapi":
-      return new Response(exchange.scope.openapi, {
-        headers: { "content-type": "application/json" },
-      });
-    case "enumerate":
-      return handleEnumerate(exchange);
-    case "history":
-      return handleRevisions(exchange, read.value.id);
-    case "changes":
-      return handleChanges(exchange);
-    case "resource":
-    case "pinned":
-      return handleShow(exchange, read.value);
-    default:
-      return assertNever(read.value);
-  }
-}
-
-function dispatchWrite(exchange: Exchange): Response | Promise<Response> {
-  const { request, route } = exchange;
+function dispatch(exchange: Exchange, route: Route): Answer | Promise<Answer> {
+  if (asksForPages(exchange, route)) return startPages(exchange, route);
   switch (route.kind) {
+    case "page":
+      return continuePages(exchange, route.token);
     case "root":
-    case "openapi":
-      return unsupported(`${request.method} is unsupported at this path`);
-    case "scope-action":
-      if (route.action === "create" && request.method === "POST")
-        return handleCreate(exchange);
-      return unsupported(
-        `${route.action} is unsupported with ${request.method}`,
-      );
-    case "resource-action":
-      return unsupported(
-        `${route.action} is unsupported with ${request.method}`,
-      );
-    case "resource":
-      switch (request.method) {
-        case "PUT":
-          return handlePut(exchange, route.id);
-        case "PATCH":
-          return handlePatch(exchange, route.id);
-        case "DELETE":
-          return handleDelete(exchange, route.id);
-        default:
-          return unsupported(`${request.method} is unsupported at this path`);
-      }
+      return serveRoot(exchange);
+    case "capabilities":
+      return serveCapabilities(exchange);
+    case "types":
+    case "operations":
+      return serveIndex(exchange, route.kind);
+    case "list":
+      return serveList(exchange);
+    case "changes":
+      return serveChanges(exchange);
+    case "export":
+      return serveExport(exchange);
+    case "import":
+      return serveImport(exchange);
+    case "show":
+      return serveResource(exchange, route.id);
+    case "revisions":
+      return serveRevisions(exchange, route.id);
+    case "call":
+      return serveCall(exchange, route.id);
     default:
       return assertNever(route);
   }
 }
 
-async function handleShow(
-  exchange: Exchange,
-  read: Extract<Read, { kind: "resource" | "pinned" }>,
-): Promise<Response> {
-  const { scope, request, url } = exchange;
-  if (read.kind === "pinned" && scope.getPinned === undefined)
-    return unpinnable();
-  if (read.kind === "pinned" && isIntrinsicId(read.id))
-    return intrinsicHistory();
-  const projection = readSelector(url);
-  if (!projection.ok) return projection.error;
-  const holder = scope.intrinsics.holderOf(read.id);
-  switch (holder.kind) {
-    case "none":
-      return missing();
-    case "handler":
-      return serveResource(holder.resource, request, projection.value);
-    case "store": {
-      const result =
-        read.kind === "resource" || scope.getPinned === undefined ?
-          await scope.service.get({ id: read.id })
-        : await scope.getPinned({ id: read.id, revision: read.revision });
-      return result.ok ?
-          serveResource(result.value, request, projection.value)
-        : problem(result.error);
-    }
-    default:
-      return assertNever(holder);
-  }
-}
-
-async function handleCreate(exchange: Exchange): Promise<Response> {
-  const { scope, request, url, cause } = exchange;
-  if (scope.service.create === undefined)
-    return unsupported("create is unsupported");
-  const query = validateQuery(url, []);
-  if (!query.ok) return query.error;
-  if (request.headers.has("If-Match") || request.headers.has("If-None-Match"))
-    return malformed("create does not accept revision guards");
-  const context = readWriteContext(request, cause);
-  if (!context.ok) return context.error;
-  const idempotencyKey = readIdempotencyKey(request);
-  if (!idempotencyKey.ok) return idempotencyKey.error;
-  const body = await readWriteBody({ request, operation: "create" });
-  if (!body.ok) return body.error;
-  const { requestedId } = body.value;
-  if (requestedId !== undefined && isReservedId(requestedId.value))
-    return invalid("The requested identity is reserved");
-  const result = await scope.service.create({
-    ...body.value,
-    resource: anchorResource(body.value.resource, scope.base.href),
-    context: {
-      ...context.value,
-      ...(idempotencyKey.value === undefined ?
-        {}
-      : { idempotencyKey: idempotencyKey.value }),
-    },
-  });
-  return result.ok ?
-      serveCreated(result.value, localUrl(scope.base, result.value.ref.id))
-    : problem(result.error);
-}
-
-async function handlePut(
-  exchange: Exchange,
-  id: ResourceId,
-): Promise<Response> {
-  const { scope, request, cause } = exchange;
-  if (scope.service.put === undefined) return unsupported("put is unsupported");
-  const refused = refuseTarget(request, id);
-  if (refused !== undefined) return refused;
-  const guards = readPutGuards(exchange);
-  if (!guards.ok) return guards.error;
-  const context = readWriteContext(request, cause);
-  if (!context.ok) return context.error;
-  const body = await readWriteBody({ request, operation: "put" });
-  if (!body.ok) return body.error;
-  const result = await scope.service.put({
-    id,
-    resource: anchorResource(body.value.resource, scope.base.href),
-    guards: anchorGuards(guards.value, scope.base.href),
-    context: context.value,
-  });
-  return result.ok ? serveWrite(result.value) : problem(result.error);
-}
-
-async function handlePatch(
-  exchange: Exchange,
-  id: ResourceId,
-): Promise<Response> {
-  const { scope, request, cause } = exchange;
-  if (scope.service.patch === undefined)
-    return unsupported("patch is unsupported");
-  const refused = refuseTarget(request, id);
-  if (refused !== undefined) return refused;
-  const guards = readWriteGuards({ ...exchange, operation: "patch" });
-  if (!guards.ok) return guards.error;
-  const context = readWriteContext(request, cause);
-  if (!context.ok) return context.error;
-  const patch = await readPatch(request);
-  if (!patch.ok) return patch.error;
-  const result = await scope.service.patch({
-    id,
-    patch: anchorPatch(patch.value, scope.base.href),
-    guards: anchorGuards(guards.value, scope.base.href),
-    context: context.value,
-  });
-  return result.ok ? serveWrite(result.value) : problem(result.error);
-}
-
-async function handleDelete(
-  exchange: Exchange,
-  id: ResourceId,
-): Promise<Response> {
-  const { scope, request, url, cause } = exchange;
-  if (scope.service.delete === undefined)
-    return unsupported("delete is unsupported");
-  const refused = refuseTarget(request, id);
-  if (refused !== undefined) return refused;
-  const guards = readWriteGuards({ ...exchange, operation: "delete" });
-  if (!guards.ok) return guards.error;
-  const context = readWriteContext(request, cause);
-  if (!context.ok) return context.error;
-  const bodiless = await refuseBody(request, "DELETE cannot carry a body");
-  if (!bodiless.ok) return bodiless.error;
-  const mode = readDeleteMode(url);
-  if (!mode.ok) return mode.error;
-  const result = await scope.service.delete({
-    id,
-    guards: anchorGuards(guards.value, scope.base.href),
-    context: context.value,
-    mode: mode.value,
-  });
-  return result.ok ? serveDelete(result.value) : problem(result.error);
-}
-
-// A precondition compares served authorities, which name this scope absolutely.
-function anchorGuards<G extends WriteGuards | PutGuards>(
-  guards: G,
-  base: string,
-): G {
-  return guards.precondition === undefined ?
-      guards
-    : { ...guards, precondition: anchorFilter(guards.precondition, base) };
-}
-
-// Refusals shared by every targeted write, checked before its guards and body.
-function refuseTarget(request: Request, id: ResourceId): Response | undefined {
-  if (isReservedId(id)) return invalid(RESERVED_IDENTITY);
-  if (request.headers.has("Idempotency-Key"))
-    return malformed("Idempotency-Key applies only to create");
-  return undefined;
-}
-
+// What an authenticating scope answers may depend on the caller, so nothing of
+// it may be shared.
 async function finishReply(
-  input: Readonly<{ request: Request; response: Response; cause: string }>,
+  scope: Scope,
+  request: Request,
+  response: Response,
 ): Promise<Response> {
-  const { request, response, cause } = input;
-  const headers = withReplyHeaders(new Headers(response.headers), cause);
+  const headers = withReplyHeaders(new Headers(response.headers));
+  if (scope.authorize !== undefined)
+    headers.set("cache-control", "private, no-store");
+  const { status } = response;
   if (request.method !== "HEAD")
-    return new Response(response.body, { status: response.status, headers });
+    return new Response(response.body, { status, headers });
   await response.body?.cancel();
-  return new Response(null, { status: response.status, headers });
+  return new Response(null, { status, headers });
 }

@@ -14,13 +14,6 @@ export function err<E>(error: E): Result<never, E> {
   return { ok: false, error };
 }
 
-export function mapResult<T, U, E>(
-  result: Result<T, E>,
-  transform: (value: T) => U,
-): Result<U, E> {
-  return result.ok ? ok(transform(result.value)) : result;
-}
-
 // Exhaustiveness helper for discriminated-union switch statements.
 export function assertNever(value: never, label = "unexpected value"): never {
   throw new AppError("internal", `${label}: ${JSON.stringify(value)}`);

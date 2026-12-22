@@ -1,19 +1,22 @@
-import { readFileSync } from "node:fs";
-
+import { defineEdge, defineGraph, defineNode } from "@nicia-ai/typegraph";
+import { createLocalSqliteStore } from "@nicia-ai/typegraph/sqlite/local";
 import type { TestHarness } from "wrangler";
+import { z } from "zod";
 
-import { createGraphScope } from "../../src/adapters/graph-scope.ts";
-import { openNiciaRecordService } from "../../src/adapters/nicia.ts";
+import {
+  createGraphScope,
+  replayIndexes,
+  replayNodes,
+} from "../../src/adapters/graph-scope.ts";
+import { openNiciaStore } from "../../src/adapters/nicia.ts";
 import { reportToConsole } from "../../src/errors.ts";
-import type { ScopeModel } from "../../src/http/handler.ts";
-import type { UnversionedStore } from "../../src/store.ts";
+import type { BdpStore } from "../../src/store.ts";
 import {
   type Implementation,
   type Profile,
   readProfiles,
 } from "./conformance-model.ts";
-import { openSqliteGraph, seeded } from "./graph-fixture.ts";
-import { serve } from "./http-fixture.ts";
+import { callPath, JSON_TYPE, serve } from "./http-fixture.ts";
 import {
   brainUrl,
   id as policyId,
@@ -31,14 +34,17 @@ import {
 } from "./worker-runtime.ts";
 
 const BASE_URL = "https://conformance.example.test/scope/";
-const OPENAPI =
-  '{"openapi":"3.1.1","info":{"title":"BDP Core","version":"0.2.3"},"paths":{}}';
-const GRAPH_SEMVER = "1.0.0";
 const SAMPLE = {
   id: "samples/first",
   type: "note",
   body: { title: "Sample", tags: ["a", "b"] },
 } as const;
+
+// A scope of this provider's own takes any type name under any ID.
+const INFORMAL: Pick<ConformanceScope, "note" | "idOf"> = {
+  note: { type: SAMPLE.type },
+  idOf: (name) => name,
+};
 
 type Sample = Readonly<{ id: string; type: string }>;
 
@@ -46,9 +52,12 @@ type Sample = Readonly<{ id: string; type: string }>;
 // readable resource: the sample.
 export type ConformanceScope = Readonly<{
   base: string;
-  openapi: string;
   profile: Profile;
   sample: Sample;
+  // The type a case gives a record of its own, which admits any body, and the
+  // ID the scope takes one under.
+  note: Readonly<{ type: string; authority?: string }>;
+  idOf: (name: string) => string;
   send: (path: string, init?: RequestInit) => Promise<Response>;
 }>;
 type OpenScope = Readonly<{
@@ -63,32 +72,26 @@ export type Harness = Readonly<{
 }>;
 
 const profiles = readProfiles();
-// Read-only projections keep no revisions and do not account for retired ids.
-const projection = (service: UnversionedStore): ScopeModel => ({
-  service,
-  revisionModel: "unversioned",
-  idModel: "reusable",
-});
 
-async function scopeOf(
+function scopeOf(
   input: Readonly<{
     implementation: Implementation;
-    model: ScopeModel;
+    store: BdpStore;
     sample: Sample;
-  }>,
-): Promise<ConformanceScope> {
-  const { implementation, model, sample } = input;
-  const { send } = await serve({
-    ...model,
+  }> &
+    Partial<Pick<ConformanceScope, "note" | "idOf">>,
+): ConformanceScope {
+  const { implementation, store, ...records } = input;
+  const { send } = serve({
+    store,
     baseUrl: BASE_URL,
-    openapi: OPENAPI,
     reportFault: reportToConsole,
   });
   return {
+    ...INFORMAL,
+    ...records,
     base: BASE_URL,
-    openapi: OPENAPI,
     profile: profiles[implementation],
-    sample,
     send,
   };
 }
@@ -108,10 +111,17 @@ async function closingOnFailure<T>(
 const noShutdown = (): Promise<void> => Promise.resolve();
 
 async function seedSample(scope: ConformanceScope): Promise<void> {
-  const { id, ...resource } = SAMPLE;
-  const seededSample = await scope.send(id, {
-    method: "PUT",
-    body: JSON.stringify(resource),
+  const { id } = scope.sample;
+  const seededSample = await scope.send(callPath("create"), {
+    method: "POST",
+    headers: { "content-type": JSON_TYPE, accept: JSON_TYPE },
+    body: JSON.stringify({
+      arguments: {
+        ...scope.note,
+        body: SAMPLE.body,
+        requestedId: { kind: "exact", value: id },
+      },
+    }),
   });
   if (!seededSample.ok)
     throw new TypeError(`Seeding failed with ${seededSample.status}`);
@@ -121,15 +131,15 @@ const typegraphHarnesses: ReadonlyArray<Harness> = storageEngines.map(
   (engine) => ({
     implementation: engine.implementation,
     open: async () => {
-      const service = await engine.open();
-      return closingOnFailure(service.close, async () => {
-        const scope = await scopeOf({
+      const store = await engine.open();
+      return closingOnFailure(store.close, async () => {
+        const scope = scopeOf({
           implementation: engine.implementation,
-          model: { service },
+          store,
           sample: SAMPLE,
         });
         await seedSample(scope);
-        return { scope, close: service.close };
+        return { scope, close: store.close };
       });
     },
     shutdown: noShutdown,
@@ -137,11 +147,6 @@ const typegraphHarnesses: ReadonlyArray<Harness> = storageEngines.map(
 );
 
 const WORKER_TOKEN = "conformance-test-token-0123456789abcdef";
-// The Worker serves the vendored document's bytes.
-const WORKER_OPENAPI = readFileSync(
-  new URL("../../conformance/upstream/core.openapi.json", import.meta.url),
-  "utf8",
-);
 
 // Every scope is a store created through the control plane of one local Worker
 // runtime, and every request takes the deployed route through the Worker.
@@ -162,8 +167,8 @@ function durableObjectHarness(): Harness {
       const { endpoint } = store;
       const send = storeClient(runtime.fetch, store);
       const scope: ConformanceScope = {
+        ...INFORMAL,
         base: endpoint,
-        openapi: WORKER_OPENAPI,
         profile: profiles["durable-object"],
         sample: SAMPLE,
         send: (path, init) => send(new URL(path, endpoint).href, init),
@@ -192,11 +197,9 @@ const brainFetch: typeof globalThis.fetch = (input) => {
 const nicia: Harness = {
   implementation: "nicia",
   open: async () => ({
-    scope: await scopeOf({
+    scope: scopeOf({
       implementation: "nicia",
-      model: projection(
-        await openNiciaRecordService({ ...options, fetch: brainFetch }),
-      ),
+      store: await openNiciaStore({ ...options, fetch: brainFetch }),
       sample: { id: policyId, type: "nicia/record" },
     }),
     close: () => Promise.resolve(),
@@ -204,25 +207,42 @@ const nicia: Harness = {
   shutdown: noShutdown,
 };
 
+const Note = defineNode("note", { schema: z.looseObject({}) });
+const cites = defineEdge("cites", { schema: z.object({}) });
+const notes = defineGraph({
+  id: "conformance",
+  nodes: { note: { type: Note }, ...replayNodes },
+  edges: { cites: { type: cites, from: [Note], to: [Note] } },
+  indexes: [...replayIndexes],
+});
+const NOTES_AUTHORITY = "urn:example:conformance:notes:1";
+
 const graphScope: Harness = {
   implementation: "graph",
   open: async () => {
-    const store = await seeded(openSqliteGraph);
-    return {
-      scope: await scopeOf({
+    const store = await createLocalSqliteStore(notes, { fulltext: false });
+    const close = () => store.close();
+    return closingOnFailure(close, async () => {
+      const idOf = (name: string): string => `${Note.kind}/${name}`;
+      const scope = scopeOf({
         implementation: "graph",
-        model: projection(
-          createGraphScope({
-            store,
-            baseUrl: BASE_URL,
-            semVer: GRAPH_SEMVER,
-            engine: "embedded",
-          }),
-        ),
-        sample: { id: "person/alice", type: "person" },
-      }),
-      close: () => store.close(),
-    };
+        store: createGraphScope({
+          store,
+          package: {
+            name: "notes",
+            authority: NOTES_AUTHORITY,
+            version: "1.0.0",
+          },
+          engine: "embedded",
+          access: "write",
+        }),
+        sample: { id: idOf(SAMPLE.id), type: Note.kind },
+        note: { type: Note.kind, authority: NOTES_AUTHORITY },
+        idOf,
+      });
+      await seedSample(scope);
+      return { scope, close };
+    });
   },
   shutdown: noShutdown,
 };

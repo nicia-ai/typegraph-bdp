@@ -9,7 +9,7 @@ import { scopeUrlSchema } from "../http/discovery.ts";
 import { missing, unavailable } from "../http/responses.ts";
 import { parseWith } from "../parsing.ts";
 import { assertNever } from "../result.ts";
-import { causeOf, workerReply } from "../worker-shell.ts";
+import { workerReply } from "../worker-shell.ts";
 import {
   createStoreShell,
   type StoreCreation,
@@ -19,6 +19,8 @@ import {
 
 // A created store keeps, beside its TypeGraph tables, the endpoint it was
 // created at, which stays its scope URL for good, and the access it admits.
+const STORE_PURPOSE =
+  "A Beads Protocol store for trying the protocol out. It may be deleted at any time.";
 const STORE_RECORD_KEY = "bdp:store";
 const storeRecordSchema = z
   .strictObject({ endpoint: scopeUrlSchema, access: accessSchema })
@@ -41,7 +43,12 @@ function objectStorage(
     hasRecord: async () => (await storage.get(STORE_RECORD_KEY)) !== undefined,
     readRecord: async () => parseRecord(await storage.get(STORE_RECORD_KEY)),
     openScope: ({ endpoint, access }) =>
-      openDurableScope({ storage, baseUrl: endpoint, access }),
+      openDurableScope({
+        storage,
+        baseUrl: endpoint,
+        access,
+        about: STORE_PURPOSE,
+      }),
     writeRecord: (record) =>
       storage.put(STORE_RECORD_KEY, {
         ...record,
@@ -87,21 +94,16 @@ export class BdpStoreObject extends DurableObject<Env> {
   // An open store serves requests concurrently. In any other phase a request
   // may open the store, so no other event is delivered until it is answered.
   override async fetch(request: Request): Promise<Response> {
-    const cause = causeOf(request);
-    if (request.method === "OPTIONS") return workerReply(preflight(), cause.id);
+    const cause = crypto.randomUUID();
+    if (request.method === "OPTIONS") return workerReply(preflight());
     const answer = async (): Promise<Response> => {
-      const outcome = await this.#shell.request(request, cause.id);
+      const outcome = await this.#shell.request(request, cause);
       switch (outcome.kind) {
         case "served":
           return outcome.response;
         case "reply":
           return workerReply(
-            outcome.reply === "missing" ?
-              cause.kind === "refused" ?
-                cause.refusal
-              : missing()
-            : unavailable(),
-            cause.id,
+            outcome.reply === "missing" ? missing() : unavailable(),
           );
         default:
           return assertNever(outcome);

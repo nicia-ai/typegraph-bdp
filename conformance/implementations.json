@@ -2,101 +2,193 @@
   "sqlite": {
     "name": "SQLite",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/groupCount",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {}
   },
   "pglite": {
     "name": "PGlite",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/groupCount",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {
       "concurrent-stores": "PGlite admits one store per data directory, so two writers cannot race on one scope."
     }
@@ -104,145 +196,255 @@
   "postgres": {
     "name": "PostgreSQL",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/groupCount",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {},
     "gate": "BDP_TEST_POSTGRES_URL"
   },
   "durable-object": {
     "name": "Durable Object",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        },
-        "changes": {
-          "sse": false
-        },
-        "create": {
-          "serverAllocatesId": true,
-          "clientProposedId": true,
-          "idempotencyKey": true
-        },
-        "put": {
-          "ifRevision": true,
-          "precondition": true,
-          "ifAbsent": true,
-          "revive": false
-        },
-        "patch": {
-          "ifRevision": true,
-          "precondition": true
-        },
-        "delete": {
-          "ifRevision": true,
-          "precondition": true,
-          "dryRun": true
-        },
-        "revisions": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
         "idModel": "permanent"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "revisions": {
+          "maxLimit": 200
+        },
+        "changes": {
+          "sse": true,
+          "tracing": true
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": true,
+          "continuation": true
+        },
+        "import": {
+          "history": true,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "features": ["bead-schemas", "provenance-principals"],
+    "operations": [
+      "annotation/addComment",
+      "annotation/addLabels",
+      "annotation/listComments",
+      "annotation/propagateLabel",
+      "annotation/removeLabels",
+      "annotation/removeLabelsByPrefix",
+      "annotation/renameLabel",
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "issue/addDependency",
+      "issue/claimIssue",
+      "issue/claimNextIssue",
+      "issue/closeIssue",
+      "issue/countDependencyEdges",
+      "issue/countReadyWork",
+      "issue/deferIssue",
+      "issue/getContext",
+      "issue/getDependencyTree",
+      "issue/getStats",
+      "issue/heartbeatIssue",
+      "issue/listBlockedIssues",
+      "issue/listBlockingDependencies",
+      "issue/listDependencies",
+      "issue/listDependencyCycles",
+      "issue/listReadyWork",
+      "issue/listRelatedIssues",
+      "issue/reclaimIssues",
+      "issue/releaseIssue",
+      "issue/removeDependency",
+      "issue/reopenIssue",
+      "memory/createReference",
+      "memory/createRequires",
+      "memory/createSubjectTo",
+      "memory/createSubrequirement",
+      "memory/forget",
+      "memory/getParent",
+      "memory/getSubrequirements",
+      "memory/getSuccessorChain",
+      "memory/listConstraints",
+      "memory/listReferencedBy",
+      "memory/listReferences",
+      "memory/listRequiredBy",
+      "memory/listRequirements",
+      "memory/listSubjects",
+      "memory/listSupersedes",
+      "memory/memories",
+      "memory/recall",
+      "memory/remember",
+      "memory/supersedeMemory",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/groupCount",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {
-      "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope."
+      "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope.",
+      "absent-accept": "Miniflare’s dispatcher adds Accept: */* to every request, so none reaches the Worker without one."
     }
   },
   "nicia": {
     "name": "Nicia",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "unversioned",
         "idModel": "reusable"
+      },
+      "basis": {
+        "show": {},
+        "types": {},
+        "operations": {}
       }
     },
-    "features": ["authorization-view"],
+    "operations": ["core/show"],
     "limits": {}
   },
   "graph": {
     "name": "graph scope",
     "capabilities": {
-      "core": {
-        "show": {
-          "selector": true
-        },
-        "enumerate": {
-          "conditions": ["compare", "has", "missing", "is-type"],
-          "selector": true,
-          "sort": false,
-          "compactFilter": false,
-          "maxLimit": 200
-        }
-      },
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "unversioned",
         "idModel": "reusable"
+      },
+      "basis": {
+        "show": {},
+        "list": {
+          "maxLimit": 200
+        },
+        "types": {},
+        "operations": {},
+        "export": {
+          "history": false
+        },
+        "import": {
+          "history": false,
+          "atomic": true
+        },
+        "call": {}
       }
     },
-    "features": [],
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/export",
+      "core/import",
+      "core/list",
+      "core/show",
+      "core/update",
+      "stdlib/count",
+      "stdlib/graph",
+      "stdlib/groupCount",
+      "stdlib/query",
+      "stdlib/search"
+    ],
     "limits": {}
   }
 }

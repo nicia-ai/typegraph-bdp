@@ -2,26 +2,42 @@ import type { Observation } from "everystate";
 import { expect } from "vitest";
 import { z } from "zod";
 
+import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
 import {
   type Fault,
-  idempotencyKeySchema,
-  resourceIdSchema,
-  revisionSchema,
+  isLive,
+  type Resource,
+  resourceSchema,
 } from "../../src/contracts.ts";
+import type { Reply as CallReply } from "../../src/contracts/calls.ts";
+import type { ChangeEvent } from "../../src/contracts/transfer.ts";
 import { AppError } from "../../src/errors.ts";
-import { requireDefined, type Result } from "../../src/result.ts";
-import type { BdpStore, WriteOutcome } from "../../src/store.ts";
+import { assertNever, requireDefined, type Result } from "../../src/result.ts";
+import {
+  core,
+  coreOperation,
+  exported,
+  idOf,
+  problemCode,
+  resourceOf,
+  send,
+  valueOf,
+  wholeLog,
+} from "./core-calls.ts";
 import {
   fullPage,
   type StorageEngine,
   success,
-  wholeFeed,
   withScratchLocation,
 } from "./storage-engines.ts";
 import { expectExtends } from "./tla-model.ts";
 
 export const raceCallers = ["a", "b"] as const;
-export const raceScenarios = ["keyed-create", "cas-put"] as const;
+export const raceScenarios = [
+  "keyed-create",
+  "key-conflict",
+  "guarded-update",
+] as const;
 export const raceDeliveries = ["reply", "lost", "rollback"] as const;
 type Caller = (typeof raceCallers)[number];
 type Scenario = (typeof raceScenarios)[number];
@@ -34,98 +50,113 @@ type RaceOptions = Readonly<{
   first: Caller;
   delivery: Readonly<Record<Caller, Delivery>>;
 }>;
-type WriteResult = Result<WriteOutcome, Fault>;
+type CallOutcome = Result<CallReply, Fault>;
 
-const callerSchema = z.enum(raceCallers);
-const seed = resourceIdSchema.parse("target");
-const traceType = "race-trace";
+const TARGET = "target";
+const SHARED = "shared";
+const SEED = "seed";
+const raceType = "race-trace";
+const raceKey = "race-shared-key";
+const authorSchema = z.enum([...raceCallers, SHARED]);
 const injected = new AppError(
   "internal",
   "Race injected at the pre-commit boundary",
 );
 
-function noWrite(code: string): Reply {
-  return { code, id: "", rev: 0, tx: 0 };
+const noWrite = (code: string): Reply => ({ code, id: "", rev: 0, tx: 0 });
+const client = (phase: string, response: Reply): Client => ({
+  phase,
+  response,
+});
+
+// The call each caller makes, and makes again unchanged when it retries.
+function invoke(
+  store: TypeGraphStore,
+  input: Readonly<{ scenario: Scenario; caller: Caller; seed?: Resource }>,
+): Promise<CallOutcome> {
+  const { scenario, caller, seed } = input;
+  const keyedCreate = (id: string, body: string) =>
+    send(store, coreOperation("create"), {
+      arguments: {
+        type: raceType,
+        body,
+        requestedId: { kind: "exact", value: id },
+      },
+      idempotencyKey: raceKey,
+    });
+  switch (scenario) {
+    case "keyed-create":
+      return keyedCreate(TARGET, SHARED);
+    case "key-conflict":
+      return keyedCreate(caller, caller);
+    case "guarded-update":
+      return core(store, "update", {
+        target: { id: TARGET },
+        body: { kind: "replace", value: caller },
+        ifRevision: requireDefined(seed, "The race has no seed").id.rev,
+      });
+    default:
+      return assertNever(scenario);
+  }
 }
 
-function client(phase: string, response: Reply): Client {
-  return { phase, response };
-}
+const writtenBy = (event: ChangeEvent): ReadonlyArray<Resource> =>
+  event.kind === "created" ? [event.representation]
+  : event.kind === "updated" ? [event.content.representation]
+  : [];
 
-async function readDurable(store: BdpStore, scenario: Scenario) {
-  const changes = success(await store.changes(wholeFeed)).items;
-  const createdOrUpdated = changes.flatMap((event) => {
-    if (event.kind === "created") return [event.representation];
-    if (event.kind === "updated") return [event.content.representation];
-    return [];
-  });
-  expect(createdOrUpdated).toHaveLength(changes.length);
-  for (const [index, event] of changes.entries()) {
+// Everything the race left behind, checked against every other read.
+async function readDurable(store: TypeGraphStore, scenario: Scenario) {
+  const events = await wholeLog(store);
+  for (const [index, event] of events.entries())
     expect(event.ordinal).toBe(index + 1);
-    expect(event.subject).toEqual(createdOrUpdated[index]?.id);
-  }
+  const written = events.flatMap(writtenBy);
+  const entered = events.filter(({ kind }) => kind === "call-enter").length;
+  expect(events).toHaveLength(2 * entered + written.length);
 
-  const offset = scenario === "cas-put" ? 1 : 0;
-  if (offset > 0) {
-    expect(changes[0]?.kind).toBe("created");
-    expect(createdOrUpdated[0]?.body).toBe("seed");
-  }
-  const commits = createdOrUpdated.slice(offset).map((resource, index) => {
-    const who = callerSchema.parse(resource.body);
-    const event = changes[index + offset];
-    expect(event?.kind).toBe(scenario === "cas-put" ? "updated" : "created");
-    expect(event?.cause).toBe(who);
-    expect(resource.id.id).toBe(scenario === "cas-put" ? seed : who);
-    return who;
-  });
-  for (const id of [
-    seed,
-    ...raceCallers.map((entry) => resourceIdSchema.parse(entry)),
-  ]) {
-    const expected = createdOrUpdated.filter((entry) => entry.id.id === id);
-    const history = await store.revisions({ ...fullPage, id });
-    const current = await store.get({ id });
+  const seeds = scenario === "guarded-update" ? 1 : 0;
+  const commits = written
+    .slice(seeds)
+    .map(({ body }) => authorSchema.parse(body));
+  for (const id of [TARGET, ...raceCallers]) {
+    const expected = written.filter((resource) => resource.id.id === id);
+    const history = await store.revisions({ ...fullPage, id: idOf(id) });
+    const current = await store.get({ id: idOf(id) });
     if (expected.length === 0) {
-      expect(history).toMatchObject({
-        ok: false,
-        error: { code: "resource-not-found" },
-      });
-      expect(current).toMatchObject({
-        ok: false,
-        error: { code: "resource-not-found" },
-      });
+      const missing = { ok: false, error: { code: "resource-not-found" } };
+      expect(history).toMatchObject(missing);
+      expect(current).toMatchObject(missing);
     } else {
       expect(success(history).items).toEqual(expected);
       expect(success(current)).toEqual(expected.at(-1));
     }
   }
-  expect(success(await store.enumerate(fullPage)).items).toEqual([
-    ...new Map(
-      createdOrUpdated.map((resource) => [resource.id.id, resource]),
-    ).values(),
+  const heads = await exported(store, false);
+  expect(heads.every(isLive)).toBe(true);
+  expect(heads).toEqual([
+    ...new Map(written.map((resource) => [resource.id.id, resource])).values(),
   ]);
   return {
-    changes,
+    events,
     commits,
-    observe(reply: WriteResult): Reply {
-      if (!reply.ok) return noWrite(reply.error.code);
-      const outcome = reply.value;
-      const { ref } = outcome;
-      const ownRevisions = createdOrUpdated.filter(
-        (resource) => resource.id.id === ref.id,
+    calls: entered - seeds,
+    observe(result: CallOutcome): Reply {
+      const code = problemCode(result);
+      if (code !== undefined) return noWrite(code);
+      const { id } = resourceOf(result);
+      const revisions = written.filter((resource) => resource.id.id === id.id);
+      const at = revisions.findIndex((resource) => resource.id.rev === id.rev);
+      expect(at).toBeGreaterThanOrEqual(0);
+      const { transaction } = success(result);
+      const commit = events.find(
+        (event) => "transaction" in event && event.transaction === transaction,
       );
-      const local = ownRevisions.findIndex(
-        (resource) => resource.id.rev === ref.rev,
-      );
-      expect(local).toBeGreaterThanOrEqual(0);
-      const committed =
-        outcome.kind === "unchanged" ?
-          0
-        : requireDefined(
-            changes.find((event) => event.transaction === outcome.transaction),
-            "Unknown transaction",
-          ).ordinal;
-      return { code: "ok", id: ref.id, rev: local + 1, tx: committed };
+      return {
+        code: "ok",
+        id: id.id,
+        rev: at + 1,
+        tx: requireDefined(commit, "The log lacks a commit").ordinal,
+      };
     },
   };
 }
@@ -133,7 +164,7 @@ async function readDurable(store: BdpStore, scenario: Scenario) {
 export async function traceRacingCommits(options: RaceOptions): Promise<
   Readonly<{
     candidates: [Observation[], Observation[]];
-    commits: ReadonlyArray<Caller>;
+    commits: ReadonlyArray<string>;
   }>
 > {
   const { engine, scenario, first, delivery } = options;
@@ -144,21 +175,26 @@ export async function traceRacingCommits(options: RaceOptions): Promise<
     try {
       const bootstrap = await engine.open({ location });
       cleanup.push(bootstrap.close);
-      const initialRevision =
-        scenario === "cas-put" ?
-          success(
-            await bootstrap.put({
-              id: seed,
-              resource: { type: traceType, body: "seed" },
-              context: { cause: "seed" },
-              guards: { expect: { kind: "absent" } },
-            }),
-          ).ref.rev
+      const seed =
+        scenario === "guarded-update" ?
+          resourceSchema.parse(
+            valueOf(
+              await core(bootstrap, "create", {
+                type: raceType,
+                body: SEED,
+                requestedId: { kind: "exact", value: TARGET },
+              }),
+            ),
+          )
         : undefined;
+      const request = {
+        scenario,
+        ...(seed === undefined ? {} : { seed }),
+      };
       const initial = await readDurable(bootstrap, scenario);
 
       const staged: Caller[] = [];
-      async function open(caller: Caller) {
+      async function open(caller: Caller): Promise<TypeGraphStore> {
         const store = await engine.open({
           location,
           beforeCommit() {
@@ -169,50 +205,18 @@ export async function traceRacingCommits(options: RaceOptions): Promise<
         cleanup.push(store.close);
         return store;
       }
-      function invoke(store: BdpStore, caller: Caller): Promise<WriteResult> {
-        const context = { cause: caller };
-        const resource = { type: traceType, body: caller };
-        return scenario === "keyed-create" ?
-            store.create({
-              requestedId: {
-                kind: "exact",
-                value: resourceIdSchema.parse(caller),
-              },
-              resource,
-              context: {
-                ...context,
-                idempotencyKey: idempotencyKeySchema.parse("race-shared-key"),
-              },
-            })
-          : store.put({
-              id: seed,
-              resource,
-              context,
-              guards: {
-                expect: {
-                  kind: "revision",
-                  revision: revisionSchema.parse(
-                    requireDefined(
-                      initialRevision,
-                      "CAS seed revision missing",
-                    ),
-                  ),
-                },
-              },
-            });
-      }
       const [a, b] = await Promise.all([open("a"), open("b")]);
       const stores = { a, b };
       const settled = await Promise.allSettled([
-        invoke(stores[first], first),
-        invoke(stores[other], other),
+        invoke(stores[first], { ...request, caller: first }),
+        invoke(stores[other], { ...request, caller: other }),
       ]);
       const afterRace = await readDurable(bootstrap, scenario);
-      expectExtends(initial.changes, afterRace.changes, "Changefeed");
+      expectExtends(initial.events, afterRace.events, "Change log");
 
       function observed(
         caller: Caller,
-        result: PromiseSettledResult<WriteResult>,
+        result: PromiseSettledResult<CallOutcome>,
       ): Client {
         if (result.status === "rejected") {
           const error: unknown = result.reason;
@@ -237,12 +241,13 @@ export async function traceRacingCommits(options: RaceOptions): Promise<
       const reopened = await engine.open({ location });
       cleanup.push(reopened.close);
       let durable = await readDurable(reopened, scenario);
-      expect(durable.changes).toEqual(afterRace.changes);
+      expect(durable.events).toEqual(afterRace.events);
 
-      const retryObservations: Readonly<{
+      const retries: Readonly<{
         caller: Caller;
         result: Client;
-        commits: Caller[];
+        commits: ReadonlyArray<string>;
+        calls: number;
       }>[] = [];
       for (const caller of direction) {
         const previous = requireDefined(
@@ -250,28 +255,24 @@ export async function traceRacingCommits(options: RaceOptions): Promise<
           "Caller outcome missing",
         );
         if (previous.phase !== "retryable") continue;
-        const result = await invoke(reopened, caller);
+        const result = await invoke(reopened, { ...request, caller });
         const after = await readDurable(reopened, scenario);
-        expectExtends(durable.changes, after.changes, "Changefeed");
+        expectExtends(durable.events, after.events, "Change log");
         durable = after;
-        retryObservations.push({
+        retries.push({
           caller,
           result: client("done", after.observe(result)),
           commits: after.commits,
+          calls: after.calls,
         });
       }
 
       function serial(order: readonly [Caller, Caller]): Observation[] {
         const idle = client("idle", noWrite(""));
         const clients = { a: idle, b: idle };
+        const { commits, calls } = initial;
         const trace: Observation[] = [
-          {
-            state: {
-              scenario,
-              commits: initial.commits,
-              clients: { ...clients },
-            },
-          },
+          { state: { scenario, commits, calls, clients: { ...clients } } },
         ];
         for (const caller of direction) {
           clients[caller] = client("pending", noWrite(""));
@@ -292,20 +293,18 @@ export async function traceRacingCommits(options: RaceOptions): Promise<
             state: { clients: { ...clients } },
           });
         }
-        trace.push({
-          action: "Observe",
-          state: { commits: afterRace.commits },
-        });
-        trace.push({
-          action: "Restart",
-          state: { commits: afterRace.commits },
-        });
-        for (const { caller, result, commits } of retryObservations) {
+        const settledState = {
+          commits: afterRace.commits,
+          calls: afterRace.calls,
+        };
+        trace.push({ action: "Observe", state: settledState });
+        trace.push({ action: "Restart", state: settledState });
+        for (const { caller, result, ...state } of retries) {
           clients[caller] = result;
           trace.push({
             action: "Retry",
             params: [caller],
-            state: { clients: { ...clients }, commits },
+            state: { clients: { ...clients }, ...state },
           });
         }
         return trace;

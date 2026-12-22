@@ -7,9 +7,6 @@
   "main": "src/control-plane/worker.ts",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat"],
-  "rules": [
-    { "type": "Text", "globs": ["**/*.openapi.json"], "fallthrough": false },
-  ],
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true },

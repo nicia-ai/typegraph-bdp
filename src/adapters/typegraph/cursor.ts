@@ -6,94 +6,69 @@ import {
   type Fault,
   type PageCursor,
   pageCursorSchema,
-  resourceIdSchema,
 } from "../../contracts.ts";
 import { parseJsonWith } from "../../parsing.ts";
 import { err, ok, type Result } from "../../result.ts";
 
-const snapshot = {
-  selection: z.string(),
-  snapshot: z.int().nonnegative(),
-  intrinsicSnapshot: z.int().nonnegative(),
+// Where a read of a fixed cut resumes. The token is signed, so only a cursor
+// this scope minted continues one, and it names the read it belongs to.
+
+const position = {
+  // The log ordinal the first window was read at.
+  cut: z.int().nonnegative(),
+  after: z.int().nonnegative(),
 };
-const enumerateCursor = z
-  .strictObject({
-    ...snapshot,
-    stream: z.literal("enumerate"),
-    // Absent at the snapshot's first row.
-    afterId: resourceIdSchema.optional(),
-  })
-  .readonly();
 const revisionsCursor = z
+  .strictObject({ ...position, read: z.literal("revisions"), id: z.string() })
+  .readonly();
+const exportCursor = z
   .strictObject({
-    ...snapshot,
-    stream: z.literal("revisions"),
-    // Zero at the history's first revision.
-    afterOrdinal: z.int().nonnegative(),
+    ...position,
+    read: z.literal("export"),
+    history: z.boolean(),
+    limit: z.int().positive(),
+    count: z.int().nonnegative(),
   })
   .readonly();
-const cursorSchema = z.discriminatedUnion("stream", [
-  enumerateCursor,
+const cursorSchema = z.discriminatedUnion("read", [
   revisionsCursor,
+  exportCursor,
 ]);
 type Cursor = z.infer<typeof cursorSchema>;
-export type CursorOf = Readonly<{
-  enumerate: z.infer<typeof enumerateCursor>;
-  revisions: z.infer<typeof revisionsCursor>;
-}>;
-export type Stream<S extends Cursor["stream"] = Cursor["stream"]> = Readonly<{
-  stream: S;
-  selection: string;
-}>;
 
-function isStream<S extends Cursor["stream"]>(
-  cursor: Cursor,
-  stream: Stream<S>,
-): cursor is CursorOf[S] {
-  return (
-    cursor.stream === stream.stream && cursor.selection === stream.selection
-  );
-}
+const TOKEN = /^([\w-]+)\.([\w-]+)$/u;
+
+const signatureOf = (payload: string, key: string): string =>
+  createHmac("sha256", key).update(payload).digest("base64url");
 
 export function encodeCursor(cursor: Cursor, key: string): PageCursor {
   const payload = Buffer.from(JSON.stringify(cursor)).toString("base64url");
-  return pageCursorSchema.parse(
-    `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`,
-  );
+  return pageCursorSchema.parse(`${payload}.${signatureOf(payload, key)}`);
 }
 
-export function decodeCursor<S extends Cursor["stream"]>(
-  input: Readonly<{ key: string; token: PageCursor; stream: Stream<S> }>,
-): Result<CursorOf[S], Fault> {
-  const { key, token, stream } = input;
-  const [payload, signature, extra] = token.split(".");
-  if (
-    payload === undefined ||
-    signature === undefined ||
-    extra !== undefined ||
-    !/^[\w-]+$/u.test(payload)
-  ) {
-    return err({ code: "invalid-parameter", detail: "Malformed cursor" });
-  }
-  const expected = Buffer.from(
-    createHmac("sha256", key).update(payload).digest("base64url"),
-  );
+const refuse = (detail: string): Result<never, Fault> =>
+  err({ code: "invalid-parameter", detail });
+
+export function decodeCursor<R extends Cursor["read"]>(
+  input: Readonly<{ key: string; token: PageCursor; read: R }>,
+): Result<Extract<Cursor, { read: R }>, Fault> {
+  const { key, token, read } = input;
+  const [, payload = "", signature = ""] = TOKEN.exec(token) ?? [];
+  if (payload === "") return refuse("Malformed cursor");
+  const expected = Buffer.from(signatureOf(payload, key));
   const actual = Buffer.from(signature);
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return err({
-      code: "invalid-parameter",
-      detail: "Cursor is invalid for this scope",
-    });
-  }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
+    return refuse("The cursor was not minted by this scope");
   const parsed = parseJsonWith(
     Buffer.from(payload, "base64url").toString("utf8"),
     cursorSchema,
   );
-  if (!parsed.ok || !isStream(parsed.value, stream)) {
-    return err({
-      code: "invalid-parameter",
-      detail: "Cursor is invalid for this stream or selection",
-    });
-  }
-  return ok(parsed.value);
+  return parsed.ok && isRead(parsed.value, read) ?
+      ok(parsed.value)
+    : refuse("The cursor continues a different read");
 }
+
+const isRead = <R extends Cursor["read"]>(
+  cursor: Cursor,
+  read: R,
+): cursor is Extract<Cursor, { read: R }> => cursor.read === read;

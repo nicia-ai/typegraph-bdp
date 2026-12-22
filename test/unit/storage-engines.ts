@@ -15,24 +15,17 @@ import { createPostgresStore } from "../../src/adapters/typegraph/postgres.ts";
 import { createSqliteStore } from "../../src/adapters/typegraph/sqlite.ts";
 import {
   defaultPageLimit,
-  type PageCursor,
   type PageLimit,
   pageLimitSchema,
 } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
 import { requireDefined, type Result } from "../../src/result.ts";
-import type { SnapshotPage } from "../../src/store.ts";
 import { type Implementation, readProfiles } from "./conformance-model.ts";
 
 // Store reads as the handler would ask them: a full page unless a limit is named.
 export const fullPage = { limit: defaultPageLimit } as const;
 export const limitOf = (count: number): PageLimit =>
   pageLimitSchema.parse(count);
-export const wholeFeed = { after: 0, limit: defaultPageLimit } as const;
-export const feedAfter = (after: number) =>
-  ({ after, limit: defaultPageLimit }) as const;
-export const cursorOf = <T>(page: SnapshotPage<T>): PageCursor | undefined =>
-  page.cursor;
 
 export function success<T, E>(result: Result<T, E>): T {
   if (result.ok) return result.value;
@@ -47,7 +40,7 @@ export function success<T, E>(result: Result<T, E>): T {
 export async function withStore<
   S extends Readonly<{ close: () => Promise<void> }>,
   T,
->(opening: Promise<S>, run: (store: S) => Promise<T>): Promise<T> {
+>(opening: Promise<S>, run: (store: S) => T | Promise<T>): Promise<T> {
   const store = await opening;
   try {
     return await run(store);

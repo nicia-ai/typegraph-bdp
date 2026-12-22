@@ -1,15 +1,15 @@
 # Beads Protocol on TypeGraph
 
-An independent TypeScript implementation of the Beads Protocol (BDP) Core v0.2.3 draft, pinned to
-[`334454a4`](https://github.com/gastownhall/bdp/tree/334454a4fbece71f7b3c6ec14532acecd91de4b7).
-It serves a single HTTP scope per process.
+An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.7.0`, pinned at
+[`43475b41`](https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20) (profile
+`rc7-model-experiment`). It serves a single HTTP scope per process.
 
-| Mode | Scope | Operations |
+| Mode | Scope | Offers |
 | --- | --- | --- |
-| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Current and pinned reads, filtered enumeration, revision history, a JSON Lines change log, create with replay keys, guarded put/patch/delete, and delete dry runs |
-| Cloudflare Worker | Durable, versioned, permanent IDs | The same operations from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
-| `nicia` | Unversioned, reusable IDs | Current point reads with a Nicia Brain receipt on each read |
-| Graph scope (package only) | Unversioned, reusable IDs | Point reads and filtered enumeration over an existing TypeGraph graph, with each kind published as a JSON Schema |
+| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount); the Annotation, Issue and Memory packages; and any host package's types and operations |
+| Cloudflare Worker | Durable, versioned, permanent IDs | The same, from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
+| `nicia` | Unversioned, reusable IDs | Show of a Brain record by point read, with a Nicia Brain receipt on each read |
+| Graph scope (package only) | Unversioned, reusable IDs | Your own TypeGraph graph, read-only or writable: each node and edge kind is a bead type, with Core and Stdlib operations, export, import and your own packages |
 
 The versioned modes run the same TypeGraph scope on different engines: a SQLite file, an embedded PGlite
 data directory, a PostgreSQL server you already run, or a Cloudflare Durable Object.
@@ -35,25 +35,38 @@ export BDP_SQLITE_PATH="$PWD/provider.db"
 pnpm start sqlite
 ```
 
-In a second terminal in the checkout, create an issue and read it back. A successful create returns `201` with
-`Location`, `ETag`, and `BDP-Transaction` headers. The read returns `200`, the title `First issue`, and the same `ETag`.
+In a second terminal in the checkout, create an issue with a Core create Call and read it back. The Call answers `200`
+with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The first read returns
+the issue's representation, because curl accepts any type; the second asks for Markdown, which a reader that sends no
+`Accept` gets by default.
 
 ```bash
 base=http://127.0.0.1:8787/
-curl --fail-with-body -i "${base}-/create" \
-  --json '{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}'
-curl --fail-with-body -i "${base}demo-1"
+curl --fail-with-body "${base}sys/packages/core/create/-/call" \
+  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
+curl --fail-with-body "${base}demo-1"
+curl --fail-with-body "${base}demo-1?format=markdown"
 ```
 
 To check persistence, stop the server with Ctrl-C and rerun `pnpm start sqlite` in the first terminal. Keep the same
-scope URL and database path. Back in the second terminal, read the saved issue and run the HTTP probe against it.
+scope URL and database path. Back in the second terminal, read the saved issue and run the read-only probe against it.
 
 ```bash
-curl --fail-with-body -i "${base}demo-1"
+curl --fail-with-body "${base}demo-1"
 node scripts/probe-bdp-core.mjs "$base" demo-1
 ```
 
-Creating `demo-1` a second time returns `409 identity-taken` because the example requests that exact ID.
+A browser or a script that can't set `Accept` can name the format in the URL instead. List takes `type` and
+`body.{field}` predicates, and any list, index, history, change log or export can be read a page at a time. Each page
+is a document whose `next` is the URL of the page after it.
+
+```bash
+curl --fail-with-body "${base}demo-1?format=json"
+curl --fail-with-body "${base}-/list?type=issue&body.title=First%20issue&pageSize=20&format=json"
+```
+
+Creating `demo-1` a second time answers `409` with a Reply whose outcome is the `identity-taken` fault, because the
+example requests that exact ID.
 
 ## Verify the implementation
 
@@ -62,9 +75,9 @@ pnpm check
 pnpm spec
 ```
 
-`pnpm check` builds the package, checks types, lint, formatting, unused dependencies and the pinned BDP artifacts,
-and runs the test suite. `pnpm spec` runs the standalone model checks for resource lifecycle, pagination, and racing
-commits. [Verification details](./docs/testing.md)
+`pnpm check` builds the package, checks types, lint, formatting, unused dependencies, the pinned BDP artifacts and
+their obligation ledger, and runs the test suite. `pnpm spec` runs the standalone model checks for the resource
+lifecycle, paged reads, racing Calls, the PGlite data directory lock and the control-plane store. [Verification details](./docs/testing.md)
 
 ## Run the Nicia gateway
 
@@ -98,8 +111,9 @@ Run it locally with the settings in `.dev.vars`; the scope persists under `.wran
 cp .dev.vars.example .dev.vars
 pnpm dev
 BDP_TOKEN=$(sed -n 's/^BDP_TOKEN=//p' .dev.vars)
-curl --fail-with-body -i -H "Authorization: Bearer $BDP_TOKEN" http://localhost:8787/-/create \
-  --json '{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}'
+curl --fail-with-body -H "Authorization: Bearer $BDP_TOKEN" \
+  http://localhost:8787/sys/packages/core/create/-/call \
+  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 BDP_PROBE_TOKEN=$BDP_TOKEN node scripts/probe-bdp-core.mjs http://localhost:8787/ demo-1
 ```
 
@@ -107,7 +121,7 @@ The Worker answers a setting it cannot honor with a 500 problem and logs the rea
 whose database cannot open, for example after a release it cannot read, logs the fault and answers a `503`
 `temporarily-unavailable` problem with `Retry-After`; each request retries the open, so the scope serves again as soon
 as its database opens. Preflights are answered either way. Every reply carries `Cache-Control: no-transform`, because
-Cloudflare weakens the ETag of a reply it compresses and BDP requires the ETag to be the quoted revision. Run
+Cloudflare weakens the ETag of a reply it compresses, and a weak ETag cannot validate a representation byte for byte. Run
 `pnpm worker-types` after changing a Wrangler config; `pnpm check` fails while the generated types are stale.
 
 A separate Worker, the [control plane](./docs/control-plane.md), hosts any number of scopes and creates and deletes
@@ -138,32 +152,91 @@ The shared handler applies these limits on every runtime, so a Worker holds them
 
 | Limit | Value | Refusal |
 | --- | --- | --- |
-| Request body | 1 MiB, from `Content-Length` or by counting the bytes as they stream | `413 request-too-large` |
-| Request context | 16384 bytes across `BDP-Cause`, `BDP-Provenance`, and `BDP-Metadata` | `413 request-too-large` |
-| JSON nesting | 128 arrays or objects, in a body, a JSON parameter, or the representation a patch would produce | `400 validation-failed` for a body, `400 invalid-parameter` for a parameter |
+| Call request body | 1 MiB, from `Content-Length` or by counting the bytes as they stream | `413 request-too-large` |
+| Import body | 32 MiB, counted the same way | `413 request-too-large` |
+| JSON nesting | 128 arrays or objects, in a body, a JSON parameter, or the value an edit would produce | `400` |
 | Resource ID | 256 UTF-16 code units, in a path or a requested ID, including the segment allocated under a prefix | `400 invalid-parameter` |
 | Resource type | 256 UTF-16 code units | `400 validation-failed` |
+| Window | 200 resources a List or revisions window | Clamped to 200 |
+| Page | 200 items a `pageSize` page, of any read | Clamped to 200 |
+| Stdlib result | 1000 resources or hits, as a `limit` or a whole result; graph walks to depth 32 | `400 invalid-parameter` for a `limit` or depth past it; a `limit-exceeded` fault for a whole result past it |
 
-Discovery advertises none of them, because BDP capabilities have no field for them and BDP leaves `413` for a client
-to handle when it meets one. The ID and type lengths keep every storage index entry under PostgreSQL's B-tree limit.
+The ID and type lengths keep every storage index entry under PostgreSQL's B-tree limit.
+
+## Built-in packages
+
+Every versioned scope installs three domain packages beside Set 1. Call an operation at
+`sys/packages/{package}/{operation}/-/call`; `/-/operations` lists each with its signature.
+
+| Package | Bead types | Operations |
+| --- | --- | --- |
+| `annotation` | Labels and comments on any resource | Add, remove, rename and propagate labels; add and list comments |
+| `issue` | Tasks, bugs, epics, milestones and other issues, with typed dependencies | Ready and blocked work, claims, closing, deferral, and the dependency graph |
+| `memory` | Memories, policies and other constraints | Remember, recall, search and forget; supersession, references, requirements and governance |
+
+An operation acts as the `id` of the first principal in the request's `provenance`, which the service records but
+cannot verify. A
+claim needs one, and lasts 30 minutes unless renewed with `issue/heartbeatIssue`. A plain Core edit follows the same
+rules as the operations: one that closes a blocked issue is refused. Deleting a resource that has labels or comments
+retires them too, and needs `cascade: true`; `dryRun: true` lists them first.
 
 ## Use the package
 
-The ESM root exports `openBdpHandler`, `createNodeServer`, the `BdpStore` port, and the BDP schemas and types.
-Import `createSqliteStore` from `@nicia-ai/typegraph-bdp/sqlite`, `createPgliteStore` from
-`@nicia-ai/typegraph-bdp/pglite`, `createPostgresStore` from `@nicia-ai/typegraph-bdp/postgres`, or
-`openNiciaRecordService` from `@nicia-ai/typegraph-bdp/nicia`, which verifies the Brain ID before it returns.
-`createPostgresStore` takes either a `connectionString`, whose pool the store closes and whose idle-connection faults
-it reports, or a `pg` `Pool` that the caller owns, listens on for `error` events, and closes after the store.
-`createGraphScope` from `@nicia-ai/typegraph-bdp/graph-scope` serves an existing TypeGraph store read-only. Each node
-is a resource `{type}/{id}` and each edge a relationship resource whose body carries `source` and `target`
-references. A record whose resource id, or either endpoint's, is not a BDP resource identifier, such as a node with id
-`..`, is neither enumerated nor served. The resource `types` is a JSON Schema document whose `$defs` hold each kind's
-schema, generated from its Zod schema, and every record names it as its authority, qualified by the scope URL. Each
-kind's schema is also served at `types/{type}`. A type is its kind's name in kebab case, so `IssueComment` becomes
-`issue-comment`. Give `createGraphScope` the same `baseUrl` as `openBdpHandler`, and open the handler with
-`revisionModel: "unversioned"` and `idModel: "reusable"`. It reads through the store's `query()` API, so an
-enumeration's pages are not a snapshot: a write between pages can appear in, or be absent from, the remaining ones.
+The ESM root exports `createBdpHandler`, `createNodeServer`, the `BdpStore` port, the BDP schemas and types, and what a
+host package needs: `HostPackage`, `Implementation`, `OperationContext`, `succeed` and `faulted`. Import
+`createSqliteStore` from `@nicia-ai/typegraph-bdp/sqlite`, `createPgliteStore` from `@nicia-ai/typegraph-bdp/pglite`,
+`createPostgresStore` from `@nicia-ai/typegraph-bdp/postgres`, or `openNiciaStore` from `@nicia-ai/typegraph-bdp/nicia`,
+which verifies the Brain ID before it returns. Each TypeGraph store takes `packages`, host packages whose types and
+operations it installs beside Set 1 and the built-in Annotation, Issue
+and Memory packages. `createPostgresStore` takes either a `connectionString`, whose pool the store
+closes and whose idle-connection faults it reports, or a `pg` `Pool` that the caller owns, listens on for `error`
+events, and closes after the store.
+
+### Expose your own TypeGraph graph
+
+`createGraphScope` from `@nicia-ai/typegraph-bdp/graph-scope` serves a TypeGraph graph you already have as a BDP scope,
+over the records your application reads and writes:
+
+```ts
+import { createBdpHandler } from "@nicia-ai/typegraph-bdp";
+import { createGraphScope } from "@nicia-ai/typegraph-bdp/graph-scope";
+
+const scope = createGraphScope({
+  store, // any TypeGraph store
+  package: { name: "crm", version: "1.0.0" },
+  engine: "embedded", // or "server" for PostgreSQL
+  access: "write", // or "read"
+});
+const handle = createBdpHandler({
+  baseUrl: "https://example.com/crm/",
+  store: scope,
+  authorize, // your check of the caller's token
+});
+```
+
+Without `authorize` the scope is open, and with `access: "write"` anyone who reaches it can change your graph.
+
+- **Types.** Each node and edge kind becomes a bead type, generated from its Zod schema. An edge also carries `source`
+  and `target` as managed links. A `subClassOf` kind refines its superclass where its schema allows, so a query for the
+  superclass finds it. `kinds` exposes only some of them.
+- **Resources.** A record is `{kind}/{key}`, listed once under its own kind. A key that BDP cannot address, such as
+  `..`, is neither listed nor served, and nor is an edge that joins one.
+- **Operations.** Both kinds of access offer Show, List, query, search, graph, count, groupCount and a whole-file export.
+  `access: "write"` adds create, update, delete and an atomic import. Writes go through TypeGraph's collections in one
+  serializable transaction, so your schemas, unique constraints, cardinalities and `onDelete` policies decide what is
+  stored. A write that breaks one is refused and leaves nothing behind.
+- **Your own operations.** `packages` installs further operations over the same resources. `writes` and `invariants` add
+  code and rules to the graph's own kinds.
+- **Idempotency keys.** Add `replayNodes` and `replayIndexes` from the same module to your graph definition, and the scope
+  saves the reply each key earned. Without them it refuses a key with `501`.
+
+The scope is unversioned: it has no revisions, history, change log or `ifRevision` guard. Guard a write with
+`precondition` instead. A record holds no BDP metadata, an edge cannot change its endpoints, and a caller's
+`provenance` reaches your operations but is not recorded. On PostgreSQL, pass your `pg` pool to `guardPool` from
+`@nicia-ai/typegraph-bdp/postgres`: without it, a connection that drops during a transaction can end the process or
+never return to the pool. Leave out `package.authority` and it is derived from the definition, so a changed graph
+never publishes its new types under the old name.
+
 The packed package installs the `typegraph-bdp` binary with the same argument and environment contract as
 `pnpm start`. Run `typegraph-bdp --help` to see its usage.
 

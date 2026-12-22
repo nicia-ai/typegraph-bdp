@@ -1,117 +1,197 @@
-# BDP draft implementation findings
+# BDP upstream analysis and feedback
 
-As of December 15, 2026, the provider targets Beads Protocol Core v0.2.3 draft at upstream
-[`334454a4`](https://github.com/gastownhall/bdp/tree/334454a4fbece71f7b3c6ec14532acecd91de4b7). Core is written as
-literate Lumen, `core.lumen.md`, which last changed in
-[`4b47af72`](https://github.com/gastownhall/bdp/commit/4b47af726718a00be9849a635da90a55fabd6d26).
-[Source lock](../conformance/bdp-pin.json)
+This provider implements Beads Protocol `0.2.3-rc.7.0` at
+[`43475b41`](https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20) (profile
+`rc7-model-experiment`), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 21, 2026 that was still the
+latest commit on upstream `main`.
 
-## Changes adopted from the previous pin
+This is the one place for what we think of the contract, what we have asked for and what came back. Earlier reviews of
+the draft and of the Basis split are in Git history. Nothing under [Ready to send](#ready-to-send) has been posted.
 
-The previous pin was [`66ccf60d`](https://github.com/gastownhall/bdp/tree/66ccf60df424f671c603c1e5c3b88fd8c8f4d026).
-Core retired `Page<T>` and `ReadRequest` ([`48771ca9`](https://github.com/gastownhall/bdp/commit/48771ca9d3bf798994de8be67bb59b5463307618)).
-`ResourcePage` is now a type of its own, `export` takes `after` and `limit` directly, and body-form spill lists the
-fields of its body. The wire is unchanged, so no code changed. Pages here already have the `ResourcePage` shape, and
-this provider offers no `export`, `sort` or body-form spill. Four clauses were reworded and keep their assessments:
-`req:list-condition-sort-query-json`, `req:export-honors-after-and-limit`, `req:export-chunk-framing` and `http:D.4`.
+Upstream published RC7 candidate 0 on December 21 and opened a round of issues against it. We have no thread of our
+own open. Fifty issues are open in all. The table below covers the ones that touch what we serve. Beads Common, the
+subject of [#1157](https://github.com/gastownhall/bdp/issues/1157) and
+[#1161](https://github.com/gastownhall/bdp/issues/1161), is a separate draft for Beads 1.5 that the published bundle
+leaves out.
 
-`call` binds arguments by parameter name ([#961](https://github.com/gastownhall/bdp/issues/961)):
-`Request.arguments` is an object keyed by parameter name, and the former name/value array faults
-`400 malformed-request`. The new `req:call-named-arguments` is a gap, since this provider offers no `call`.
+## Open upstream questions we have evidence on
 
-The rest of the range is outside Core: the temporary `proposed` package
-([#871](https://github.com/gastownhall/bdp/pull/871)), Memory link writes
-([#953](https://github.com/gastownhall/bdp/pull/953)) and `bdp-cli` exit codes
-([#954](https://github.com/gastownhall/bdp/pull/954)). Earlier pins are recorded in this file's Git history.
+Each was reproduced on December 21, 2026 against this provider on SQLite. Upstream compares two other providers, so a
+third answer helps to settle each one.
 
-## Open upstream items
+| Question | What this provider does | Our view |
+| --- | --- | --- |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) Status for a Core edit that makes a scheduling cycle | `409 referential-integrity`, retry `after-state-change`. The others answer `412` and `400 invalid-parameter`. | Keep `412` for declared guards and name one code in Issue. |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) Closing an issue that open work blocks | `400 validation-failed`, retry `never` | `issue-close-transition` names this code for an invalid stored result. It should say whether that covers a refused close, and the retry advice, since closing the blocker makes it valid. |
+| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` with no principal, or several | Empty with none, the first listed with several | Make it optional. An empty string is our stopgap for a required member. |
+| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` after an import | Empty. The source provenance is kept in `bdp.import.source`. | Say whether the source's creator may be shown. |
+| [#1144](https://github.com/gastownhall/bdp/issues/1144) Keeping the caller's provenance | Keeps principals, `message` and `metadata`, and marks principals `writer-supplied` | Require it, or have the service refuse what it will not keep. |
+| [#1148](https://github.com/gastownhall/bdp/issues/1148) Importing a Comment's `author` | Accepts the stored value | Accept it. A current-state file that cannot restore its own comments is not a backup. |
+| [#1166](https://github.com/gastownhall/bdp/issues/1166) Importing a claimed Issue | Accepts it with its assignee, heartbeat and lease expiry | Keep them. The deadline is absolute, so a stale lease lapses on its own. |
+| [#1153](https://github.com/gastownhall/bdp/issues/1153) Computed properties in a current-state file | The export carries them. The import ignores and recomputes them. | Specify that. |
+| [#1152](https://github.com/gastownhall/bdp/issues/1152) Whether `imported` counts unchanged records | It does: a replay of three reports `imported` 3 and `unchanged` 3 | Count accepted records and leave out skips. |
+| [#1164](https://github.com/gastownhall/bdp/issues/1164) One ID twice in a current-state file | The second is a conflict: nothing is imported by default, and `conflict=skip` keeps the first | Either rule works. A refusal is simpler for readers. |
+| [#1160](https://github.com/gastownhall/bdp/issues/1160) Array indexes in `omit` after `include` | Resolves `omit` against the included, compacted array, giving `[1,3,4]` for the issue's example | Resolve both against the original resource, as proposed. We will change when it is ruled. |
+| [#1139](https://github.com/gastownhall/bdp/issues/1139) `forget` on an unversioned scope | Not installed there. On a versioned scope it returns the tombstone's revision. | Agree that it should wrap Core delete. That also gives it `cascade`, which it lacks: a Memory with a label or comment cannot be forgotten, and we refuse with `referential-integrity`. |
+| [#1163](https://github.com/gastownhall/bdp/issues/1163) Issue's integer bounds in the reflected schema | Serves `minimum` and `maximum` as constraints of the type | Agree that the bundle should too. |
 
-Reviewed against upstream on December 15, 2026. Items that shipped, were answered or were closed are removed.
+## Ready to send
 
-### Raised, awaiting upstream
+### New issue: consent for a previewed delete
 
-- **Call outcomes and replay** ([#638](https://github.com/gastownhall/bdp/issues/638)). Our outcome table is folded
-  into the December 15 design review there, with key reuse ([#681](https://github.com/gastownhall/bdp/issues/681))
-  and the dispatch boundary ([#582](https://github.com/gastownhall/bdp/issues/582)). Still open: the key-conflict
-  status, the replay window and a "committed, result unavailable" signal for a lost stream reply, which our
-  [#952 review](https://github.com/gastownhall/bdp/pull/952) asked for. `req:call-stream-retry` now leaves recovery to
-  each operation. Our other #952 ask, a `CallLeave` that always carries `callId` and settles once even after the
-  reader leaves, has no answer.
-- **`list` in the Basis minimum** ([#951](https://github.com/gastownhall/bdp/pull/951)). Basis still requires
-  discovery, `show` and `list`. We asked for `list` to be optional so a point-read gateway like Nicia qualifies. No
-  reply.
-- **What a history export contains, and pins across restore** ([#944](https://github.com/gastownhall/bdp/pull/944)).
-  `ExportBegin` does not say whether a file is current state or history, and a faithful restore that mints new revision
-  tokens breaks other resources' pins. No reply.
-- **`revive` on a package edge** ([#956](https://github.com/gastownhall/bdp/issues/956)). `createdAt` and `ifAbsent`
-  under `revive` are unstated, and the Issue package's remove-then-re-add of a Dependency needs an atomic revive of a
-  retired pair. No reply.
-- **CORS response headers** ([#955](https://github.com/gastownhall/bdp/issues/955)). Narrowed to exposing
-  `Retry-After` and `Allow`. The maintainers asked for a browser test that reads them on a `503` and a `405`; we could
-  contribute it.
-- **Open discovery on a multi-scope host** (email). No answer.
+Reopens our [#951 comment](https://github.com/gastownhall/bdp/pull/951#discussion_r4934720550), which got no reply
+before the merge. Annotation now makes it concrete and marks consent as still under review.
+[#1154](https://github.com/gastownhall/bdp/issues/1154) is about the CLI default for a preview and does not cover it.
 
-### Not yet raised
+> **Core delete: let a caller refuse a delete whose affected set grew after the preview**
+>
+> 1. Preview deleting issue A at r7. `affected` lists A and one Comment.
+> 2. Someone adds a second Comment. It has its own identity, so A stays at r7.
+> 3. Delete A with `cascade: true` and `ifRevision: r7`. Both Comments are retired, and the caller never saw the second.
+>
+> `write-preview` says execution recomputes the set and a preview confers no reservation. That is right for a caller who
+> means "whatever depends on A". A person confirming a list has no way to say "only these".
+>
+> Could `DeleteResult` carry an optional opaque token for the previewed set, accepted by `delete` as a guard? A
+> changed set would fail with `precondition-failed` and delete nothing. Like the other guards, a service could decline
+> it in `DeleteLimits`.
 
-- **Cut preservation on an unversioned scope.** `req:enumerate-continuation` says a continuation MUST preserve the
-  cut. The graph scope pages current state, so it cannot. Our comment on #946 asked this of channels, and #946 closed
-  as superseded without an answer. Should an unversioned scope advertise live paging instead?
-- **Binding a cursor to its caller.** `req:enumerate-continuation` binds a cursor to "the caller". This provider's
-  `authorize` is an opaque decision on each request, so it binds a cursor to its route, target, filter and projection
-  only. What identifies the caller: a credential, which rotates, or an identity the scope may not know?
-- **Which `BDP-*` headers are reflected.** Every reply echoes the request's `BDP-Cause`, so
-  `req:transport-vary-header` puts `BDP-Cause` in every `Vary`, and a shared cache keys every read on it. Is the cause
-  echo meant to count?
-- **The OpenAPI description and offered primitives.** `req:service-links-relations` requires an advertised description
-  to agree with the scope's declarations. This provider links Core's own description, which also describes primitives
-  the scope refuses with `405`. Does agreement require trimming it? The link is optional, so dropping it is the
-  fallback.
-- **`after` alone on `enumerate`.** `req:revisions-continuation` says history resumes "with just `after`", and the
-  `Cursor` rule says the same for `export`. `req:enumerate-continuation` only applies the `Cursor` comparison. Say
-  explicitly that `after` alone continues the original selection.
-- **Commit boundaries on `/-/changes`.** A `limit` can split one commit's events across reads, and `ChangeEnvelope`
-  carries a `transaction` but no count or end marker. A replica cannot tell that it has every event of a commit.
+### New issue: Markdown for an informal type
 
-Still open from earlier pins: computed members are schema-required on every access mode
-([#718](https://github.com/gastownhall/bdp/issues/718)).
+> **Show: is a resource with an informal type covered by Markdown Projection?**
+>
+> `show-media` offers Markdown for a resource "covered by Model Markdown Projection", and renders with "the installed
+> type's presentation metadata". A resource with an informal type has no installed type. Should `GET /{id}` without
+> `Accept` return Markdown with every property in front matter, or is the resource outside the rule and served as JSON?
 
-### On our side
+### New issue: List on a scope that can only read by ID
 
-- The read probe accepts a refusal or the current representation for a pinned read of an intrinsic. Core now fixes it
-  at `400 invalid-parameter`, so the probe should require that.
-- Reusing a create key for a different target returns the first resource. Upstream's proposal is a bare `409` key
-  conflict; adopt it when #638 settles.
-- The upstream provider kit has not been rerun since pin `38eedfb4`.
+> **Protocol §7.1: may a point-read gateway omit List?**
+>
+> §7.1 requires `list` of every HTTP scope. A gateway whose upstream can fetch a record by ID but cannot walk them all
+> can offer Show, capabilities and both indexes, and nothing that `list` would honestly answer. Could `list` be
+> advertised like the other intrinsics, or is such a gateway not a BDP scope?
+
+This repeats a request on [#951](https://github.com/gastownhall/bdp/pull/951) that merged without a reply. It is what
+keeps the Nicia gateway from conforming.
+
+### New issue: gaps found while implementing RC7
+
+None of these has an upstream issue. They are small enough for one.
+
+In the published bundle:
+
+- **Change events carry an undeclared `kind`.** The schemas of `core.Created`, `core.Updated` and `core.Deleted` have a
+  `kind` constant that their Lumen source and `core.yaml` do not declare.
+- **A stored dependency's `kind` is only in prose.** The YAML declares no such property, so a schema built from it alone
+  refuses every stored dependency.
+- **`model.Bead` is closed in the YAML and open in prose.** Model says a Bead "has an open record body".
+- **`model.AbsoluteUri` is constrained only in the bundle.** Its `pattern` is in `set1.schema.json` and nowhere in the
+  sources.
+
+In Core, Model and Stdlib:
+
+- **Search's `select` has no valid result shape.** A selected hit no longer matches the declared `SearchHit`.
+- **"Overlay lookup" is undefined.** Core's `alias-single-hop` names it, and nothing else in the pinned sources does.
+- **Graph depth: fault or refusal?** `graph-depth-bound` says a deep request "faults". `stdlib-faults` refuses it before
+  dispatch with a bare `400`, which this provider follows.
+- **No declaration form for arbitrary JSON Schema.** A graph scope's Zod kinds can need `allOf`, `not` or
+  `prefixItems`, which no `BeadSchema` arm or distribution declaration expresses. Model forbids widening to `Any`, so
+  the graph scope's `bead-schema-native` outcome stays partial.
+
+In Issue:
+
+- **`reopenIssue` has nowhere to put its reason.** This provider records it in the revision's provenance metadata as
+  `bdp.issue.reopenReason`.
+- **`getContext` and `getStats` return `rep<any>` without saying what they hold.** Neither the body nor the ID is
+  specified. This provider uses the reserved IDs `sys/issue/context` and `sys/issue/stats`, which name no resource.
+- **The lease length is unspecified.** Nothing advertises it before a claim, so a worker can plan its heartbeats only
+  from `leaseExpiresAt`. This provider grants 30 minutes.
+- **Indefinite deferral has no stored form.** `deferIssue` without `until` leaves `deferUntil` with nothing to hold.
+  This provider sets the status to `deferred`.
+- **A claim by nobody.** A claim needs an actor, but a Call may name no principal. This provider refuses the claim.
+
+## Asked for and not adopted
+
+We are not pursuing these, and record them because they still limit a client:
+
+- **An incarnation guard for reusable IDs.** A delayed first delete can remove an identical resource created since.
+- **Retired IDs in a current-state export.** §6.2 leaves them out, so a store restored from one can hand out a retired
+  ID again. Only a history export preserves them.
+- **Refusing a full replacement built from a partial read.** Core warns that a projected result cannot establish the
+  full state, but the service cannot detect one. Clients should merge or guard.
+
+## Settled
+
+Upstream closed every thread we had open between December 17 and 21.
+
+| Item | Answer |
+| --- | --- |
+| Call outcomes, replay and signature changes ([#638](https://github.com/gastownhall/bdp/issues/638), [#681](https://github.com/gastownhall/bdp/issues/681)) | Conflicting key reuse is a bare `400`. Keys last at least seven days, and are looked up before the new signature is checked. A committed result that can't be returned is `503 committed-result-unavailable`. |
+| Commit boundaries ([#967](https://github.com/gastownhall/bdp/issues/967)) | A commit's events are contiguous and the last carries `lastInTransaction: true`. |
+| What a paged read preserves | `list` is a live walk. Revisions keep the opening snapshot. |
+| Revision and HTTP validator | Separate. An ETag is neither a pin nor a write guard. |
+| Revival ([#956](https://github.com/gastownhall/bdp/issues/956)) | Keeps the original `createdAt`. `ifAbsent` with `upsert` creates or revives and never overwrites. |
+| CORS headers ([#955](https://github.com/gastownhall/bdp/issues/955)) | Expose `Allow` and `Retry-After`. |
+| History exports and pins ([#944](https://github.com/gastownhall/bdp/pull/944)) | `ExportBegin.history` names the mode, and a faithful restore keeps revision tokens, pins and tombstones. |
+| Invocation frames | Optional. Both carry `callId`, and the frame closes on settlement even if the reader left. |
+| Open discovery on a multi-scope host | Only the root must be public. |
+| Computed members in the schema ([#718](https://github.com/gastownhall/bdp/issues/718)) | Separate schemas for read, create, replace and merge. |
+| Distinct wire versions ([#1114](https://github.com/gastownhall/bdp/issues/1114)) | The descriptor names the candidate, `0.2.3-rc.7.0`. |
+| Installable domain packages ([#1115](https://github.com/gastownhall/bdp/issues/1115)) | Annotation, Issue and Memory are published as YAML in one bundle with Set 1. |
+| `stream<T>` at installation | A stream is its items alone and may stay open. |
+
+## On our side
+
+- Nicia offers Show alone, which §7.1 does not allow (see above).
+- Nothing evaluates Model's `BeadExpression` and `GraphExpression` trees; Stdlib query keeps its own encoding, and no
+  Set 1 operation accepts an expression.
+- Who a caller is comes from the provenance it sends. No scope here ties a token to a principal, so claims and comment
+  authorship guard against mistakes and not against a caller who lies.
+- A failure of the PostgreSQL store during a Call answers a fault Reply with `upstream-failure`, on the reading that a
+  storage server is another service under `upstream-outcome`. A failure of the process itself stays a bare `500`.
+
+## For TypeGraph
+
+A graph scope could offer more if TypeGraph had public APIs for these:
+
+- **Listing a record's versions, and commits in order.** Without them a graph scope cannot be versioned or offer
+  revisions and a change log.
+- **Reviving a soft-deleted edge.** `create` revives a deleted node but refuses a deleted edge's key.
 
 ## Pinned source and automated evidence
 
-`pnpm check:bdp` verifies the six vendored artifacts by Git blob ID and SHA-256. It extracts the
-`normative` annotations, including indented field annotations, from the declarations extract, and records
-the two Enumerate sort clauses, Appendix D's bindings and status clauses, and the §4 guarantees from the
-literate source. It checks
-operation routes, statuses, Problem media types and codes, the open-union projections and the
-optional SortKey projection against the pin.
+`pnpm check:bdp` verifies every vendored artifact by Git blob ID and SHA-256, and refuses a file the pin does not list.
+It then checks that the published package bundle agrees with its manifest, with the pinned sources and with itself:
+digests, operation names and authorities, schema references and Problem codes. The ledger holds one entry for each
+requirement heading in the pinned sources, 212 in all.
 [Obligation ledger](../conformance/obligations.json)
 
 Each ledger entry assesses one clause once, against the checks registered as its evidence. The gate derives the
 outcome for every implementation from that assessment:
 
-- An implementation whose advertised capabilities or declared traits do not meet the entry's requirements is
-  `not-applicable`. Each implementation's profile records the capabilities it must serve exactly.
+- An implementation whose profile does not meet the entry's requirements is `not-applicable`, and so is every
+  implementation for a clause that binds only clients or authors. A requirement names a scope trait
+  (`scope.revisionModel=versioned`), an intrinsic or one of its features (`basis:changes.sse`), or an operation the
+  scope lists (`operation:core/create`).
 - Otherwise the outcome keeps the assessment, narrowed to the checks that run on that implementation. It is a
   `gap` when none of them runs there, and `partial` when an engine limit stops one of them.
 - An exception records what one implementation's checks leave unverified. It cannot claim more than those checks
   support, and the gate rejects one that does.
 
+Every `gap` and `partial` entry says what is missing. A profile records the capabilities and operations its
+implementation serves, which the suite compares with the live documents.
 [Implementation profiles](../conformance/implementations.json)
 
 Most evidence is one shared HTTP conformance suite. It runs every case that an implementation's profile admits against
 SQLite, PGlite, PostgreSQL, the Cloudflare Durable Object, the Nicia gateway and the graph scope. The Nicia gateway's
-upstream answers come from Brain response fixtures, the graph scope reads a seeded SQLite graph, and the Durable Object
+upstream answers come from Brain response fixtures, the graph scope serves a writable SQLite graph, and the Durable Object
 runs in a local workerd. The rest is storage, trace and adapter tests for the implementations they name. The gate
 rejects:
 
-- unregistered evidence and unused registry entries;
+- unregistered evidence, and a registered check that witnesses no pinned clause, unless it names the line of a pinned
+  rule outside every requirement heading, such as the `405` with `Allow` rule;
+- a requirement that the pinned contract does not publish;
 - evidence that runs on no implementation the clause binds;
 - stale exceptions;
 - a registered check that Vitest does not collect exactly once on each implementation it runs on;
@@ -119,14 +199,14 @@ rejects:
 
 [Evidence registry](../conformance/evidence.json)
 
-The independently runnable read probe uses public HTTP and fixed routes. Its report identifies passed,
-failed and skipped observations. An optional fixture path is relative to the scope, with segments
+The independently runnable read probe writes nothing, so it can run against any deployment. Its report identifies
+passed, failed and skipped observations. An optional fixture path is relative to the scope, with segments
 URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/probe-bdp-core.mjs)
 
 ## Packaged provider HTTP checks
 
-On December 14, 2026, the read probe ran in process on Node 24.24.0 through the Fetch handler, and all 11
-observations passed against an in-memory SQLite provider.
+On December 20, 2026, the RC7 read probe ran in process through the Fetch handler against an in-memory SQLite
+provider, and all eight observations passed.
 
 On December 3, 2026 the deployed Cloudflare Worker passed the read probe over the public internet after one fix. The
 first run failed the point-read ETag check: Cloudflare compressed the reply and weakened its ETag to `W/"…"`, which no

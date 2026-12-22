@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { HTTP_STATUS, resourceSchema } from "../contracts.ts";
+import { install, type Offer } from "../engine/installation.ts";
 import {
   AppError,
   guardUpstream,
@@ -9,7 +10,7 @@ import {
 } from "../errors.ts";
 import { parseJsonWith } from "../parsing.ts";
 import { err, ok } from "../result.ts";
-import type { UnversionedStore } from "../store.ts";
+import type { BdpStore } from "../store.ts";
 
 const SERVICE = "Nicia Brain API";
 const READ_TIMEOUT_MS = 15_000;
@@ -138,7 +139,21 @@ type NiciaOptions = Readonly<{
   fetch?: typeof globalThis.fetch;
 }>;
 
-type NiciaRecordService = Pick<UnversionedStore, "get">;
+// A Brain key reads one record by its address. The API has no bounded walk over
+// every record, so this scope cannot offer List, which BDP requires.
+const OFFER = {
+  revisionModel: "unversioned",
+  calls: "none",
+  idempotency: false,
+} as const satisfies Offer;
+const CAPABILITIES = {
+  scope: {
+    storageClasses: ["durable"],
+    revisionModel: "unversioned",
+    idModel: "reusable",
+  },
+  basis: { show: {}, types: {}, operations: {} },
+} as const;
 
 function isApiOrigin(url: URL): boolean {
   const secure =
@@ -155,11 +170,9 @@ async function readUpstream<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-// Opens the record service of a Brain once its identity is verified, so every
-// service serves the Brain it was configured for.
-export async function openNiciaRecordService(
-  options: NiciaOptions,
-): Promise<NiciaRecordService> {
+// Opens a Brain once its identity is verified, so every store serves the Brain
+// it was configured for.
+export async function openNiciaStore(options: NiciaOptions): Promise<BdpStore> {
   const config = niciaOptionsSchema.safeParse({
     apiOrigin: options.apiOrigin,
     brain: options.brain,
@@ -215,8 +228,15 @@ export async function openNiciaRecordService(
       "The configured Brain ID could not be verified.",
     );
   }
-  const service: NiciaRecordService = {
+  const { catalog, descriptors } = install({ offer: OFFER });
+  return {
+    catalog,
+    descriptors,
+    capabilities: CAPABILITIES,
+    revisionModel: "unversioned",
     async get({ id }) {
+      const descriptor = descriptors.find((item) => item.id.id === id);
+      if (descriptor !== undefined) return ok(descriptor);
       const recordId = niciaRecordId.safeParse(id);
       if (!recordId.success) return err({ code: "resource-not-found" });
 
@@ -268,5 +288,4 @@ export async function openNiciaRecordService(
       return ok(resource.data);
     },
   };
-  return Object.freeze(service);
 }

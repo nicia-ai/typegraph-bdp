@@ -10,10 +10,16 @@ import { scopeUrlSchema } from "./http/discovery.ts";
 import type { BdpHandler } from "./http/handler.ts";
 import { unavailable } from "./http/responses.ts";
 import { parseSettings } from "./parsing.ts";
-import { causeOf, serveWorker, workerReply } from "./worker-shell.ts";
+import { serveWorker, workerReply } from "./worker-shell.ts";
 
 // The one Durable Object that holds this deployment's scope.
 const SCOPE_OBJECT_NAME = "scope";
+
+type ScopeSettings = Readonly<{
+  baseUrl: URL;
+  about?: string;
+  access: Access;
+}>;
 
 // The deployment's settings, read from its vars and secrets. BDP_TOKEN is the
 // secret of a bearer-token scope and is refused on an unauthenticated one.
@@ -21,6 +27,7 @@ const scopeSettingsSchema = z
   .discriminatedUnion("BDP_AUTHENTICATION", [
     z.object({
       BDP_SERVICE_URL: scopeUrlSchema,
+      BDP_ABOUT: z.string().min(1).optional(),
       BDP_AUTHENTICATION: z.literal("unauthenticated"),
       BDP_TOKEN: z
         .never({ error: "Refused when BDP_AUTHENTICATION is unauthenticated" })
@@ -28,12 +35,14 @@ const scopeSettingsSchema = z
     }),
     z.object({
       BDP_SERVICE_URL: scopeUrlSchema,
+      BDP_ABOUT: z.string().min(1).optional(),
       BDP_AUTHENTICATION: z.literal("bearer-token"),
       BDP_TOKEN: bearerTokenSchema,
     }),
   ])
-  .transform((settings): Readonly<{ baseUrl: URL; access: Access }> => ({
+  .transform((settings): ScopeSettings => ({
     baseUrl: settings.BDP_SERVICE_URL,
+    ...(settings.BDP_ABOUT === undefined ? {} : { about: settings.BDP_ABOUT }),
     access:
       settings.BDP_AUTHENTICATION === "bearer-token" ?
         {
@@ -62,13 +71,10 @@ export class BdpScope extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    const cause = causeOf(request);
-    if (request.method === "OPTIONS") return workerReply(preflight(), cause.id);
-    this.#handler ??= this.#open(cause.id);
+    if (request.method === "OPTIONS") return workerReply(preflight());
+    this.#handler ??= this.#open(crypto.randomUUID());
     const handle = await this.#handler;
-    return handle === undefined ?
-        workerReply(unavailable(), cause.id)
-      : handle(request);
+    return handle === undefined ? workerReply(unavailable()) : handle(request);
   }
 }
 

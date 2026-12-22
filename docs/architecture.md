@@ -1,6 +1,12 @@
 # Architecture
 
-`src/cli.ts` configures one BDP scope, opens its provider, and owns the lifetime of its listener and storage connection.
+The provider serves one BDP `0.2.3-rc.7.0` scope per store. It is layered from the outside in: entry points own lifetimes,
+`src/http/` owns the wire, `src/store.ts` is the port, `src/engine/` runs Calls and installs packages, the TypeGraph
+adapter owns storage, and `src/domain/` holds pure rules.
+
+## Entry points
+
+`src/cli.ts` configures one scope, opens its store, and owns the lifetime of its listener and storage connection.
 `src/node-server.ts` bridges Node HTTP to the Fetch `Request` and `Response` API. It streams each request body to the
 handler, which owns the body limit, and discards whatever a refused upload still sends. `src/worker.ts` is the standalone
 Cloudflare entry: one Durable Object serves one scope at `BDP_SERVICE_URL`, admitting requests by `BDP_AUTHENTICATION`.
@@ -8,108 +14,142 @@ Cloudflare entry: one Durable Object serves one scope at `BDP_SERVICE_URL`, admi
 routes a store's requests to it. A store's object keeps its endpoint and its access, `unauthenticated` or a bearer
 token's digest, beside its TypeGraph tables; without that record it answers `404`. The control plane is the only code
 that imports Hono, and nothing outside it imports the control plane, which ESLint enforces. Both Workers open a scope
-through `src/durable-scope.ts` and compile against their own generated Workers runtime types, apart from the Node
-project. `src/http/authentication.ts` owns the authentication modes both Workers share.
-`src/http/` owns scope discovery, routing, input validation, and translation between HTTP and the provider
-port. Embedders await `openBdpHandler`, which builds the scope's `sys/*` intrinsics and stores them in a store that
-keeps them before it returns, and then call the handler with Fetch requests directly. `src/http/handler.ts` reads in
-the order a request meets it: read its cause, answer a preflight, authorize, refuse a malformed cause, route, classify
-a read or select a write, call the store, and finish the reply with the cross-origin headers and `BDP-Cause` that
-`withReplyHeaders` in `src/http/cors.ts` also puts on every reply the Node bridge and the Workers make themselves.
+through `src/durable-scope.ts`, wrap every reply in `src/worker-shell.ts` (which adds `no-transform` so Cloudflare's
+edge keeps the strong ETag), and compile against their own generated Workers runtime types.
 
-## Provider port
+## The HTTP face
 
-`src/store.ts` defines `BdpStore`, the typed set of resource and change log operations. A read-only provider can supply
-just `get`, which serves `show`. Discovery advertises the available operations using the scope's configured revision
-and ID models. BDP representations, filters, and errors use the shared schemas in `src/contracts.ts`.
+`createBdpHandler({ store, baseUrl, about?, authorize?, reportFault? })` in `src/http/handler.ts` serves a scope. A
+request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials), the
+`format` parameter (which stands in for `Accept`), route parsing, authorization (the root descriptor is exempt), the
+route's refusal, the method check (`405` with `Allow`), refusal of undeclared `BDP-Meta-*` service metadata, then
+dispatch. Every reply carries `Access-Control-Allow-Origin: *`, the exposed BDP headers and `Vary: Accept`; a scope that
+authorizes adds `Cache-Control: private, no-store`.
 
-The handler's options are a `ScopeModel`: a versioned scope, with permanent IDs, takes any subset of `BdpStore`; an
-unversioned scope takes an `UnversionedStore`, whose `get` accepts no pinned revision and which has no history,
-change log, write, or intrinsic primitives. So the handler offers history and store-kept intrinsics wherever the store
-has them, and refuses a pinned read on an unversioned scope before the store sees it. It serves an intrinsic only as
-it is now: its rev is a validator for conditional reads, and a pinned read or its history is refused.
-
-Each write returns what happened: a `WriteOutcome` is `committed`, with the ref it left current and its transaction,
-or `unchanged`, for a replayed create or a write equal to the current state. A `DeleteOutcome` is one of those or a
-`dry-run`. Snapshot reads (`enumerate`, `revisions`) return a `SnapshotPage` whose last page alone has no cursor; a
-read without `after` takes a new cut. A change read returns the events after an ordinal, up to a limit, with the head
-it read through; a later batch of one delivery passes that head as `through`, so commits made meanwhile wait for the
-next read. Revisions, page cursors, page limits, and idempotency keys are branded and created only by parsing; the
-handler fills an omitted limit with the read's maximum. A GET is classified once, by `classifyRead` in
-`src/http/read.ts`, into the discovery document, the OpenAPI document, an enumeration, a history read, the change log,
-or a current or pinned resource read.
-
-`src/http/sequences.ts` serves the three sequence reads. `enumerate` and `revisions` answer a page with
-`Cache-Control: no-store` and a cursor exactly when more remain, and continue at their own URL with `after`. The
-cursor, built in `src/http/continuation.ts`, is stateless: it encodes the read and its target, the filter and the
-projection the first page carried, and the store's signed cursor, so a continuation holds the cut that page read. A
-request that sends `after` alone continues the selection the cursor carries; one that repeats a different filter or
-projection, or names another read or resource, is refused `400`, and so is a cursor whose carried filter was altered,
-since the store's cursor binds its own. Cursors never expire. They are not bound to the caller: `authorize` is an
-opaque decision on each request, with no per-caller view to bind one to. `GET /-/changes` streams the change log as
-JSON Lines, one event a line, through the head its first batch observed or for the first `limit` events. A refusal is
-answered before delivery; a fault in a later batch is reported and errors the body, so the Node bridge cuts the
-connection and a reader never mistakes the prefix for the whole. Server-sent events are not offered.
-Closing a TypeGraph store closes and releases its backend once, however often or concurrently `close` is called.
-
-| Layer | Responsibility |
+| Module | Responsibility |
 | --- | --- |
-| `src/domain/` | Pure resource transitions, JSON Patch, filters, and deterministic comparison |
-| `src/graph.ts` | The persisted TypeGraph graph: node schemas, indexes, and the inventory order key, independent of the storage engine |
-| `src/adapters/typegraph.ts` | Serve the provider port from any TypeGraph backend: each write is one transaction that replays a keyed create or appends the planned revision and advances the scope, and each read is one snapshot |
-| `src/adapters/typegraph/revision.ts` | Own the durable revision log: build each stored representation, read the latest revision at a cut, and read a revision row as its change event |
-| `src/adapters/typegraph/scope.ts` | Own the scope state (ordinals and cursor key) and the identity and type indexes enumerations read |
-| `src/adapters/typegraph/pages.ts` | Serve enumerations and histories at a snapshot, with signed cursors from `typegraph/cursor.ts`, and change batches through a head |
-| `src/adapters/typegraph/intrinsics.ts` | Store the scope's own descriptors in their own revision log, outside the change log |
-| `src/adapters/typegraph/sqlite.ts` | Open the local SQLite backend, retry calls that meet a busy writer slot, and classify its faults as internal |
-| `src/adapters/typegraph/pglite.ts` | Open an embedded PGlite data directory, admit one process to it at a time, and classify its faults as internal |
-| `src/adapters/typegraph/durable-object.ts` | Open the scope on a Durable Object's embedded SQLite storage, whose transactions TypeGraph runs one at a time, and classify its faults as internal |
-| `src/adapters/typegraph/postgres.ts` | Open the scope on a `pg` pool, its own or a caller's, serialize writers with an advisory lock, and classify faults as upstream |
-| `src/adapters/nicia.ts` | Open a record service only once the Brain address resolves to the configured Brain ID, validate upstream responses, and project full receipted point reads |
-| `src/adapters/graph-scope.ts` | Serve an existing TypeGraph graph read-only: nodes and edges as typed resources, enumerated by kind in each kind's id order |
-| `src/adapters/graph-scope/records.ts` | Project graph records as BDP resources, leaving out each one whose id or endpoint BDP cannot address |
-| `src/adapters/graph-scope/type-schemas.ts` | Generate each kind's JSON Schema from its Zod schema and name types by the kebab-case kind path |
-| `src/parsing.ts` | Parse JSON once and validate it with the schema for its boundary |
+| `route.ts` | Split a path at its last raw `/-/` fence into a target and an intrinsic; refuse an encoded separator, a bare fence segment or an over-long ID |
+| `query.ts` | Decode each route's query parameters once; refuse an unknown or repeated one |
+| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion), or a `format` parameter in its place, against each read's offers |
+| `pages.ts`, `page-position.ts` | A read with `pageSize` as `Page` documents. Its token carries the size, format, a digest of the caller's `Authorization` and a position in the read beneath; it grants nothing the caller could not ask for directly, so it is not signed |
+| `predicates.ts` | The `type` and `body.{field}` predicates of a List, compiled to one test |
+| `discovery.ts`, `overview.ts` | The root descriptor and the Markdown views of the root, `/-/capabilities` and the two indexes |
+| `reads.ts` | Show (with `select` and `revision`), List, revisions and the two indexes |
+| `changes.ts` | The change log as JSON Lines through the head its first batch saw, or as server-sent events that resume after `Last-Event-ID` |
+| `calls.ts` | `POST {operation}/-/call`: the request in JSON or JSON Lines, the Reply as JSON or Markdown, or a sequence as its items alone in JSON Lines or SSE. A paged Call is keyed, so its pages read the one saved result |
+| `../domain/markdown.ts` | Markdown that carries the whole selected value as front matter, with one body property moved out verbatim |
+| `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments, and import with a dry run and a conflict policy |
+| `responses.ts`, `../problems.ts` | Problem documents, `405`, `503` with `Retry-After`, and the fault reply (`500` or `502` for an upstream) |
+| `body.ts` | Read every request body under its limit |
+| `authentication.ts`, `bearer.ts` | The deployed admission modes and bearer token digests |
 
-The JSON parser compares each numeric wire token with its serialized value. A write that would lose precision, in a
-body, metadata or the `BDP-Metadata` header, is refused `validation-failed` before a transaction begins, rather than
-stored altered. Filters compare values by their JSON type: equality by JSON value, and the ordering operators only
-between two scalars of one JSON type (numbers by value, strings by code point, false before true); a pair of two
-types, and every structured value, is a no-match. Write equality treats an omitted or null scope as the same
-local reference and preserves the distinction inside opaque JSON bodies and metadata. Registered media types acquire
-an authority from the bundled IANA registry snapshot when the writer omits one.
+A fault is reported with a fresh cause to `reportFault` and answered without internal detail.
 
-Every engine runs the same TypeGraph graph and commit path. The change log is the durable revision log read in ordinal
-order: a commit's revision row is its change event, so no separate event is written. A commit reads the scope ordinal
-and writes its successor, so each backend supplies transactions that admit one writer at a time and read from one
-snapshot. SQLite has a single writer slot and PGlite runs one session. On a PostgreSQL server each write takes a
-scope-wide `pg_advisory_xact_lock` before its first read and runs at read committed, so later statements see every
-earlier commit. Reads run at repeatable read. Writers queue on the lock instead of aborting and retrying, which matters
-because every write contends on the same scope row. Opening a store also takes a session lock, because TypeGraph creates
-its tables with `CREATE TABLE IF NOT EXISTS`, which is not safe against a concurrent creator.
+## The port
 
-Enumerations read an indexed inventory in identifier order. An enumeration filtered by `is-type` reads its candidates
-from a type index instead: one row per type an identity has held, keyed by the type path and the identity's order key,
-so an exact type is one key and an `is-a` match, the type and every path beneath it, is one key range. Every condition
-is still checked against the state at the snapshot, so the index only narrows which identities are read. A signed
-continuation records the last key, selection, and snapshot, so interleaved writes cannot change what its remaining
-pages return.
-Revision history uses commit order. The scope's capabilities document retains its own history across configuration
-changes and restarts; its activation does not advance the change log. A descriptor the configuration no longer names
-is ended in that history.
+`src/store.ts` defines `BdpStore`. Every scope serves its catalog, its capabilities, its installed descriptors and
+`get`. Each further member (`list`, `revisions`, `changes`, `call`, `export`, `import`) is an optional intrinsic,
+present exactly when the capabilities offer it, and the handler answers `501 capability-not-supported` for one that is
+absent. Three stores implement it:
 
-Domain code has no runtime I/O and adapters depend on the port and domain helpers without importing each other. An
-expected protocol refusal returns a `Result<T, Fault>` and the handler serializes its BDP Problem. Unexpected failures
-are raised as `AppError`s with the original cause kept for diagnostics. The handler and the Node bridge pass each one
-with its `BDP-Cause` to `reportFault`, which writes to stderr by default. The reply is `502` when an upstream dependency
-failed and `500` otherwise, and it carries no internal detail. [State transitions](./state-machines.md)
+| Store | Scope |
+| --- | --- |
+| `src/adapters/typegraph.ts` | Versioned, permanent IDs, every intrinsic, Core and Stdlib operations, the built-in Annotation, Issue and Memory packages, host packages; on SQLite, PGlite, PostgreSQL or a Durable Object |
+| `src/adapters/graph-scope.ts` | Any TypeGraph graph, read-only or writable, unversioned; nodes and edges as `{kind}/{key}`, under a package generated from the graph's Zod schemas |
+| `src/adapters/nicia.ts` | A Nicia Brain's records by point read, read-only and unversioned; opens only once the Brain address resolves to its configured ID |
 
-Every reply, including preflights, refusals and transport faults, allows any origin and exposes the BDP response
-headers. The handler answers `OPTIONS` before `authorize` because browsers send preflights without credentials.
-Authorization reads request headers such as `Authorization`, never cookies, so the wildcard grants no credentialed
-access. Replies carry `Vary: Accept, BDP-Cause`: every read negotiates its media type in `src/http/negotiation.ts`,
-refusing an `Accept` it cannot satisfy with `406 not-acceptable`, and every reply reflects the cause. `GET` and `HEAD`
-of the root and `sys/capabilities` are answered before `authorize`, as D.2 requires. The root's `Link` header names
-the bundled OpenAPI document as `service-desc`; the descriptor body does not. A bare resource path is always a
-`show`, which takes no page or change control. Every `405` carries an `Allow` header naming `OPTIONS` and the methods
-the scope offers at that path.
+## The engine
+
+`src/engine/` is shared by every scope. A scope supplies a transaction (`CallTransaction` in `run-call.ts`) and says what
+it offers (`Offer` in `installation.ts`); the engine does the rest.
+
+| Module | Responsibility |
+| --- | --- |
+| `installation.ts` | Install Set 1 (Model, Core, Stdlib) and the host's packages, withholding what the scope's `Offer` leaves out |
+| `run-call.ts` | One Call as one transaction over any scope: key lookup, dispatch, and its effects, record and saved reply kept together or not at all |
+| `call.ts` | Carry out a dispatched Call: bind and check its arguments against the signature, run the operation, check its result |
+| `guards.ts` | Test a write's guards against the resource as a read in its transaction would show it |
+| `core-writes.ts` | Core create and update: type resolution, edits, guards, protected members, managed relationships |
+| `core-delete.ts` | Core delete, its preview, and consent for the resources that retire with the target |
+| `implementation.ts` | The context a host operation runs in, inside its Call's transaction, over staged state |
+| `graph-policy.ts` | Uniqueness, acyclicity, `restrict` and package invariants over the graph a transaction would leave, and what retires with a target |
+| `workspace.ts` | What one transaction has read and staged. Nothing reaches a log-backed store until it is accepted; a graph scope writes as it stages and is rolled back |
+| `presenting.ts` | Show stored resources as one read serves them, with link sources and computed properties from that read's snapshot |
+| `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
+| `walk.ts` | Stdlib's graph, read outward from its roots one resource at a time |
+| `import.ts` | Plan a whole backup against the destination, all or nothing |
+
+`src/domain/packages/` turns a distribution into installed types and operations: name resolution, refinement, managed
+relationships, lowering to the `BeadSchema` a descriptor carries, JSON Schema projection, and value checking.
+
+A `HostPackage` (`implementation.ts`) is a distribution with the code its declarations need:
+
+- `operations` carries out each operation. Installation refuses one that nothing implements.
+- `computed` derives each computed property, by type and property, from the resource and a `ComputedView` of the current
+  store (`src/domain/computed.ts`). A refinement inherits what its ancestors supply. Installation refuses a computed
+  property nothing derives. Every read applies them, pinned reads included, and no write, export or import holds one.
+- `relationshipTags` says which concrete relationship each `kind` tag selects, where a type links to an abstract family.
+- `writes` completes the Core writes of a type that registers no operation for them.
+- `invariants` says what must hold of a type's resources and its refinements'. It is checked on the final state of every
+  Call and import, history restores included.
+- `retiresWith` names the property whose target a type does not outlive. Deleting that target retires it too, once the
+  caller passes `cascade`.
+
+Inside its Call an operation reads and writes through `OperationContext`. `create`, `update` and `delete` are Core
+writes as a caller would make them. `maintain` updates a resource of the package's own types and may set or drop members
+only the service writes; the operation answers for that type's rules. `view` is the stored state, for finding what
+links to what. An implementation of a Core write ends in `proceed`, which keeps the service's members that an edit left
+out, or in `complete`, which states the whole body.
+
+`src/packages/<name>/` holds each built-in package this way: `distribution.json` generated from the pinned YAML by
+`pnpm packages`, `types.ts`, `writes.ts`, `index.ts` and a file for each group of operations. `operation.ts` and
+`writes.ts` beside them hold what the three share. An issue's claim and closing are one pure machine in
+`src/domain/issue-lifecycle.ts`, which the operations and plain Core edits both go through.
+
+A type with computed properties costs one read of the whole current store per request, because an inverse can come from
+any resource. So does each package operation, once before its first write and once after each write it reads past. A
+resource of any other type is served without it.
+
+## Storage
+
+Every TypeGraph backend runs the graph in `src/graph.ts` and one commit path.
+
+| Module | Responsibility |
+| --- | --- |
+| `typegraph/state.ts` | The scope row every transaction starts from, and the descriptors the scope has served |
+| `typegraph/log.ts` | The append-only revision log; a revision's ordinal is its change event's place in the log |
+| `typegraph/calls.ts` | The scope log as a Call's transaction: its frames and the revisions it commits |
+| `../replay-log.ts` | The reply each idempotency key earned, retained for `REPLAY_RETENTION_MS` and swept by later keyed Calls |
+| `typegraph/cursor.ts` | Signed cursors bound to the scope, the read and its cut |
+| `typegraph/transfer.ts` | Export at a cut, and restore |
+| `typegraph/sqlite.ts`, `pglite.ts`, `postgres.ts`, `durable-object.ts` | Open each backend, admit one writer at a time, and classify faults (PostgreSQL's as upstream) |
+
+The change log is the revision log read in ordinal order, so no separate event is written; a Call adds `call-enter` and
+`call-leave` frames around its effects in the same commit. A commit reads the scope ordinal and writes its successor,
+so each backend admits one writer at a time and reads from one snapshot. SQLite has one writer slot and PGlite one
+session; on PostgreSQL each write takes a scope-wide `pg_advisory_xact_lock` before its first read. Opening a store
+takes a session lock too, because TypeGraph creates its tables with `CREATE TABLE IF NOT EXISTS`.
+
+## The graph scope
+
+| Module | Responsibility |
+| --- | --- |
+| `graph-scope/port.ts` | The structural part of a TypeGraph store it needs, which any typed store satisfies |
+| `graph-scope/package.ts`, `json-schema.ts` | Which kinds are exposed, and the package that declares them |
+| `graph-scope/reader.ts`, `records.ts` | Records as resources, each under its own kind, read at one snapshot |
+| `graph-scope/writer.ts` | One staged resource written through TypeGraph's collections, and its refusals as BDP faults |
+| `graph-scope/transactions.ts` | Serializable writes, bounded retry of a lost race, and undoing a refused Call |
+
+It writes each resource as it is staged, since only the graph knows whether its constraints hold. A Call that does not
+succeed is therefore rolled back, and the reply its key earned is saved in a second transaction. A crash between the two
+loses only the saved refusal, so a retry runs again.
+
+A deleted edge's key cannot be used again, because TypeGraph revives nodes but not edges. A node joined by an edge the
+scope does not expose cannot be deleted through it.
+
+## Invariants across layers
+
+Domain code has no I/O; adapters depend on the port and domain helpers and never on each other. An expected refusal is
+a `Result<T, Fault>`; an unexpected failure is an `AppError` carrying its cause. The JSON parser compares each numeric
+wire token with its serialized value and refuses one it would round. Orders are host-independent: IDs sort by code
+point, which is UTF-8 byte order. [State machines](./state-machines.md) lists every modeled protocol.

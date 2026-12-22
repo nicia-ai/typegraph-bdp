@@ -65,13 +65,44 @@ async function serializeOpen<T>(
   }
 }
 
+const guardedPools = new WeakSet<pg.Pool>();
+
+// Makes a pool outlive connections that drop while in use. pg stops listening
+// to a connection it has lent out, so the drop would end the process, and
+// Drizzle never returns one that drops as its transaction begins, which costs
+// the pool that slot and keeps it from ever ending. The query in flight fails
+// with the same fault, so the drop needs no report of its own.
+export function guardPool(pool: pg.Pool): void {
+  if (guardedPools.has(pool)) return;
+  guardedPools.add(pool);
+  const listening = new WeakSet<pg.PoolClient>();
+  const lent = new WeakSet<pg.PoolClient>();
+  pool.on("acquire", (client) => {
+    lent.add(client);
+    if (listening.has(client)) return;
+    listening.add(client);
+    client.on("error", (error) => {
+      if (!lent.has(client)) return;
+      client.release(error);
+      // Its borrower may return it too, and pg refuses a second return.
+      client.release = () => undefined;
+    });
+  });
+  pool.on("release", (_error, client) => {
+    lent.delete(client);
+  });
+}
+
 function connect(
   connection: PostgresConnection,
 ): Readonly<{ pool: pg.Pool; release: () => Promise<void> }> {
-  if ("pool" in connection)
+  if ("pool" in connection) {
+    guardPool(connection.pool);
     return { pool: connection.pool, release: () => Promise.resolve() };
+  }
   const { connectionString, reportFault = reportToConsole } = connection;
   const pool = new pg.Pool({ connectionString });
+  guardPool(pool);
   pool.on("error", (error) => {
     reportFault({
       error: new UpstreamError(SERVICE, "An idle connection failed", {

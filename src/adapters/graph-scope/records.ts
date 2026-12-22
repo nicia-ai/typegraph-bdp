@@ -1,34 +1,20 @@
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
 import {
-  type Metadata,
-  type Resource,
+  isLive,
+  type LiveResource,
   resourceIdSchema,
-  type ResourceRef,
   resourceSchema,
 } from "../../contracts.ts";
 import { AppError } from "../../errors.ts";
 
-// A record the scope read, at its position in its section's id order. A
-// TypeGraph id is any string, so a record whose BDP id, or an endpoint's, is
-// not a resource identifier has no resource: no GET could address it, so list
-// skips it past its position and get answers not found.
+// A record the scope read, at its position in its group's key order. A
+// TypeGraph key is any string, so a record whose BDP ID, or an endpoint's, is
+// not a resource identifier has no resource: no GET could address it, so a
+// list skips past it and a read answers not found.
 export type ScannedRecord = Readonly<{
-  position: string;
-  resource: Resource | undefined;
-}>;
-
-// A kind's type path and the document that defines its type.
-export type RecordType = Readonly<{
-  path: string;
-  authority: ResourceRef;
-}>;
-
-export type EdgeEndpoints = Readonly<{
-  from: Readonly<{ path: string }>;
-  to: Readonly<{ path: string }>;
+  key: string;
+  resource: LiveResource | undefined;
 }>;
 
 const graphRow = z.looseObject({
@@ -36,7 +22,9 @@ const graphRow = z.looseObject({
   meta: z.looseObject({ createdAt: z.iso.datetime() }),
 });
 const edgeRow = graphRow.extend({
+  fromKind: z.string().min(1),
   fromId: z.string().min(1),
+  toKind: z.string().min(1),
   toId: z.string().min(1),
 });
 const ROW_ENVELOPE = new Set([
@@ -49,90 +37,75 @@ const ROW_ENVELOPE = new Set([
   "toId",
 ]);
 
-export function projectResource(input: unknown): Resource {
-  const resource = resourceSchema.safeParse(input);
-  if (!resource.success)
+export type RecordType = Readonly<{ kind: string; authority: string }>;
+
+export const idOf = (kind: string, key: string): string => `${kind}/${key}`;
+
+// A node or edge by its kind and key.
+export type Place = Readonly<{ kind: string; key: string }>;
+
+export function placeOf(id: string): Place | undefined {
+  const slash = id.indexOf("/");
+  return slash < 1 || slash === id.length - 1 ?
+      undefined
+    : { kind: id.slice(0, slash), key: id.slice(slash + 1) };
+}
+
+function project(
+  { kind, authority }: RecordType,
+  input: Readonly<{
+    row: z.output<typeof graphRow>;
+    endpoints: Readonly<Record<string, Readonly<{ id: string }>>>;
+  }>,
+): ScannedRecord {
+  const { row, endpoints } = input;
+  const id = idOf(kind, row.id);
+  const named = [id, ...Object.values(endpoints).map((end) => end.id)];
+  if (!named.every((name) => resourceIdSchema.safeParse(name).success))
+    return { key: row.id, resource: undefined };
+  const resource = resourceSchema.safeParse({
+    id: { id },
+    type: kind,
+    authority,
+    body: {
+      ...endpoints,
+      ...Object.fromEntries(
+        Object.entries(row).filter(
+          ([name, value]) => !ROW_ENVELOPE.has(name) && value !== undefined,
+        ),
+      ),
+    },
+    createdAt: row.meta.createdAt,
+    storageClass: "durable",
+  });
+  if (!resource.success || !isLive(resource.data))
     throw new AppError(
       "internal",
       "A graph record could not be projected as a BDP resource",
       { cause: resource.error },
     );
-  return resource.data;
+  return { key: row.id, resource: resource.data };
 }
 
-function bodyOf(row: Readonly<Record<string, unknown>>): object {
-  return Object.fromEntries(
-    Object.entries(row).filter(([name]) => !ROW_ENVELOPE.has(name)),
-  );
-}
+export const nodeRecord = (type: RecordType, row: unknown): ScannedRecord =>
+  project(type, { row: graphRow.parse(row), endpoints: {} });
 
-function isAddressable(ids: ReadonlyArray<string>): boolean {
-  return ids.every((id) => resourceIdSchema.safeParse(id).success);
-}
+export type ScannedEdge = ScannedRecord &
+  Readonly<{ ends: Readonly<{ from: Place; to: Place }> }>;
 
-export function intrinsicResource(
-  input: Readonly<{
-    id: string;
-    type: string;
-    body: object;
-    metadata?: Metadata | undefined;
-  }>,
-): Resource {
-  const { metadata, ...resource } = input;
-  // Even an unversioned scope gives an intrinsic a validator revision.
-  const rev = createHash("sha256")
-    .update(JSON.stringify(input))
-    .digest("base64url");
-  return projectResource({
-    ...resource,
-    id: { id: input.id, rev },
-    storageClass: "intrinsic",
-    ...(metadata === undefined ? {} : { metadata }),
-  });
-}
-
-export function nodeRecord(type: RecordType, row: unknown): ScannedRecord {
-  const { id, meta, ...rest } = graphRow.parse(row);
-  const resourceId = `${type.path}/${id}`;
+// An edge is served only with both endpoints, so each reference resolves.
+export function edgeRecord(type: RecordType, source: unknown): ScannedEdge {
+  const row = edgeRow.parse(source);
+  const from = { kind: row.fromKind, key: row.fromId };
+  const to = { kind: row.toKind, key: row.toId };
   return {
-    position: id,
-    resource:
-      isAddressable([resourceId]) ?
-        projectResource({
-          id: { id: resourceId },
-          type: type.path,
-          authority: type.authority,
-          body: bodyOf(rest),
-          createdAt: meta.createdAt,
-        })
-      : undefined,
-  };
-}
-
-// A relationship is served only with both endpoints, so each ref it carries resolves.
-export function edgeRecord(
-  type: RecordType & EdgeEndpoints,
-  row: unknown,
-): ScannedRecord {
-  const { id, meta, fromId, toId, ...rest } = edgeRow.parse(row);
-  const resourceId = `${type.path}/${id}`;
-  const source = `${type.from.path}/${fromId}`;
-  const target = `${type.to.path}/${toId}`;
-  return {
-    position: id,
-    resource:
-      isAddressable([resourceId, source, target]) ?
-        projectResource({
-          id: { id: resourceId },
-          type: type.path,
-          authority: type.authority,
-          body: {
-            source: { id: source },
-            target: { id: target },
-            ...bodyOf(rest),
-          },
-          createdAt: meta.createdAt,
-        })
-      : undefined,
+    ...project(type, {
+      row,
+      endpoints: {
+        source: { id: idOf(from.kind, from.key) },
+        target: { id: idOf(to.kind, to.key) },
+      },
+    }),
+    ends: { from, to },
   };
 }
