@@ -21,6 +21,8 @@ export const revisionProps = z
     resourceId: z.string(),
     revision: z.string(),
     ordinal,
+    // The ordinal of the first revision of the same resource.
+    origin: ordinal,
     // The ordinal of the next revision of the same resource.
     supersededAt: ordinal,
     change: z.enum(["created", "updated", "deleted"]),
@@ -42,6 +44,7 @@ export const resourceProps = z
   .strictObject({
     resourceId: z.string(),
     orderKey: z.string(),
+    origin: ordinal,
     head: z.string(),
     presence: z.enum(["live", "retired"]),
   })
@@ -169,6 +172,10 @@ export const graph = defineGraph({
     defineNodeIndex(Revision, {
       name: "bdp_revision_ordinal",
       fields: ["ordinal"],
+    }),
+    defineNodeIndex(Revision, {
+      name: "bdp_revision_origin",
+      fields: ["origin"],
     }),
     defineNodeIndex(ResourceHead, {
       name: "bdp_resource_order",

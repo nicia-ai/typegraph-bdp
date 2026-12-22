@@ -272,11 +272,12 @@ function installTypes(
 ): ReadonlyMap<string, InstalledType> {
   const installed = installMembers(members, extensions);
   for (const [authority, extension] of extensions) {
-    const { computed, invariants, retiresWith } = extension;
+    const { computed, invariants, retiresWith, restores } = extension;
     const unknown = Object.keys({
       ...computed,
       ...invariants,
       ...retiresWith,
+      ...restores,
     }).find((type) => !installed.has(typeKey({ authority, type })));
     if (unknown !== undefined)
       throw invalidPackage(unknown, "is extended but is no bead type");
@@ -332,6 +333,9 @@ function installMembers(
             ),
             retiresWith: declaredBy(extensions, [type, ...supertypes])(
               ({ retiresWith }) => retiresWith,
+            ),
+            restores: declaredBy(extensions, [type, ...supertypes])(
+              ({ restores }) => restores,
             ),
             serviceOwned: [type, ...supertypes].some((item) =>
               SERVICE_OWNED.has(typeKey(item)),

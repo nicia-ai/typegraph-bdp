@@ -78,6 +78,11 @@ const mutations = [
     after: 'IF read = "export" THEN cut ELSE 0',
   },
   {
+    name: "CreationOrder",
+    before: "row.at = ForId(row.id, cut)[1].at",
+    after: "IsHead(row, cut)",
+  },
+  {
     name: "LiveWalk",
     before: "SubSeq(Ids, place + 1, Len(Ids))",
     after: "SubSeq(Ids, 1, Len(Ids))",

@@ -44,6 +44,8 @@ const callArguments: Case = async (scope) => {
     [{}, "malformed-request"],
     [{ arguments: [] }, "malformed-request"],
     [{ arguments: {}, idempotencyKey: null }, "malformed-request"],
+    [{ arguments: {}, calledBy: null }, "malformed-request"],
+    [{ arguments: {}, causedBy: 7 }, "malformed-request"],
     [
       { arguments: {}, provenance: { committedAt: "2026-01-01T00:00:00Z" } },
       "malformed-request",

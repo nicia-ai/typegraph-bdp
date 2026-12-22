@@ -304,7 +304,7 @@ async function revisionsPage(
           after,
           through: cut,
           limit: limit + 1,
-          of: { kind: "resource", id },
+          of: id,
         })
       ).map(({ ordinal, representation }) => ({
         position: ordinal,

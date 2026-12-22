@@ -1,5 +1,5 @@
 {
-  "commit": "43475b417381fc9e4399648bdc156c4fb0855b20",
+  "commit": "dc7cbc3238adb678e2677e87ba95629de08aa5bf",
   "obligations": [
     {
       "id": "scope-three-forms",
@@ -834,7 +834,8 @@
         "http.refuses-backup-with-blank-line",
         "import.commits-nothing-under-fail-everything",
         "import.refuses-history-file-whose-commits",
-        "suite.import-refusals"
+        "suite.import-refusals",
+        "restore.repeated-identity"
       ]
     },
     {
@@ -905,7 +906,8 @@
         "import.refuses-history-file-whose-commits",
         "import.round-trips-whole-history-deletions",
         "storage.rolls-back-every-effect-frame",
-        "http.refuses-backup-with-unended-line"
+        "http.refuses-backup-with-unended-line",
+        "restore.references"
       ]
     },
     {
@@ -2345,7 +2347,11 @@
       "sha256": "c759cdf55eb05c7e68ea4a19517399947c774ae64257cd6ebcfdb2d6ecb99976",
       "requires": ["operation:annotation/addComment"],
       "status": "partial",
-      "evidence": ["annotation.comments", "computed.rollups"],
+      "evidence": [
+        "annotation.comments",
+        "computed.rollups",
+        "restore.comment-order"
+      ],
       "reason": "Concurrent appends are not tested."
     },
     {
@@ -2533,7 +2539,8 @@
         "issue.lease",
         "issue.claim-kept",
         "suite.issue-workflow",
-        "issue.reclaims"
+        "issue.reclaims",
+        "restore.lease"
       ]
     },
     {

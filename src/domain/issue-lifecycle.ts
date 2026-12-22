@@ -32,6 +32,8 @@ export type IssueEvent =
   | Readonly<{ kind: "claim" | "heartbeat" | "reclaim" | "reopen" | "defer" }>
   // An edit that gives the issue to someone else, or to no one.
   | Readonly<{ kind: "reassign" }>
+  // A backup's record of the issue taking the place of what is stored.
+  | Readonly<{ kind: "restore" }>
   // Naming the assignee frees an assignment nobody holds a lease on.
   | Readonly<{ kind: "release"; ifAssignee?: string | undefined }>
   | Readonly<{ kind: "close"; force: boolean }>;
@@ -120,6 +122,8 @@ export function planIssue(
       return ok(holder === actor ? "release" : "end-lease");
     case "reassign":
       return isHeld ? err("held") : ok("end-lease");
+    case "restore":
+      return state.phase === "claimed" ? err("held") : ok("end-lease");
     default:
       return assertNever(event);
   }

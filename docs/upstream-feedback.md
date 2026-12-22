@@ -1,53 +1,67 @@
 # BDP upstream analysis and feedback
 
 This provider implements Beads Protocol `0.2.3-rc.7.0` at
-[`43475b41`](https://github.com/gastownhall/bdp/tree/43475b417381fc9e4399648bdc156c4fb0855b20) (profile
-`rc7-model-experiment`), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 21, 2026 that was still the
-latest commit on upstream `main`.
+[`dc7cbc32`](https://github.com/gastownhall/bdp/tree/dc7cbc3238adb678e2677e87ba95629de08aa5bf) (profile
+`rc7-model-experiment`), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 22, 2026 that was the latest
+commit on upstream `main`. Every file we pin is unchanged since candidate 0 was stamped.
 
 This is the one place for what we think of the contract, what we have asked for and what came back. Earlier reviews of
 the draft and of the Basis split are in Git history.
 
-Upstream published RC7 candidate 0 on December 21 and opened a round of issues against it. On the same day we answered
-the eleven that touch what we serve and opened four of our own. None has a reply yet. Beads Common, the subject of
-[#1157](https://github.com/gastownhall/bdp/issues/1157) and [#1161](https://github.com/gastownhall/bdp/issues/1161),
-is a separate draft for Beads 1.5 that the published bundle leaves out.
+On December 22 the maintainer ruled on most of the candidate 0 questions. The rulings are for its successor: they are
+drafts, and the stamped candidate does not change. We follow a ruling now where the pinned text leaves the matter open,
+and wait for the merge where it changes the wire.
 
-## Upstream questions we have answered
+## Rulings this provider follows
 
-Each was reproduced against this provider on SQLite and posted to the issue. Upstream compares two other providers, so
-a third answer helps to settle each one.
+| Ruling | What this provider does |
+| --- | --- |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) Status of a scheduling cycle | `400 validation-failed` when the input alone makes it, which for one write is a link to itself. `409 referential-integrity` when it needs a stored link. An import reports a conflict. |
+| [#1164](https://github.com/gastownhall/bdp/issues/1164) One ID twice in a current-state file | `400 invalid-parameter` naming both positions, under every policy and in a preview |
+| [#1166](https://github.com/gastownhall/bdp/issues/1166) Restoring a claimed Issue | Keeps the assignee and status and drops the lease. We had argued for keeping it. A record that would replace an issue under an active claim is a conflict. |
+| [#1148](https://github.com/gastownhall/bdp/issues/1148) Restoring Comments | Keeps the author. A current-state export lists resources in the order they were created, so an edited comment keeps its place. |
+| [#1153](https://github.com/gastownhall/bdp/issues/1153) Computed properties and references in a file | Ignores and recomputes them. Judges references against the state the whole file leaves, in any order. |
+| [#1152](https://github.com/gastownhall/bdp/issues/1152) `imported` | `created + updated + unchanged` |
+| [#1171](https://github.com/gastownhall/bdp/issues/1171) A reopen reason | Kept in the provenance metadata as `issue.reopenReason`. A caller whose metadata gives another is refused. |
+| [#1144](https://github.com/gastownhall/bdp/issues/1144) Caller provenance | Keeps principals, `message` and `metadata`, and marks principals `writer-supplied` |
+| [#1169](https://github.com/gastownhall/bdp/issues/1169), [#1179](https://github.com/gastownhall/bdp/issues/1179) Markdown for informal types and pinned tombstones | The default for both, as front matter alone |
+| [#1178](https://github.com/gastownhall/bdp/issues/1178) A `calledBy` or `causedBy` that is no string | `400 malformed-request` |
+| [#1175](https://github.com/gastownhall/bdp/issues/1175) Large pages, dates | An oversized `pageSize` is clamped. Timestamps compare as strings. |
+
+A restored assignment has no lease, so `reclaimIssues` never frees it. Someone has to release it by naming the assignee.
+
+## Rulings that wait for the successor
+
+Each changes a published schema or the wire, so serving it now would break candidate 0.
+
+| Draft | What will change here |
+| --- | --- |
+| [#1185](https://github.com/gastownhall/bdp/pull/1185) | `basis` becomes `intrinsics`. A `pages` capability gives the largest page and how long a link lasts. Paged Calls carry reply metadata in headers. |
+| [#1190](https://github.com/gastownhall/bdp/pull/1190) | `scope.provenance` is declared, and provenance gains `creation`. `createdBy` and `updatedAt` become optional, so our empty `createdBy` goes away. A graph scope will have to declare no provenance and refuse a caller's. |
+| [#1193](https://github.com/gastownhall/bdp/pull/1193) | A claim with no single actor fails with `actor-required`. We refuse with `400 invalid-parameter`. |
+| [#1181](https://github.com/gastownhall/bdp/pull/1181) | Markdown front matter lifts body properties to the top and puts the envelope under `$bdp`. |
+| [#1187](https://github.com/gastownhall/bdp/pull/1187) | A GET carries undeclared metadata in one `BDP-Request-Metadata` header. |
+| [#1173](https://github.com/gastownhall/bdp/pull/1173) | Identity and query rules for informal types. Not ruled on yet. |
+
+## Questions still open upstream
 
 | Question | What this provider does | Our view |
 | --- | --- | --- |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) Status for a Core edit that makes a scheduling cycle | `409 referential-integrity`, retry `after-state-change`. The others answer `412` and `400 invalid-parameter`. | One named code, with retry advice that says whether a change elsewhere could make the request valid. Keep `412` for declared guards. |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) Closing an issue that open work blocks | `400 validation-failed`, retry `never` | The same rule. Our `never` misleads, since closing the blocker makes the request valid. |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) Importing a file that makes a cycle | A `200` report with a conflict on the record that closes it, and nothing stored | Say whether an import reports this or fails. |
-| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` with no principal, or several | Empty with none, the first listed with several. A claim by nobody is refused with `400`. | Make it optional and absent when there is no single creator. `ClaimError` needs an arm for a missing actor. |
-| [#1142](https://github.com/gastownhall/bdp/issues/1142) `createdBy` after an import | Empty. The source provenance is kept in `bdp.import.source`. | Show the source's creator only when its record is provably the creation. |
-| [#1144](https://github.com/gastownhall/bdp/issues/1144) Keeping the caller's provenance | Keeps principals, `message` and `metadata`, and marks principals `writer-supplied` | Require it, or have the service refuse what it will not keep. |
-| [#1148](https://github.com/gastownhall/bdp/issues/1148) Importing a Comment's `author` | Accepts the stored value | Accept it. A current-state file that cannot restore its own comments is not a backup. |
-| [#1166](https://github.com/gastownhall/bdp/issues/1166) Importing a claimed Issue | Accepts it with its assignee and lease fields, expired or not | Keep them. The deadline is absolute, so a stale lease has lapsed and can be reclaimed. |
-| [#1153](https://github.com/gastownhall/bdp/issues/1153) Computed properties in a current-state file | The export carries them. The import ignores and recomputes them. | Specify that. |
-| [#1152](https://github.com/gastownhall/bdp/issues/1152) Whether `imported` counts unchanged records | It does: a replay of three reports `imported` 3 and `unchanged` 3 | Count accepted records and leave out skips. |
-| [#1164](https://github.com/gastownhall/bdp/issues/1164) One ID twice in a current-state file | The second is a conflict: nothing is imported by default, and `conflict=skip` keeps the first | Either rule works. A refusal is simpler for readers. |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) A Core edit closing an issue that open work blocks | `400 validation-failed`, retry `never` | The ruling covers cycles alone. Our `never` misleads, since closing the blocker makes the request valid. |
 | [#1160](https://github.com/gastownhall/bdp/issues/1160) Array indexes in `omit` after `include` | Resolves `omit` against the included, compacted array, giving `[1,3,4]` for the issue's example | Resolve both against the original resource, as proposed. We will change when it is ruled. |
-| [#1139](https://github.com/gastownhall/bdp/issues/1139) `forget` on an unversioned scope | Not installed there. On a versioned scope it returns the tombstone's revision. | Agree that it should wrap Core delete. That also gives it `cascade`, which it lacks: a Memory with a label or comment cannot be forgotten, and we refuse with `referential-integrity`. |
-| [#1163](https://github.com/gastownhall/bdp/issues/1163) Issue's integer bounds in the reflected schema | Serves `minimum` and `maximum` as constraints of the type | Agree that the bundle should too. |
+| [#1139](https://github.com/gastownhall/bdp/issues/1139) `forget` on an unversioned scope | Not installed there. On a versioned scope it returns the tombstone's revision. | It should wrap Core delete. That also gives it `cascade`: a Memory with a label or comment cannot be forgotten, and we refuse with `referential-integrity`. |
+| [#1163](https://github.com/gastownhall/bdp/issues/1163) Issue's integer bounds in the reflected schema | Serves `minimum` and `maximum` as constraints of the type | The bundle should too. |
 
 ## Our open issues
 
 | Issue | Ask |
 | --- | --- |
-| [#1168](https://github.com/gastownhall/bdp/issues/1168) Consent for a previewed delete | A guard that refuses a `cascade` delete whose affected set changed since the preview. |
-| [#1169](https://github.com/gastownhall/bdp/issues/1169) Markdown for an informal type | Whether Show's Markdown default covers it. This provider answers Markdown with front matter only. |
-| [#1170](https://github.com/gastownhall/bdp/issues/1170) List on a scope that can only read by ID | Make List an advertised intrinsic. It is all that keeps the Nicia gateway from conforming. |
-| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | Ten small ones. |
+| [#1168](https://github.com/gastownhall/bdp/issues/1168) Consent for a previewed delete | A guard that refuses a `cascade` delete whose affected set changed since the preview. No reply yet. |
+| [#1170](https://github.com/gastownhall/bdp/issues/1170) List on a scope that can only read by ID | Make List an advertised intrinsic. It is all that keeps the Nicia gateway from conforming. No reply yet. |
+| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | Ten small ones, of which the reopen reason is settled. |
 
-What this provider does meanwhile about the gaps in [#1171](https://github.com/gastownhall/bdp/issues/1171):
+What this provider does meanwhile about the rest of [#1171](https://github.com/gastownhall/bdp/issues/1171):
 
-- **`reopenIssue` has nowhere to put its reason.** Recorded in the revision's provenance metadata as
-  `bdp.issue.reopenReason`.
 - **`getContext` and `getStats` do not say what they hold.** They answer with the reserved IDs `sys/issue/context` and
   `sys/issue/stats`, which name no resource.
 - **The lease length is not advertised.** It is 30 minutes.

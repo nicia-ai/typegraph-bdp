@@ -156,11 +156,17 @@ export const closeIssue = operation(
 );
 
 // Issue has no member for why it reopened, so the revision's provenance says.
-const REOPEN_REASON = "bdp.issue.reopenReason";
+const REOPEN_REASON = "issue.reopenReason";
 
 export const reopenIssue = operation(
   z.strictObject({ issue: referenceSchema, reason: z.string().optional() }),
   async (context, { reason, ...args }) => {
+    const claimed = context.provenance?.metadata?.[REOPEN_REASON];
+    if (reason !== undefined && claimed !== undefined && claimed !== reason)
+      return refused(
+        "invalid-parameter",
+        `The provenance metadata gives another ${REOPEN_REASON}`,
+      );
     const issue = await issueAt(context, args.issue);
     if (!issue.ok) return issue;
     const body = moved(context, issue.value, { kind: "reopen" });

@@ -148,8 +148,12 @@ async function familyFault(
     if (policy.unique && same.length > 1)
       return violated("links a pair of resources once");
     if (target === owner.id.id) {
+      // Nothing stored elsewhere could make this link valid.
       if (!policy.reflexive || policy.acyclic)
-        return violated("cannot link a resource to itself");
+        return refuse(
+          occurrence.pointer,
+          `${family.type} cannot link a resource to itself`,
+        );
     } else if (
       policy.acyclic &&
       (await reaches(workspace, { family, from: target, to: owner.id.id }))

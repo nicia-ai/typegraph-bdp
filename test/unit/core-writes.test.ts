@@ -149,7 +149,7 @@ describe("a managed relationship", () => {
       },
       "validation-failed",
     ],
-    ["itself", { depends: [to("t")] }, "referential-integrity"],
+    ["itself", { depends: [to("t")] }, "validation-failed"],
     ["one pair twice", { blocks: [to("e"), to("e")] }, "referential-integrity"],
   ])("refuses %s", async (_name, body, code) => {
     await withStore(opened(), async (store) => {

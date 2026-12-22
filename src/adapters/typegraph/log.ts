@@ -182,12 +182,13 @@ export async function appendCommits(
       ordinal += 1;
       const { id, rev } = resource.id;
       const revision = requireDefined(rev, "A stored revision needs a token");
-      await moveHead(tx, { resource, revision, ordinal });
+      const origin = await moveHead(tx, { resource, revision, ordinal });
       await tx.nodes.BdpRevision.create(
         {
           resourceId: id,
           revision,
           ordinal,
+          origin,
           supersededAt: NOT_SUPERSEDED,
           change,
           representation: JSON.stringify(toJson(resource)),
@@ -203,10 +204,11 @@ export async function appendCommits(
   return ordinal;
 }
 
+// Answers with the ordinal of the identity's first revision.
 async function moveHead(
   tx: GraphTransaction,
   input: Readonly<{ resource: Resource; revision: string; ordinal: number }>,
-): Promise<void> {
+): Promise<number> {
   const { resource, revision, ordinal } = input;
   const { id } = resource.id;
   const presence = isLive(resource) ? "live" : "retired";
@@ -216,12 +218,13 @@ async function moveHead(
       {
         resourceId: id,
         orderKey: orderKey(id),
+        origin: ordinal,
         head: revision,
         presence,
       } satisfies ResourceRow,
       { id: headNode(id) },
     );
-    return;
+    return ordinal;
   }
   await tx.nodes.BdpRevision.update(revisionNode(id, prior.head), {
     supersededAt: ordinal,
@@ -230,6 +233,7 @@ async function moveHead(
     head: revision,
     presence,
   });
+  return prior.origin;
 }
 
 async function indexReferences(
@@ -275,9 +279,8 @@ export async function revisionRows(
     after: number;
     through: number;
     limit: number;
-    // One resource's history, or only the revisions current at `through`.
-    of?:
-      Readonly<{ kind: "resource"; id: string }> | Readonly<{ kind: "heads" }>;
+    // One resource's history.
+    of?: string;
   }>,
 ): Promise<ReadonlyArray<RevisionRow>> {
   const { after, through, limit, of } = input;
@@ -287,29 +290,37 @@ export async function revisionRows(
     .whereNode("r", (r) => r.ordinal.gt(after))
     .whereNode("r", (r) => r.ordinal.lte(through));
   const chosen =
-    of === undefined ? range
-    : of.kind === "resource" ?
-      range.whereNode("r", (r) => r.resourceId.eq(of.id))
-    : range.whereNode("r", (r) =>
-        r.supersededAt.gt(through).and(r.change.neq("deleted")),
-      );
+    of === undefined ? range : range.whereNode("r", (r) => r.resourceId.eq(of));
   const rows = await chosen
     .orderBy("r", "ordinal", "asc")
     .limit(limit)
-    .select(({ r }) => ({
-      resourceId: r.resourceId,
-      revision: r.revision,
-      ordinal: r.ordinal,
-      supersededAt: r.supersededAt,
-      change: r.change,
-      representation: r.representation,
-      transaction: r.transaction,
-      lastInTransaction: r.lastInTransaction,
-      at: r.at,
-      correlation: r.correlation,
-    }))
+    .select(({ r }) => r)
     .execute();
-  return rows.map((row) => revisionProps.parse(row));
+  return rows.map((row) => nodeProps(revisionProps, row));
+}
+
+// The live revisions current at `through`, in the order their identities were
+// created, which an edit leaves alone.
+export async function headRows(
+  tx: GraphTransaction,
+  input: Readonly<{ afterOrigin: number; through: number; limit: number }>,
+): Promise<ReadonlyArray<RevisionRow>> {
+  const { afterOrigin, through, limit } = input;
+  const rows = await tx
+    .query()
+    .from("BdpRevision", "r")
+    .whereNode("r", (r) => r.origin.gt(afterOrigin))
+    .whereNode("r", (r) =>
+      r.ordinal
+        .lte(through)
+        .and(r.supersededAt.gt(through))
+        .and(r.change.neq("deleted")),
+    )
+    .orderBy("r", "origin", "asc")
+    .limit(limit)
+    .select(({ r }) => r)
+    .execute();
+  return rows.map((row) => nodeProps(revisionProps, row));
 }
 
 async function frameRows(

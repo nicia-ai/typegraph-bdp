@@ -207,7 +207,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
         await value("issue/reopenIssue", { issue: ref("t"), reason: "wrong" }),
       );
       expect(reopened.provenance).toMatchObject({
-        metadata: { "bdp.issue.reopenReason": "wrong" },
+        metadata: { "issue.reopenReason": "wrong" },
       });
       await merge("u", { status: "open" });
       for (const id of ["t", "u"]) {

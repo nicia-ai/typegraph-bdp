@@ -30,11 +30,15 @@ Row(kind, id, body, at) == [kind |-> kind, id |-> id, body |-> body, at |-> at]
 Revs(cut) == SelectSeq(SubSeq(log, 1, cut), LAMBDA row : row.kind = "revision")
 ForId(id, cut) == SelectSeq(Revs(cut), LAMBDA row : row.id = id)
 IsHead(row, cut) == \A other \in Range(ForId(row.id, cut)) : other.at <= row.at
-Heads(cut) == SelectSeq(Revs(cut), LAMBDA row : row.body # 0 /\ IsHead(row, cut))
+Latest(id, cut) == ForId(id, cut)[Len(ForId(id, cut))]
+\* An edit leaves a resource where its first revision put it.
+Firsts(cut) == SelectSeq(Revs(cut), LAMBDA row : row.at = ForId(row.id, cut)[1].at /\ Latest(row.id, cut).body # 0)
+Heads(cut) == [i \in DOMAIN Firsts(cut) |-> Latest(Firsts(cut)[i].id, cut)]
 Body(id) ==
   LET rows == ForId(id, Len(log)) IN IF rows = <<>> THEN 0 ELSE rows[Len(rows)].body
 
-\* Everything a read covers as of its cut, oldest first.
+\* Everything a read covers as of its cut: revisions oldest first, or current
+\* resources in the order they were created.
 Members(read, of, cut) ==
   IF read = "revisions" THEN ForId(of, cut)
   ELSE IF of = "history" THEN Revs(cut) ELSE Heads(cut)
@@ -80,7 +84,7 @@ Export(of, limit, resume) == /\ of \in Files /\ Page("export", of, limit, resume
 \* The current resources after the ID at a place in byte order.
 After(place) ==
   LET ids == SelectSeq(SubSeq(Ids, place + 1, Len(Ids)), LAMBDA id : Body(id) # 0)
-  IN [i \in DOMAIN ids |-> ForId(ids[i], Len(log))[Len(ForId(ids[i], Len(log)))]]
+  IN [i \in DOMAIN ids |-> Latest(ids[i], Len(log))]
 List(after, limit) ==
   /\ request' = [NoRequest EXCEPT !.read = "list", !.limit = limit, !.after = after]
   /\ UNCHANGED <<log, cursor>>
@@ -146,6 +150,15 @@ FramingStep ==
          IF reply'.next THEN 0
          ELSE Len(Members("export", request'.of, IF request'.resume THEN cursor.cut ELSE Len(log)))
 
+\* A file of current state lists resources in the order they were created.
+CreationOrderStep ==
+  (UNCHANGED log /\ request'.read = "export" /\ request'.of = "current") =>
+    \A i, j \in DOMAIN reply'.items :
+      i < j =>
+        \E p \in DOMAIN log :
+          /\ log[p].id = reply'.items[i].id
+          /\ \A q \in DOMAIN log : log[q].id = reply'.items[j].id => p < q
+
 \* Walks without a cut return what stands after their position now.
 LiveWalkStep ==
   (UNCHANGED log /\ request'.read \in {"list", "changes"}) =>
@@ -170,6 +183,7 @@ LiveWalkStep ==
 CursorBinding == [][CursorBindingStep]_vars
 Continuation == [][ContinuationStep]_vars
 Framing == [][FramingStep]_vars
+CreationOrder == [][CreationOrderStep]_vars
 LiveWalk == [][LiveWalkStep]_vars
 
 ====

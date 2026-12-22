@@ -352,12 +352,16 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
         body: "B",
         supersededBy: { id: "a" },
       });
-      for (const successor of ["a", "b", "nowhere"])
+      for (const [successor, code] of [
+        ["a", "validation-failed"],
+        ["b", "referential-integrity"],
+        ["nowhere", "referential-integrity"],
+      ])
         expect(
           problemCode(
             await merge(store, "a", { supersededBy: { id: successor } }),
           ),
-        ).toBe("referential-integrity");
+        ).toBe(code);
       expect(await changedIds(store)).toEqual(["a", "b"]);
       expect(await member(store, "a", "current")).toEqual({ id: "a" });
     });

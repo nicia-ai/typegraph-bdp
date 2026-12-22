@@ -16,6 +16,7 @@ const revision = (ordinal: number): RevisionRow => ({
   resourceId: "item",
   revision: `r${String(ordinal)}`,
   ordinal,
+  origin: ordinal,
   supersededAt: NOT_SUPERSEDED,
   change: "created",
   representation: "{}",
