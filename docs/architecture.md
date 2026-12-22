@@ -56,7 +56,7 @@ absent. Three stores implement it:
 | --- | --- |
 | `src/adapters/typegraph.ts` | Versioned, permanent IDs, every intrinsic, Core and Stdlib operations, the built-in Annotation, Issue and Memory packages, host packages; on SQLite, PGlite, PostgreSQL or a Durable Object |
 | `src/adapters/graph-scope.ts` | Any TypeGraph graph, read-only or writable, unversioned; nodes and edges as `{kind}/{key}`, under a package generated from the graph's Zod schemas |
-| `src/adapters/nicia.ts` | A Nicia Brain's records by point read, read-only and unversioned; opens only once the Brain address resolves to its configured ID |
+| `src/adapters/nicia.ts` | A Nicia Brain's records and waiting changes over its public API, unversioned, with Core writes its policy admits and a package of proposal operations; opens only once the Brain address resolves to its configured ID |
 
 ## The engine
 

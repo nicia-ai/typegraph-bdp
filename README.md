@@ -8,7 +8,7 @@ An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.7
 | --- | --- | --- |
 | `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount); the Annotation, Issue and Memory packages; and any host package's types and operations |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same, from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
-| `nicia` | Unversioned, reusable IDs | Show of a Brain record by point read, with a Nicia Brain receipt on each read |
+| `nicia` | Unversioned, reusable IDs | Show and List of a Brain's records, each read with a Nicia Brain receipt; Core create, update and delete where the Brain's policy admits the write; and proposals for the writes it wants reviewed |
 | Graph scope (package only) | Unversioned, reusable IDs | Your own TypeGraph graph, read-only or writable: each node and edge kind is a bead type, with Core and Stdlib operations, export, import and your own packages |
 
 The versioned modes run the same TypeGraph scope on different engines: a SQLite file, an embedded PGlite
@@ -77,14 +77,16 @@ pnpm spec
 
 `pnpm check` builds the package, checks types, lint, formatting, unused dependencies, the pinned BDP artifacts and
 their obligation ledger, and runs the test suite. `pnpm spec` runs the standalone model checks for the resource
-lifecycle, paged reads, racing Calls, the PGlite data directory lock and the control-plane store. [Verification details](./docs/testing.md)
+lifecycle, paged reads, racing Calls, the PGlite data directory lock, the Nicia gateway's reply log and the
+control-plane store. [Verification details](./docs/testing.md)
 
 ## Run the Nicia gateway
 
 Set `BDP_BASE_URL`, `BDP_TOKEN`, `NICIA_API_ORIGIN`, `NICIA_BRAIN`, `NICIA_BRAIN_ID`, and `NICIA_BRAIN_KEY` in the
 environment, then run `pnpm start nicia`. `NICIA_BRAIN` is the Brain handle and `NICIA_BRAIN_ID` is its opaque ID.
 The launcher verifies that the configured Brain key can reach that ID before it accepts requests. Use a Brain key with
-the `read` capability. [Nicia record and receipt contract](./docs/nicia-integration.md)
+the `read` capability, `write` to change records, and `review` to see and decide proposals. Set `NICIA_REPLY_LOG` to a
+SQLite file path to accept idempotency keys. [How a Brain maps to BDP](./docs/nicia-integration.md)
 
 ## Run a scope on Cloudflare Workers
 

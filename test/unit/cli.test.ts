@@ -69,6 +69,17 @@ describe("provider CLI", () => {
       { BDP_BASE_URL: baseUrl, ...nicia },
       "BDP_TOKEN: Required for Nicia mode",
     ],
+    [
+      "a Nicia reply log that would not outlive the process",
+      "nicia",
+      {
+        BDP_BASE_URL: baseUrl,
+        BDP_TOKEN: validToken,
+        ...nicia,
+        NICIA_REPLY_LOG: ":memory:",
+      },
+      "Expected a SQLite file path",
+    ],
   ])("refuses %s before opening a store", (_case, mode, env, reason) => {
     const result = run(mode, env);
     expect(result.status).toBe(1);

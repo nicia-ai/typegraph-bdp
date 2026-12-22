@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import type { Fault, LiveResource, Metadata } from "../contracts.ts";
+import type { Fault, JsonValue, LiveResource, Metadata } from "../contracts.ts";
 import type { CallRequest } from "../contracts/calls.ts";
 import {
   type BeadSchema,
@@ -251,6 +251,15 @@ const UNREGISTERED = faulted({
   detail: "Only a registered write can proceed to Core's",
 });
 
+const UNREVIEWED = faulted({
+  code: "capability-not-supported",
+  detail: "Nobody reviews changes to this scope",
+});
+const UNCHANGED = faulted({
+  code: "validation-failed",
+  detail: "This write changes nothing, so there is nothing to propose",
+});
+
 function contextOf(
   session: Session,
   running: Readonly<{ authority: string | undefined; plan?: PlannedWrite }>,
@@ -279,6 +288,7 @@ function contextOf(
     create: (args) => runWrite(session, { action: "create", args }),
     update: (args) => runWrite(session, { action: "update", args }),
     delete: (args) => runWrite(session, { action: "delete", args }),
+    propose: (action, args) => proposeWrite(session, { action, args }),
     maintain: (args, recorded) =>
       maintain(workspace, { args, authority, recorded }),
     planned:
@@ -330,6 +340,35 @@ async function maintain(
       "An operation may maintain only live resources of its own package's types",
     );
   return settle(await proceed(args, { author: "owner", recorded }));
+}
+
+// Runs a write up to the change it would make. The refusal that stands in for
+// that change ends the write, so nothing here is ever staged.
+async function proposeWrite(
+  { installation, workspace }: Session,
+  input: Readonly<{ action: WriteAction; args: Metadata }>,
+): Promise<Settlement> {
+  const { propose } = workspace.model;
+  if (propose === undefined) return UNREVIEWED;
+  const waiting: JsonValue[] = [];
+  const settlement = await runWrite(
+    {
+      installation,
+      workspace: {
+        ...workspace,
+        stage: async (resource) => {
+          const proposed = await propose(resource);
+          if (!proposed.ok) return proposed;
+          waiting.push(proposed.value);
+          return err({ code: "forbidden", detail: "Proposed, not made" });
+        },
+      },
+    },
+    input,
+  );
+  const [proposed] = waiting;
+  if (proposed !== undefined) return { kind: "success", value: proposed };
+  return settlement.kind === "success" ? UNCHANGED : settlement;
 }
 
 // Plans a write and hands it to the operation its resulting type registers.

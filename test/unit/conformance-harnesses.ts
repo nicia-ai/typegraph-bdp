@@ -9,6 +9,8 @@ import {
   replayNodes,
 } from "../../src/adapters/graph-scope.ts";
 import { openNiciaStore } from "../../src/adapters/nicia.ts";
+import { openSqliteReplies } from "../../src/adapters/nicia/sqlite-replies.ts";
+import { RECORD } from "../../src/adapters/nicia/types.ts";
 import { reportToConsole } from "../../src/errors.ts";
 import type { BdpStore } from "../../src/store.ts";
 import {
@@ -17,14 +19,8 @@ import {
   readProfiles,
 } from "./conformance-model.ts";
 import { callPath, JSON_TYPE, serve } from "./http-fixture.ts";
-import {
-  brainUrl,
-  id as policyId,
-  identityReply,
-  options,
-  pointUrl,
-  policy,
-} from "./nicia-fixture.ts";
+import { fakeBrain } from "./nicia-brain.ts";
+import { id as policyId, options } from "./nicia-fixture.ts";
 import { storageEngines } from "./storage-engines.ts";
 import {
   createControlPlaneRuntime,
@@ -183,27 +179,33 @@ function durableObjectHarness(): Harness {
   };
 }
 
-// The Brain answers its identity, the policy record's point read, and nothing else.
-const brainFetch: typeof globalThis.fetch = (input) => {
-  const url = input instanceof Request ? input.url : input.toString();
-  return Promise.resolve(
-    url === brainUrl ? identityReply()
-    : url === pointUrl ?
-      Response.json({ data: policy("Maximum discount is 10%.", 1) })
-    : Response.json({ message: "Record not found" }, { status: 404 }),
-  );
-};
-
 const nicia: Harness = {
   implementation: "nicia",
-  open: async () => ({
-    scope: scopeOf({
-      implementation: "nicia",
-      store: await openNiciaStore({ ...options, fetch: brainFetch }),
-      sample: { id: policyId, type: "nicia/record" },
-    }),
-    close: () => Promise.resolve(),
-  }),
+  open: async () => {
+    const brain = fakeBrain();
+    brain.put(policyId, {
+      label: "Discount policy",
+      fields: { body: "Maximum discount is 10%." },
+    });
+    const replies = await openSqliteReplies({
+      path: ":memory:",
+      brainId: options.brainId,
+    });
+    return closingOnFailure(replies.close, async () => ({
+      scope: scopeOf({
+        implementation: "nicia",
+        store: await openNiciaStore({
+          ...options,
+          fetch: brain.fetch,
+          replies,
+        }),
+        sample: { id: policyId, type: RECORD.type },
+        note: RECORD,
+        idOf: (name) => name.replaceAll("/", "-"),
+      }),
+      close: replies.close,
+    }));
+  },
   shutdown: noShutdown,
 };
 

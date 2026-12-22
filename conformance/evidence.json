@@ -742,14 +742,39 @@
     "test": "memory operations in {name} > replaces a memory once, and never in a circle",
     "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "nicia.offers-show-alone-brain-key": {
+  "nicia.offers-mandatory-intrinsics": {
     "file": "test/unit/nicia.test.ts",
-    "test": "the Nicia Brain adapter > offers Show alone: a Brain key cannot walk every record",
+    "test": "the Nicia Brain adapter > offers every mandatory intrinsic and Core's writes, and nothing that keeps history",
     "implementations": ["nicia"]
   },
   "nicia.refuses-pinned-read-at-unversioned": {
     "file": "test/unit/nicia.test.ts",
     "test": "the Nicia Brain adapter > refuses a pinned read at its unversioned scope without another Brain read",
+    "implementations": ["nicia"]
+  },
+  "nicia-writes.creates-updates-deletes": {
+    "file": "test/unit/nicia-writes.test.ts",
+    "test": "writes to a Nicia Brain > creates, updates and deletes a record, answering with what Show serves",
+    "implementations": ["nicia"]
+  },
+  "nicia-writes.refuses-what-brain-cannot-keep": {
+    "file": "test/unit/nicia-writes.test.ts",
+    "test": "writes to a Nicia Brain > refuses what a Brain cannot keep without writing",
+    "implementations": ["nicia"]
+  },
+  "nicia-writes.guards-again-after-race": {
+    "file": "test/unit/nicia-writes.test.ts",
+    "test": "writes to a Nicia Brain > evaluates a guard and a merge again over what a racing write left",
+    "implementations": ["nicia"]
+  },
+  "nicia-writes.walks-byte-order": {
+    "file": "test/unit/nicia-writes.test.ts",
+    "test": "listing a Nicia Brain > walks records, proposals and descriptors in byte order, each as Show serves it",
+    "implementations": ["nicia"]
+  },
+  "nicia-writes.replays-one-reply": {
+    "file": "test/unit/nicia-writes.test.ts",
+    "test": "idempotency keys > replay the one reply they earned and refuse another request",
     "implementations": ["nicia"]
   },
   "package-installation.accepts-refinement-that-narrows-keeps": {
@@ -1653,7 +1678,8 @@
   },
   "suite.call-reply": {
     "case": "replies to a Call with its outcome and transaction",
-    "requires": ["basis:call", "operation:core/create"]
+    "requires": ["basis:call", "operation:core/create"],
+    "limits": ["record-bodies"]
   },
   "suite.capabilities": {
     "case": "reflects the capabilities its profile records, as JSON and as Markdown",
@@ -1686,7 +1712,8 @@
   },
   "suite.format-control": {
     "case": "chooses a representation by its format parameter over Accept",
-    "requires": []
+    "requires": [],
+    "limits": ["read-receipts"]
   },
   "suite.group-count": {
     "case": "counts matches by a scalar field, missing and null together",
@@ -1723,11 +1750,13 @@
   },
   "suite.list-pages": {
     "case": "pages a List up to its limit",
-    "requires": ["basis:list"]
+    "requires": ["basis:list"],
+    "limits": ["read-receipts"]
   },
   "suite.list-predicates": {
     "case": "narrows a List by type and body field before it is windowed",
-    "requires": ["basis:list"]
+    "requires": ["basis:list"],
+    "limits": ["read-receipts"]
   },
   "suite.list-window": {
     "case": "lists its resources once each in ID order, a window at a time",
@@ -1823,7 +1852,8 @@
       "scope.revisionModel=unversioned",
       "basis:call",
       "operation:core/update"
-    ]
+    ],
+    "limits": ["record-bodies"]
   },
   "suite.unversioned-pin": {
     "case": "refuses a pinned read and history at an unversioned scope",
@@ -1839,7 +1869,8 @@
   },
   "suite.validators": {
     "case": "validates a document by its strong ETag",
-    "requires": []
+    "requires": [],
+    "limits": ["read-receipts"]
   },
   "wire-regressions.preserves-value-accepted-decimal-wire": {
     "file": "test/unit/wire-regressions.test.ts",
@@ -1884,7 +1915,12 @@
   },
   "suite.write-refusals": {
     "case": "refuses a write whose guard fails or whose target is not this scope's own",
-    "requires": ["basis:call", "operation:core/update", "operation:core/delete"]
+    "requires": [
+      "basis:call",
+      "operation:core/update",
+      "operation:core/delete"
+    ],
+    "limits": ["record-bodies"]
   },
   "suite.bound-operations": {
     "case": "refuses a Call of an operation bound to its own route",
@@ -1892,7 +1928,8 @@
   },
   "suite.round-trip": {
     "case": "returns a nested body exactly as it was created, under an ID it chose",
-    "requires": ["basis:call", "operation:core/create"]
+    "requires": ["basis:call", "operation:core/create"],
+    "limits": ["record-bodies"]
   },
   "suite.import-refusals": {
     "case": "refuses an import file whose framing or media type is wrong",

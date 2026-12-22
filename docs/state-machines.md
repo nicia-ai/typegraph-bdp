@@ -6,6 +6,7 @@
 | Paged reads | [TypeGraph cursors](../src/adapters/typegraph/cursor.ts), [Engine reads](../src/engine/reads.ts), [HTTP reads](../src/http/reads.ts), [change log](../src/http/changes.ts), [export](../src/http/transfer.ts) | First window, continuation bound to its read and cut, List resumed after an ID, change log resumed after an ordinal | Revisions, export, List, change log read, interleaved Call | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
 | Racing Calls | [Call runner](../src/engine/run-call.ts), [TypeGraph Calls](../src/adapters/typegraph/calls.ts), [Replay records](../src/replay-log.ts) | Pending Calls, durable winner, delivered reply or retryable outcome | Race keyed creates, conflicting keys or guarded updates; drop a reply, roll back, restart, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
 | PGlite data directory lock | [Data directory lock](../src/adapters/typegraph/data-dir-lock.ts), [PGlite store](../src/adapters/typegraph/pglite.ts) | Free, held, stale with a dead holder, reclaim in progress through succession files | Acquire, publish, probe, succeed, verify, evict, tidy, release, crash, restart | [TLA+ model](../specs/DataDirLock.tla), [file-system traces](../test/unit/data-dir-lock-conformance.ts) |
+| Nicia reply claim | [Reply claims](../src/adapters/nicia/replies.ts), [SQLite reply log](../src/adapters/nicia/sqlite-replies.ts) | Free, claimed, settled | Look up, claim, write, settle, release before a write, cut off, ask again | [TLA+ model](../specs/ReplyClaim.tla), [gateway traces](../test/unit/reply-claim-conformance.ts) |
 | Issue claim and closing | [Issue lifecycle](../src/domain/issue-lifecycle.ts), [operations](../src/packages/issue/transitions.ts), [Core edits](../src/packages/issue/writes.ts) | Unassigned, assigned, claimed, lapsed, closed | Claim, heartbeat, release, reclaim, close, reopen, defer, reassign, restore | [Transition matrix and generated runs](../test/unit/issue-lifecycle.test.ts), [operation tests](../test/unit/issue-operations.test.ts) |
 | Control-plane store | [Store lifecycle](../src/domain/store-lifecycle.ts), [Store shell](../src/control-plane/store-shell.ts), [Store object](../src/control-plane/store.ts) | Starting, absent, opening for a start, create, or request, open, failed | Start, create, open, fail to open, request, destroy, evict | [TLA+ model](../specs/StoreLifecycle.tla), [shell traces](../test/unit/store-lifecycle-conformance.ts), [transition matrix](../test/unit/store-lifecycle.test.ts), [workerd store tests](../test/unit/control-plane.test.ts) |
 
@@ -145,3 +146,18 @@ refusal, effect, and reply. The phase graph test projects the model's reachable 
 the same phase changes as the transition, apart from eviction, each taken by a spec action its event maps to. The
 workerd tests break a store's graph schema through the harness's SQL access to drive
 the failed phase, its `503`, its recovery once the schema is repaired, and its deletion.
+
+## Nicia reply claim
+
+A Brain commits a write on its own, not in a transaction with the gateway's reply log. So a keyed Call claims its key
+before it can write and settles it with the reply afterwards. Two callers share one key, and either may be cut off at
+any point after its claim. The invariants: at most one write lands; a key is free only while nothing was written; and
+a success is reported only for a write that landed and was settled. A settled key stays settled.
+
+A Call that fails before it sends its write releases the key. One that is cut off after that leaves the key claimed,
+and every later use of it answers `503 temporarily-unavailable` until the log drops the key, because nobody can say
+whether the write landed. The model leaves out refusals, which settle like a success, and that retention.
+
+The trace driver races two gateways that share one SQLite reply log, injects a failure before the write, a lost
+answer or a gateway that dies before it settles, and checks each log transition, each write and each HTTP reply. The
+negative trace claims a second write after a lost answer.

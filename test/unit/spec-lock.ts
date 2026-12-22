@@ -57,6 +57,13 @@ export const SPEC_SOURCES = {
     "src/http/route.ts",
     "src/http/transfer.ts",
   ],
+  ReplyClaim: [
+    "src/adapters/nicia.ts",
+    "src/adapters/nicia/records.ts",
+    "src/adapters/nicia/replies.ts",
+    "src/adapters/nicia/sqlite-replies.ts",
+    "src/engine/run-call.ts",
+  ],
   StoreLifecycle: [
     "src/control-plane/store-shell.ts",
     "src/control-plane/store.ts",

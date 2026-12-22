@@ -66,8 +66,9 @@ const SET1: ReadonlyArray<BoundDistribution> = z
 export type Offer = Readonly<{
   revisionModel: RevisionModel;
   // Which operations a caller can invoke. A scope of `none` serves its
-  // intrinsic reads and no Call.
-  calls: "none" | "safe" | "all";
+  // intrinsic reads and no Call; one of `writes` adds the Core writes, and
+  // nothing that has to read the whole scope.
+  calls: "none" | "safe" | "writes" | "all";
   // Whether it keeps the reply each idempotency key earned.
   idempotency: boolean;
 }>;
@@ -84,12 +85,14 @@ const INTRINSICS: ReadonlySet<string> = new Set([
   coreMember.export,
   coreMember.import,
 ]);
+const READS_WHOLE: ReadonlySet<Offer["calls"]> = new Set(["safe", "all"]);
 // The Core members each kind of scope leaves out. A Package whose member is
 // left out is left out itself, since it would bind what nobody can read.
 const WRITES: ReadonlyArray<string> = [...WRITE_ACTIONS, coreMember.import];
 const WITHHELD: Readonly<Record<Offer["calls"], ReadonlyArray<string>>> = {
   none: [...WRITES, coreMember.list, coreMember.export],
   safe: WRITES,
+  writes: [coreMember.import, coreMember.list, coreMember.export],
   all: [],
 };
 
@@ -201,7 +204,7 @@ function offered(catalog: Catalog, { calls, revisionModel }: Offer) {
   const unsafe = [...catalog.operations.values()].find(
     ({ id, body }) => body.safe !== true && !withheld.has(id),
   );
-  if (calls !== "all" && unsafe !== undefined)
+  if ((calls === "none" || calls === "safe") && unsafe !== undefined)
     throw new ValidationError(
       `${unsafe.id} writes, and this scope only serves reads`,
     );
@@ -257,7 +260,7 @@ export function install(
   };
   const distributions = [
     ...SET1.filter(
-      ({ authority }) => offer.calls !== "none" || authority !== STDLIB,
+      ({ authority }) => READS_WHOLE.has(offer.calls) || authority !== STDLIB,
     ),
     ...packages.map(({ distribution }) => distribution),
   ];

@@ -26,7 +26,12 @@ const sha1 = z.string().regex(/^[0-9a-f]{40}$/u);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // Conditions under which an implementation cannot run a check that applies to it.
-const limitSchema = z.enum(["concurrent-stores", "absent-accept"]);
+const limitSchema = z.enum([
+  "concurrent-stores",
+  "absent-accept",
+  "read-receipts",
+  "record-bodies",
+]);
 type Limit = z.infer<typeof limitSchema>;
 
 // What a check or clause requires of a scope, in terms of what it serves: a
@@ -41,6 +46,9 @@ const requirementSchema = z
 
 // What an implementation serves, which the shared suite checks against what
 // each harness's scope reflects.
+const operationNames = z
+  .array(z.string().regex(/^[a-z]+\/[a-z][A-Za-z]*$/u))
+  .readonly();
 const profileSchema = z
   .strictObject({
     name: nonblank,
@@ -52,9 +60,9 @@ const profileSchema = z
           .readonly(),
       })
       .readonly(),
-    operations: z
-      .array(z.string().regex(/^[a-z]+\/[a-z][A-Za-z]*$/u))
-      .readonly(),
+    operations: operationNames,
+    // Those of the implementation's own package, which BDP does not publish.
+    ownOperations: operationNames.optional(),
     limits: z.partialRecord(limitSchema, nonblank).readonly(),
     // An environment variable without which this implementation's checks are not collected.
     gate: z

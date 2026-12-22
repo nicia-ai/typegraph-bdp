@@ -44,6 +44,9 @@ export type OperationContext = Readonly<{
   create: (args: Metadata) => Promise<Settlement>;
   update: (args: Metadata) => Promise<Settlement>;
   delete: (args: Metadata) => Promise<Settlement>;
+  // One of those writes checked as they are, then left to the scope's reviewers
+  // instead of made. Succeeds with what waits for them.
+  propose: (action: WriteAction, args: Metadata) => Promise<Settlement>;
   // Core's update of a resource whose type, or an ancestor of it, belongs to
   // the package of the code that runs. It may set members only the service
   // writes, and runs no registered write: the caller enforces that type's rules.

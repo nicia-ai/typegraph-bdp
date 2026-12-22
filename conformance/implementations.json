@@ -399,12 +399,25 @@
       },
       "basis": {
         "show": {},
+        "list": {
+          "maxLimit": 200
+        },
         "types": {},
-        "operations": {}
+        "operations": {},
+        "call": {}
       }
     },
-    "operations": ["core/show"],
-    "limits": {}
+    "operations": ["core/create", "core/delete", "core/show", "core/update"],
+    "ownOperations": [
+      "nicia/apply",
+      "nicia/approve",
+      "nicia/propose",
+      "nicia/reject"
+    ],
+    "limits": {
+      "read-receipts": "Every Brain read commits a receipt, which the representation names, so two reads of one unchanged record differ in it.",
+      "record-bodies": "A Brain keeps a record's kind, label, fields and links, so it takes no body of a case's own making."
+    }
   },
   "graph": {
     "name": "graph scope",

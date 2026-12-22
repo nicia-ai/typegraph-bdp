@@ -57,7 +57,7 @@ Each changes a published schema or the wire, so serving it now would break candi
 | Issue | Ask |
 | --- | --- |
 | [#1168](https://github.com/gastownhall/bdp/issues/1168) Consent for a previewed delete | A guard that refuses a `cascade` delete whose affected set changed since the preview. No reply yet. |
-| [#1170](https://github.com/gastownhall/bdp/issues/1170) List on a scope that can only read by ID | Make List an advertised intrinsic. It is all that keeps the Nicia gateway from conforming. No reply yet. |
+| [#1170](https://github.com/gastownhall/bdp/issues/1170) List on a scope that can only read by ID | Make List an advertised intrinsic. The Nicia gateway no longer needs it: it serves List. No reply yet. |
 | [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | Ten small ones, of which the reopen reason is settled. |
 
 What this provider does meanwhile about the rest of [#1171](https://github.com/gastownhall/bdp/issues/1171):
@@ -104,7 +104,6 @@ Upstream closed every thread we had open between December 17 and 21.
 
 ## On our side
 
-- Nicia offers Show alone, which §7.1 does not allow (see above).
 - Nothing evaluates Model's `BeadExpression` and `GraphExpression` trees; Stdlib query keeps its own encoding, and no
   Set 1 operation accepts an expression.
 - Who a caller is comes from the provenance it sends. No scope here ties a token to a principal, so claims and comment

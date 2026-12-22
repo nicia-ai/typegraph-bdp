@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { z } from "zod";
 
 import { openNiciaStore } from "./adapters/nicia.ts";
+import { openSqliteReplies } from "./adapters/nicia/sqlite-replies.ts";
 import { errorMessage, guardLocal, ValidationError } from "./errors.ts";
 import { authorizeBearer, bearerTokenSchema } from "./http/bearer.ts";
 import { scopeUrlSchema } from "./http/discovery.ts";
@@ -25,6 +26,7 @@ sqlite:   BDP_SQLITE_PATH
 pglite:   BDP_PGLITE_DIR
 postgres: BDP_POSTGRES_URL
 nicia:    NICIA_API_ORIGIN, NICIA_BRAIN, NICIA_BRAIN_ID, NICIA_BRAIN_KEY
+          NICIA_REPLY_LOG, a SQLite file, lets writes carry idempotency keys
 
 A store setting of another mode is refused.
 `;
@@ -60,18 +62,20 @@ const otherModesRefused = (mode: Mode) =>
       : undefined,
   }) as const satisfies z.core.$ZodObjectParams;
 
+const sqliteFile = z
+  .string()
+  .refine(
+    (path) => path.trim().length > 0 && path !== ":memory:",
+    "Expected a SQLite file path",
+  );
+
 // Each mode reads the listener settings and its own store settings.
 const modeSettingsSchema = z.discriminatedUnion("mode", [
   z.strictObject(
     {
       mode: z.literal("sqlite"),
       ...listenerSettings,
-      BDP_SQLITE_PATH: z
-        .string()
-        .refine(
-          (path) => path.trim().length > 0 && path !== ":memory:",
-          "Expected a SQLite file path",
-        ),
+      BDP_SQLITE_PATH: sqliteFile,
     },
     otherModesRefused("sqlite"),
   ),
@@ -110,6 +114,7 @@ const modeSettingsSchema = z.discriminatedUnion("mode", [
       NICIA_BRAIN: z.string().min(1),
       NICIA_BRAIN_ID: z.string().min(1),
       NICIA_BRAIN_KEY: z.string().min(1),
+      NICIA_REPLY_LOG: sqliteFile.optional(),
     },
     otherModesRefused("nicia"),
   ),
@@ -148,6 +153,30 @@ function readSettings(mode: Mode, env: NodeJS.ProcessEnv): Settings {
   });
 }
 
+async function openNicia(
+  settings: Extract<Settings, Readonly<{ mode: "nicia" }>>,
+): Promise<Provider> {
+  const brain = {
+    apiOrigin: settings.NICIA_API_ORIGIN,
+    brain: settings.NICIA_BRAIN,
+    brainId: settings.NICIA_BRAIN_ID,
+    brainKey: settings.NICIA_BRAIN_KEY,
+  };
+  const { NICIA_REPLY_LOG: path } = settings;
+  if (path === undefined) return { store: await openNiciaStore(brain) };
+  const replies = await openSqliteReplies({
+    path,
+    brainId: brain.brainId,
+  });
+  try {
+    const store = await openNiciaStore({ ...brain, replies });
+    return { store, close: replies.close };
+  } catch (cause) {
+    await replies.close();
+    throw cause;
+  }
+}
+
 async function openProvider(settings: Settings): Promise<Provider> {
   switch (settings.mode) {
     case "sqlite": {
@@ -174,14 +203,7 @@ async function openProvider(settings: Settings): Promise<Provider> {
       );
     }
     case "nicia":
-      return {
-        store: await openNiciaStore({
-          apiOrigin: settings.NICIA_API_ORIGIN,
-          brain: settings.NICIA_BRAIN,
-          brainId: settings.NICIA_BRAIN_ID,
-          brainKey: settings.NICIA_BRAIN_KEY,
-        }),
-      };
+      return openNicia(settings);
     default:
       return assertNever(settings);
   }

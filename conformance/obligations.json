@@ -313,19 +313,14 @@
       "source": "protocol.lumen.md",
       "lines": [738, 740],
       "sha256": "529888bd434dbdab4438ff0fee865aa22a6a785d728efe18f757c9e5c75453e2",
-      "exceptions": {
-        "nicia": {
-          "status": "gap",
-          "reason": "Not implemented: the Nicia scope offers no List, which every BDP scope must support (src/adapters/nicia.ts:143)."
-        }
-      },
       "status": "covered",
       "evidence": [
         "suite.list-window",
         "storage.lists-every-current-resource-once",
         "http.lists-current-resources-after-id",
         "graph-scope.lists-each-once-in-code",
-        "graph-scope.serves-subclass-once"
+        "graph-scope.serves-subclass-once",
+        "nicia-writes.walks-byte-order"
       ]
     },
     {
@@ -333,17 +328,12 @@
       "source": "protocol.lumen.md",
       "lines": [742, 744],
       "sha256": "478adbc8bc20922d89f0320c31bc27ed8283856f1d1b1dd781ccb134fe5ceb49",
-      "exceptions": {
-        "nicia": {
-          "status": "gap",
-          "reason": "Not implemented: the Nicia scope offers no List, which every BDP scope must support (src/adapters/nicia.ts:143)."
-        }
-      },
       "status": "partial",
       "evidence": [
         "suite.list-window",
         "http.refuses-zero-limit",
-        "http.refuses-signed-limit"
+        "http.refuses-signed-limit",
+        "nicia-writes.walks-byte-order"
       ],
       "reason": "Clamping a limit above the advertised maximum is not tested."
     },
@@ -472,7 +462,8 @@
         "suite.list-pages",
         "suite.log-pages",
         "suite.export-pages",
-        "suite.call-pages"
+        "suite.call-pages",
+        "nicia-writes.walks-byte-order"
       ],
       "reason": "Not tested: an empty page with a successor, the closing text of a last Markdown page, and the Markdown-first offer of an initial GET without Accept."
     },
@@ -518,7 +509,8 @@
       "evidence": [
         "suite.call-reply",
         "http.replies-with-outcome-replays-whole",
-        "suite.round-trip"
+        "suite.round-trip",
+        "nicia-writes.creates-updates-deletes"
       ]
     },
     {
@@ -546,7 +538,9 @@
         "suite.update-guard",
         "resource-lifecycle.decides-every-state-command-tla",
         "suite.write-refusals",
-        "suite.unversioned-guard"
+        "suite.unversioned-guard",
+        "nicia-writes.refuses-what-brain-cannot-keep",
+        "nicia-writes.guards-again-after-race"
       ],
       "reason": "A failed precondition answers a 412 Reply, and an unversioned scope refuses ifRevision before dispatch. No test races a guarded write against another writer over HTTP."
     },
@@ -733,7 +727,8 @@
       "status": "partial",
       "evidence": [
         "suite.call-replay",
-        "worker.replays-keyed-call-resumes-log"
+        "worker.replays-keyed-call-resumes-log",
+        "nicia-writes.replays-one-reply"
       ],
       "reason": "A replay returns the identical JSON Reply. Replay in another format (Markdown or a stream from the saved result) and the bare 503 committed-result-unavailable for an unreadable saved reply are not tested. The retry rules for clients bind clients."
     },
@@ -944,7 +939,7 @@
       "evidence": [
         "suite.capabilities",
         "graph-scope.offers-safe-operations-alone",
-        "nicia.offers-show-alone-brain-key"
+        "nicia.offers-mandatory-intrinsics"
       ]
     },
     {
@@ -952,19 +947,13 @@
       "source": "protocol.lumen.md",
       "lines": [1817, 1819],
       "sha256": "3013a23e2d4dd859ca96c48fd7d7911d7dc0b246f3d9b90f66f9247943b89d6f",
-      "exceptions": {
-        "nicia": {
-          "status": "partial",
-          "reason": "Defect: the Nicia capabilities omit the mandatory list member and List answers 501 (src/adapters/nicia.ts:143). The rest of the clause is tested."
-        }
-      },
       "status": "covered",
       "evidence": [
         "suite.capabilities",
         "suite.unversioned-pin",
         "http.answers-capability-this-scope-lacks",
         "graph-scope.offers-safe-operations-alone",
-        "nicia.offers-show-alone-brain-key"
+        "nicia.offers-mandatory-intrinsics"
       ]
     },
     {
@@ -1124,7 +1113,8 @@
       "evidence": [
         "suite.update-guard",
         "suite.write-refusals",
-        "suite.unversioned-guard"
+        "suite.unversioned-guard",
+        "nicia-writes.refuses-what-brain-cannot-keep"
       ]
     },
     {
@@ -1173,7 +1163,8 @@
         "suite.call-fault-status",
         "core-writes.refuses-service-s-own-identities",
         "core-writes.fills-creation-defaults-names-authority",
-        "suite.round-trip"
+        "suite.round-trip",
+        "nicia-writes.creates-updates-deletes"
       ],
       "reason": "Allocation of an omitted ID is tested. A create at a retired ID is tested only on the pure transition, and one that omits the body is not tested."
     },
@@ -1329,7 +1320,8 @@
         "storage.forgets-key-only-after-window",
         "storage.rolls-back-every-effect-frame",
         "worker.replays-keyed-call-resumes-log",
-        "graph-scope.refuses-unsaved-key"
+        "graph-scope.refuses-unsaved-key",
+        "nicia-writes.replays-one-reply"
       ],
       "reason": "No test binds a key to the authenticated caller, replays a result under another response format, or refuses an unrecoverable result with 503."
     },
@@ -1338,12 +1330,6 @@
       "source": "wire.lumen.md",
       "lines": [732, 734],
       "sha256": "acd0cefc753be41b51b616ba5555ff9ce8a521f54d701224ff7725424f53fee8",
-      "exceptions": {
-        "nicia": {
-          "status": "partial",
-          "reason": "Protocol §7.1 makes List mandatory for every HTTP scope, and nicia offers none (src/adapters/nicia.ts), so the capabilities it serves accurately describe a scope below the mandatory set."
-        }
-      },
       "status": "covered",
       "evidence": [
         "suite.capabilities",

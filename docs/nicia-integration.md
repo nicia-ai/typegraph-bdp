@@ -1,35 +1,78 @@
-# Nicia Brain point reads
+# Nicia Brains over BDP
 
-The gateway binds one BDP scope to one Nicia Brain and uses a Brain key with the `read` capability. At startup,
-`GET /v1/brains/{handle}` checks that the key reaches the configured opaque Brain ID. Keep that ID in the scope address
-when rotating the key. Give a replacement Brain a new scope address, even if it takes over the old handle.
+The gateway binds one BDP scope to one Nicia Brain through the Brain's public API. At startup,
+`GET /v1/brains/{handle}` checks that the Brain key reaches the configured opaque Brain ID. Keep that ID in the scope
+address when rotating the key. Give a replacement Brain a new scope address, even if it takes over the old handle.
+
+The key's capabilities decide what works: `read` for Show and List, `write` for the Core writes and `propose`, and
+`review` to see, approve, reject and apply proposals.
+
+## Records
 
 | BDP surface | Nicia behavior |
 | --- | --- |
-| Current point read | `GET /v1/brains/{handle}/records/{id}` reads the full record and commits a Brain receipt. The resource uses the bare lowercase kebab record ID and the ad hoc type `nicia/record`. |
-| Record and read context | `body` carries the served fields, links, and governance annotations. `metadata.nicia` carries the receipt ID, staged count, and warnings for that read. A null `staged` means Nicia could not count staged changes. |
-| Unavailable record | An upstream `404` maps to the same `resource-not-found` response for a missing record or an inaccessible Brain. |
-| Ambiguous record address | Nicia `409` means multiple records share the slug. The gateway fails the read without choosing a record. |
+| Resource | A record is a `Record` of the scope's `nicia` package. Its ID is the bare record ID: lowercase words joined by hyphens. |
+| Body | `kind`, `label`, `fields` and `links` can be written. Prose is `fields.body`. Everything else, such as `validity` and `evidence`, is read-only. |
+| Show | `GET /v1/brains/{handle}/records/{id}`. `metadata.nicia` carries the receipt ID, staged count and warnings of that read. A null `staged` means Nicia could not count staged changes. |
+| List | `POST /v1/brains/{handle}/query` with prose included, in ascending ID order, together with the waiting proposals and the installed descriptors. Every record is what Show serves, under the receipt of the page that read it. |
 | Revisions and identity | The scope advertises `unversioned` and `reusable`. A record ID follows its current occupant and can resolve to a different record after deletion and recreation. |
 
-The Brain receipt is a consumption record. A caller with the appropriate Nicia credential can inspect it through
-`GET /v1/brains/{handle}/receipts/{receiptId}`. The gateway omits the Brain's optimistic concurrency token and does
-not mint BDP revisions or expose the receipt endpoint.
+Every read commits a receipt, so two reads of one unchanged record differ in `metadata.nicia` and have different
+ETags. A caller with the appropriate Nicia credential can inspect a receipt through
+`GET /v1/brains/{handle}/receipts/{receiptId}`.
 
-## List capability gap
+An older Brain may hold two records with one ID. Show of that ID and a List that reaches it fail rather than choose.
 
-`POST /v1/brains/{handle}/query` is a receipted, paginated Brain read. It omits `fields.body` and can return multiple
-records that share a slug. Point reads, by contrast, require an unambiguous bare slug and include `fields.body`.
-The gateway omits List until it can walk uniquely addressable IDs and return the same full representations as
-point reads. An acceptance fixture should list a policy with prose and a pair of records with a shared slug
-across page boundaries, then resolve each listed ID individually under the same read credential and verify the full
-record and receipt.
+## Writes
 
-The adapter tests use Brain response fixtures. To verify against an authorized disposable Brain, start the
-gateway using the [README](../README.md) and probe a known record slug with the gateway's bearer token.
+Core `create`, `update` and `delete` each send one conditional request for one record. The gateway reads the record,
+evaluates the Call's guards and edit over it, and writes only if the record is still what it read. If another write
+came first, nothing was written, and the Call runs again over the new state, four times at most.
+
+- A merge follows Core: it replaces each body property it names whole. To change one field and keep the others, use a
+  `jsonpatch` edit such as `replace /fields/tier`.
+- Only what differs is sent. A field value can be a string, a number, a boolean, null or a list of strings.
+- A record cannot lose its `kind` or `label`, and `metadata` cannot be written.
+- `ifRevision` answers `501 capability-not-supported`, since the scope has no revisions. `precondition` and `ifAbsent`
+  work.
+- After a write, the gateway reads the record back. If another write has replaced it by then, the reply is
+  `committed-result-unavailable`: the write landed, but its result cannot be shown.
+
+**A write that would wait for review is refused** with `forbidden`, and nothing is left waiting. The detail names
+`sys/packages/nicia/propose`. The gateway asks for this on every write with `review=refuse`, which the Brain's API
+must support. Against an API that holds the write anyway, the reply is `upstream-failure` and names the change left
+waiting, never a success.
+
+Core `list`, `export` and `import` and the Stdlib operations are not offered, since each would read or replace the
+whole Brain. Use the List intrinsic.
+
+## Proposals
+
+| Operation | Effect |
+| --- | --- |
+| `nicia/propose` | Takes exactly one of `create`, `update` and `delete`, holding the arguments of that Core operation. Leaves the write waiting for review whatever the policy says (`review=required`), and returns the proposal's reference. |
+| `nicia/approve`, `nicia/reject` | Decide a proposal. The Brain's policy says whether this key may. `reject` takes a `reason`. |
+| `nicia/apply` | Makes an approved edit. Fails with `precondition-failed` if the record has changed since it was proposed. |
+
+A `Proposal` is an ordinary resource with ID `proposals/{changeId}`. It shows the exact edit and the state it was
+made against, and every change waiting in the Brain's review appears as one, however it was proposed. It is gone once
+it is applied or rejected. A key without `review` can propose, but Show answers `resource-not-found` for the proposal
+and List leaves it out.
+
+## Idempotency keys
+
+`NICIA_REPLY_LOG` names a SQLite file that keeps the reply each key earned for at least seven days. Without it, a Call
+that carries a key is refused with `501`. The Brain commits outside that file, so a key is claimed before the write and
+settled after it. If the gateway is cut off in between, later uses of the key answer `503 temporarily-unavailable`:
+read the record to see whether the write landed. [Reply claim model](./state-machines.md#nicia-reply-claim)
+
+## Verify against a Brain
+
+The adapter tests use a simulated Brain. To verify against an authorized disposable Brain, start the gateway using the
+[README](../README.md) and probe a known record ID with the gateway's bearer token.
 
 ```bash
-BDP_PROBE_TOKEN="$BDP_TOKEN" node scripts/probe-bdp-core.mjs "$BDP_BASE_URL" "$record_slug"
+BDP_PROBE_TOKEN="$BDP_TOKEN" node scripts/probe-bdp-core.mjs "$BDP_BASE_URL" "$record_id"
 ```
 
 Check the receipt ID in the returned resource's `metadata.nicia.receipt` against the Brain receipt endpoint.

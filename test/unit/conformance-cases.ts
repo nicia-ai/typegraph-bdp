@@ -51,7 +51,7 @@ const descriptorSchema = z.looseObject({
 });
 
 const operationIds = (scope: ConformanceScope): ReadonlyArray<string> =>
-  scope.profile.operations
+  [...scope.profile.operations, ...(scope.profile.ownOperations ?? [])]
     .map((name) => `sys/packages/${name}`)
     .toSorted(compareCodePoints);
 

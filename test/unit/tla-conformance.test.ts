@@ -2,6 +2,7 @@
 import "./commit-race-conformance.ts";
 import "./data-dir-lock-conformance.ts";
 import "./pagination-conformance.ts";
+import "./reply-claim-conformance.ts";
 import "./resource-lifecycle-conformance.ts";
 import "./store-lifecycle-conformance.ts";
 

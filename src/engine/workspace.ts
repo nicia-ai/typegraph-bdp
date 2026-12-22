@@ -2,6 +2,7 @@ import type {
   CallerProvenance,
   Fault,
   Inception,
+  JsonValue,
   LiveResource,
   Metadata,
   Provenance,
@@ -42,6 +43,9 @@ export type ScopeModel = Readonly<{
   // the resource as stored, or why the store refuses it. Without one a change
   // waits for the whole transaction to be accepted, so a refusal drops it.
   store?: (resource: Resource) => Promise<Result<Resource, Fault>>;
+  // Hands a change to whoever reviews this scope instead of making it, and
+  // answers with what now waits for them.
+  propose?: (resource: Resource) => Promise<Result<JsonValue, Fault>>;
   // The prefix an identity of this type is allocated under when its creator
   // names none.
   prefixFor?: (type: TypeRef) => string | undefined;
