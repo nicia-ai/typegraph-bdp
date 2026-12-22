@@ -6,7 +6,7 @@
 | Paged reads | [TypeGraph cursors](../src/adapters/typegraph/cursor.ts), [Engine reads](../src/engine/reads.ts), [HTTP reads](../src/http/reads.ts), [change log](../src/http/changes.ts), [export](../src/http/transfer.ts) | First window, continuation bound to its read and cut, List resumed after an ID, change log resumed after an ordinal | Revisions, export, List, change log read, interleaved Call | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
 | Racing Calls | [Call runner](../src/engine/run-call.ts), [TypeGraph Calls](../src/adapters/typegraph/calls.ts), [Replay records](../src/replay-log.ts) | Pending Calls, durable winner, delivered reply or retryable outcome | Race keyed creates, conflicting keys or guarded updates; drop a reply, roll back, restart, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
 | PGlite data directory lock | [Data directory lock](../src/adapters/typegraph/data-dir-lock.ts), [PGlite store](../src/adapters/typegraph/pglite.ts) | Free, held, stale with a dead holder, reclaim in progress through succession files | Acquire, publish, probe, succeed, verify, evict, tidy, release, crash, restart | [TLA+ model](../specs/DataDirLock.tla), [file-system traces](../test/unit/data-dir-lock-conformance.ts) |
-| Issue claim and closing | [Issue lifecycle](../src/domain/issue-lifecycle.ts), [operations](../src/packages/issue/transitions.ts), [Core edits](../src/packages/issue/writes.ts) | Unassigned, assigned, claimed, lapsed, closed | Claim, heartbeat, release, reclaim, close, reopen, defer, reassign | [Transition matrix and generated runs](../test/unit/issue-lifecycle.test.ts), [operation tests](../test/unit/issue-operations.test.ts) |
+| Issue claim and closing | [Issue lifecycle](../src/domain/issue-lifecycle.ts), [operations](../src/packages/issue/transitions.ts), [Core edits](../src/packages/issue/writes.ts) | Unassigned, assigned, claimed, lapsed, closed | Claim, heartbeat, release, reclaim, close, reopen, defer, reassign, restore | [Transition matrix and generated runs](../test/unit/issue-lifecycle.test.ts), [operation tests](../test/unit/issue-operations.test.ts) |
 | Control-plane store | [Store lifecycle](../src/domain/store-lifecycle.ts), [Store shell](../src/control-plane/store-shell.ts), [Store object](../src/control-plane/store.ts) | Starting, absent, opening for a start, create, or request, open, failed | Start, create, open, fail to open, request, destroy, evict | [TLA+ model](../specs/StoreLifecycle.tla), [shell traces](../test/unit/store-lifecycle-conformance.ts), [transition matrix](../test/unit/store-lifecycle.test.ts), [workerd store tests](../test/unit/control-plane.test.ts) |
 
 An issue's claim has no model of its own: each event is one Call, so a race is the one Racing Calls covers.
@@ -21,7 +21,7 @@ standalone Worker's single scope is not a machine here: it caches one open, and 
 ## Resource lifecycle
 
 The model follows Core in BDP `0.2.3-rc.7.0`, pinned at commit
-[`43475b41`](https://github.com/gastownhall/bdp/blob/43475b417381fc9e4399648bdc156c4fb0855b20/specs/src/packages/core/core.lumen.md).
+[`dc7cbc32`](https://github.com/gastownhall/bdp/blob/dc7cbc3238adb678e2677e87ba95629de08aa5bf/specs/src/packages/core/core.lumen.md).
 It uses one versioned scope with permanent IDs, two resource IDs, two distinct live bodies (a tombstone is `0`), and
 one replay key. Every write is a Call: the log records `call-enter`, the write's one effect if it has one, and
 `call-leave` in one transaction, and a keyed Call saves its reply in that transaction too. A retired ID keeps its
@@ -46,10 +46,11 @@ with fixed types; installed descriptors are not written to the change log.
 The model interleaves up to three writes across three IDs with every paged read. Revisions and export read a cut fixed
 by their first window and continue by a signed cursor that names the read; a continuation that names another read or
 target is refused. List and the change log hold no cut: a caller resumes List after an ID and the change log after an
-ordinal. Its properties: the log frames each Call's revision between its enter and leave events; a cursor is bound
-to its read and target, an export continuation also to its limit, a limit of zero is refused, and a refused read moves
-no cursor; a continuation keeps its cut however many writes land; an export is framed by its opening and closing
-records and counts what it delivered; and a List walk yields current resources in ID order.
+ordinal. Its properties: the log frames each Call's revision between its enter and leave events; a cursor is bound to
+its read and target, an export continuation also to its limit, a limit of zero is refused, and a refused read moves no
+cursor; a continuation keeps its cut however many writes land; an export is framed by its opening and closing records
+and counts what it delivered; a current-state export lists resources in the order they were created; and a List walk
+yields current resources in ID order.
 
 The HTTP trace driver continues each window with its actual `next` link, maps returned revision tokens to the change
 log, and observes window contents, link presence, `Cache-Control: no-store` and problem replies. Scripted and

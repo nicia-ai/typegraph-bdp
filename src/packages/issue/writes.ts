@@ -12,7 +12,10 @@ import {
   statusOf,
 } from "../../domain/issue-lifecycle.ts";
 import { memberOf } from "../../domain/json.ts";
-import type { PackageExtension } from "../../domain/packages/extension.ts";
+import type {
+  PackageExtension,
+  Restore,
+} from "../../domain/packages/extension.ts";
 import type { TypeWrites } from "../../engine/implementation.ts";
 import { err, ok, type Result } from "../../result.ts";
 import { actorOf } from "../actors.ts";
@@ -124,7 +127,22 @@ export const issueWrites: TypeWrites = {
   },
 };
 
+// A backup keeps who an issue is assigned to but not their lease, and cannot
+// take the issue from whoever holds one here.
+const restoreIssue: Restore = (body, { current, at }) => {
+  const acting = { actor: "", at };
+  const effect = planIssue(
+    issueState(current?.body ?? {}, at),
+    { kind: "restore" },
+    acting.actor,
+  );
+  return effect.ok ?
+      ok(applyIssue(body, effect.value, acting))
+    : err({ code: "forbidden", detail: "An active claim holds this issue" });
+};
+
 export const issueRules: PackageExtension = {
+  restores: { Issue: restoreIssue },
   invariants: {
     Issue: (issue, { catalog }) => {
       if (isDone(issue.body) && !hasClosed(issue.body))

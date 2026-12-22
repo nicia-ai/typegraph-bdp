@@ -16,7 +16,12 @@ import { canonicalJson, toJson } from "../json.ts";
 import { describedBy } from "./annotations.ts";
 import { MODEL, modelMember } from "./authorities.ts";
 import type { BoundDistribution, Declaration } from "./distribution.ts";
-import type { ComputeProperty, Invariant, RetiresWith } from "./extension.ts";
+import type {
+  ComputeProperty,
+  Invariant,
+  Restore,
+  RetiresWith,
+} from "./extension.ts";
 import type { Member } from "./namespace.ts";
 import type { InstalledOperation } from "./operations.ts";
 import { typeKey } from "./relationships.ts";
@@ -44,6 +49,8 @@ export type InstalledType = Readonly<{
   invariants: ReadonlyArray<Invariant>;
   // Which links retire a resource of this type with their target.
   retiresWith: ReadonlyArray<RetiresWith>;
+  // What a current-state import changes in a resource of this type.
+  restores: ReadonlyArray<Restore>;
   // Whether only the service makes resources of this type.
   serviceOwned: boolean;
 }>;

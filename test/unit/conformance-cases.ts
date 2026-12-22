@@ -475,6 +475,14 @@ const tombstone: Case = async (scope) => {
     rows,
   );
   expect(history.at(-1)).toMatchObject({ retired: true, body: null });
+  const { rev = "" } = requireDefined(history.at(-1), "A tombstone").id;
+  const pinned = await scope.send(
+    `doomed?revision=${encodeURIComponent(rev)}`,
+    asMarkdown,
+  );
+  expect(pinned.status).toBe(200);
+  expect(pinned.headers.get("content-type")).toMatch(/^text\/markdown/u);
+  expect(await pinned.text()).toMatch(/"?retired"?: true/u);
   const listed = await bodyOf(await getJson(scope, "-/list"), rows);
   expect(listed.map(({ id }) => id.id)).not.toContain("doomed");
 };

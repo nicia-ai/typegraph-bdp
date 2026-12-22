@@ -45,6 +45,7 @@ const events = {
   reopen: { kind: "reopen" },
   defer: { kind: "defer" },
   reassign: { kind: "reassign" },
+  restore: { kind: "restore" },
 } as const satisfies Readonly<Record<string, IssueEvent>>;
 
 // In the order of `bodies`.
@@ -146,6 +147,16 @@ const specified: Readonly<
     "end-lease",
     "end-lease",
     "end-lease",
+    "held",
+    "end-lease",
+    "end-lease",
+    "end-lease",
+  ],
+  restore: [
+    "end-lease",
+    "end-lease",
+    "end-lease",
+    "held",
     "held",
     "end-lease",
     "end-lease",

@@ -14,7 +14,7 @@ import type {
 } from "../../store.ts";
 import { callTransactionOf } from "./calls.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
-import { appendCommits, readRevision, revisionRows } from "./log.ts";
+import { appendCommits, headRows, readRevision, revisionRows } from "./log.ts";
 import {
   advanceScope,
   checkCatalog,
@@ -55,19 +55,17 @@ export async function openExport(
   let finished = false;
   const rowsAfter = (size: number): Promise<ReadonlyArray<RevisionRow>> =>
     read((tx) =>
-      revisionRows(tx, {
-        after: position,
-        through: cut,
-        limit: size,
-        ...(history ? {} : { of: { kind: "heads" } }),
-      }),
+      history ?
+        revisionRows(tx, { after: position, through: cut, limit: size })
+      : headRows(tx, { afterOrigin: position, through: cut, limit: size }),
     );
   async function* records(): AsyncGenerator<ReadonlyArray<Resource>> {
     let remaining = limit ?? Number.POSITIVE_INFINITY;
     while (remaining > 0) {
       const size = Math.min(BATCH, remaining);
       const rows = await rowsAfter(size);
-      position = rows.at(-1)?.ordinal ?? position;
+      const last = rows.at(-1);
+      position = (history ? last?.ordinal : last?.origin) ?? position;
       count += rows.length;
       remaining -= rows.length;
       if (rows.length > 0) yield rows.map((row) => recordOf(row, cut, history));

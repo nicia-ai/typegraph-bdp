@@ -1,4 +1,9 @@
-import type { Fault, JsonValue, LiveResource } from "../../contracts.ts";
+import type {
+  Fault,
+  JsonValue,
+  LiveResource,
+  Metadata,
+} from "../../contracts.ts";
 import type { TypeRef } from "../../contracts/model.ts";
 import type { Result } from "../../result.ts";
 import type { ComputedView } from "../computed.ts";
@@ -39,6 +44,13 @@ export type RetiresWith = (
   link: Readonly<{ property: string; target: LiveResource }>,
 ) => boolean;
 
+// The body a current-state backup leaves here for a resource of a type, or why
+// it cannot replace what is stored now.
+export type Restore = (
+  body: Metadata,
+  into: Readonly<{ current: LiveResource | undefined; at: string }>,
+) => Result<Metadata, Fault>;
+
 export type PackageExtension = Readonly<{
   computed?: ComputedProperties;
   // By bead type. A refinement keeps its ancestors' invariants as well.
@@ -46,6 +58,8 @@ export type PackageExtension = Readonly<{
   // By bead type, which links take their owner along when their target is
   // retired. A refinement follows its ancestors' links as well.
   retiresWith?: Readonly<Record<string, RetiresWith>>;
+  // By bead type. A refinement is restored by its ancestors' rules as well.
+  restores?: Readonly<Record<string, Restore>>;
   relationshipTags?: RelationshipTags;
 }>;
 

@@ -2006,5 +2006,25 @@
       "durable-object",
       "graph"
     ]
+  },
+  "restore.comment-order": {
+    "file": "test/unit/restore.test.ts",
+    "test": "restoring current state in {name} > keeps comments in the order they were added, edited or not",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "restore.lease": {
+    "file": "test/unit/restore.test.ts",
+    "test": "restoring current state in {name} > keeps an assignment but never the lease that came with it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "restore.references": {
+    "file": "test/unit/restore.test.ts",
+    "test": "restoring current state in {name} > takes records that refer to later ones and to each other",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "restore.repeated-identity": {
+    "file": "test/unit/restore.test.ts",
+    "test": "restoring current state in {name} > refuses a file that holds one identity twice, whatever the policy",
+    "implementations": ["sqlite", "pglite", "postgres"]
   }
 }

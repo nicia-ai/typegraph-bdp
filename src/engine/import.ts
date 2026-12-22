@@ -2,6 +2,7 @@ import {
   type Fault,
   isLive,
   type LiveResource,
+  metadataSchema,
   type Resource,
 } from "../contracts.ts";
 import type { ImportConflict, ImportReport } from "../contracts/transfer.ts";
@@ -77,6 +78,12 @@ export async function planImport(
     record,
   }));
   const rank = source.rank ?? (() => 0);
+  const repeated = history ? undefined : repeatedRecord(numbered);
+  if (repeated !== undefined)
+    return err({
+      code: "invalid-parameter",
+      detail: `Records ${repeated.join(" and ")} hold the same identity`,
+    });
   const units =
     history ?
       commitUnits(numbered)
@@ -133,6 +140,20 @@ export async function planImport(
         },
       });
   }
+}
+
+// The positions of the first two records of one identity.
+function repeatedRecord(
+  numbered: ReadonlyArray<Numbered>,
+): readonly [number, number] | undefined {
+  const seen = new Map<string, number>();
+  for (const { ordinal, record } of numbered) {
+    const key = JSON.stringify([record.id.scope ?? null, record.id.id]);
+    const first = seen.get(key);
+    if (first !== undefined) return [first, ordinal];
+    seen.set(key, ordinal);
+  }
+  return undefined;
 }
 
 const malformed = (detail: string): Result<never, Fault> =>
@@ -241,10 +262,7 @@ async function currentPass(
   for (const item of units.flat()) {
     const { record } = item;
     const { id } = record.id;
-    const planned =
-      accepted.has(id) ?
-        refuse("The file holds this identity twice")
-      : await planRecord(workspace, { record, policy });
+    const planned = await planRecord(workspace, { record, policy });
     if (!planned.ok) {
       const refusal = refusalOf(item, planned.error, [item]);
       if (policy !== "skip") return { kind: "conflicted", refused: [refusal] };
@@ -301,9 +319,11 @@ async function planRecord(
   if (reason !== undefined) return refuse(reason);
   if (!isLive(record))
     return refuse("A current-state backup holds no tombstones");
-  const state = admitted(workspace, record);
-  if (!state.ok) return refuse(state.error.detail ?? state.error.code);
   const prior = await workspace.head(id);
+  const kept = restoredBody(workspace, { record, prior });
+  if (!kept.ok) return refuse(kept.error.detail ?? kept.error.code);
+  const state = admitted(workspace, { ...record, body: kept.value });
+  if (!state.ok) return refuse(state.error.detail ?? state.error.code);
   if (prior !== undefined && !isLive(prior))
     return refuse("The identity is retired here");
   if (prior !== undefined && stateKey(prior) === stateKey(state.value))
@@ -320,6 +340,24 @@ async function planRecord(
       metadata: { [IMPORT_SOURCE]: sourceOf(record) },
     }),
   });
+}
+
+// The body a record leaves here once its type has said what a backup restores.
+function restoredBody(
+  { catalog, facts }: Workspace,
+  input: Readonly<{ record: LiveResource; prior: Resource | undefined }>,
+): Result<LiveResource["body"], Fault> {
+  const { record, prior } = input;
+  const current = prior !== undefined && isLive(prior) ? prior : undefined;
+  const supplied = metadataSchema.safeParse(record.body);
+  if (!supplied.success) return ok(record.body);
+  let body = supplied.data;
+  for (const restore of installedTypeOf(catalog, record)?.restores ?? []) {
+    const kept = restore(body, { current, at: facts.at });
+    if (!kept.ok) return kept;
+    body = kept.value;
+  }
+  return ok(body);
 }
 
 const sourceOf = ({ id, provenance }: Resource) => ({
