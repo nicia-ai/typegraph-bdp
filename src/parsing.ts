@@ -97,12 +97,13 @@ export function parseJson(text: string): Result<unknown, JsonFailure> {
   }
 }
 
-// The path of the first object member whose name repeats an earlier one after
-// escape decoding. `JSON.parse` would keep the last and hide the conflict. The
-// text must already have parsed.
-export function duplicateMember(
+// The path of every object member whose name repeats an earlier one after escape
+// decoding. `JSON.parse` would keep the last and hide the conflict. The text
+// must already have parsed.
+export function duplicateMembers(
   text: string,
-): ReadonlyArray<string> | undefined {
+): ReadonlyArray<ReadonlyArray<string>> {
+  const repeated: ReadonlyArray<string>[] = [];
   const open: { names: Set<string> | undefined; at: string }[] = [];
   for (const { 0: token, 1: colon } of text.matchAll(
     /"(?:[^"\\]|\\.)*"(?=(\s*:)?)|[[\]{},]/gu,
@@ -117,11 +118,11 @@ export function duplicateMember(
     } else if (container?.names !== undefined && colon !== undefined) {
       const name = String(JSON.parse(token));
       container.at = name;
-      if (container.names.has(name)) return open.map(({ at }) => at);
+      if (container.names.has(name)) repeated.push(open.map(({ at }) => at));
       container.names.add(name);
     }
   }
-  return undefined;
+  return repeated;
 }
 
 export function parseJsonWith<S extends z.ZodType>(

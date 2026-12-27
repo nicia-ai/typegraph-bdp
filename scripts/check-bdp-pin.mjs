@@ -99,14 +99,16 @@ function readPinned(directory, { commit, files }) {
 // publishes: an intrinsic or one of its features, or an operation.
 function checkRequirements({ ledger, registry, profiles, catalog }) {
   const published = new Set([
-    ...catalog.basis.map((name) => `basis:${name}`),
+    ...catalog.intrinsics.map((name) => `intrinsic:${name}`),
     ...catalog.operations.map((name) => `operation:${name}`),
   ]);
   const named = [
     ...Object.values(profiles).flatMap(({ capabilities, operations }) => [
-      ...Object.entries(capabilities.basis).flatMap(([name, features]) => [
-        `basis:${name}`,
-        ...Object.keys(features).map((feature) => `basis:${name}.${feature}`),
+      ...Object.entries(capabilities.intrinsics).flatMap(([name, features]) => [
+        `intrinsic:${name}`,
+        ...Object.keys(features).map(
+          (feature) => `intrinsic:${name}.${feature}`,
+        ),
       ]),
       ...operations.map((name) => `operation:${name}`),
     ]),
@@ -115,7 +117,7 @@ function checkRequirements({ ledger, registry, profiles, catalog }) {
       ...Object.values(registry).flatMap((entry) => entry.requires ?? []),
     ]
       .flatMap((terms) => terms.split("|"))
-      .filter((term) => /^(?:basis|operation):/.test(term)),
+      .filter((term) => /^(?:intrinsic|operation):/.test(term)),
   ];
   assert.deepEqual(
     [...new Set(named)].filter((term) => !published.has(term)),

@@ -14,16 +14,18 @@ import { createPgliteStore } from "../../src/adapters/typegraph/pglite.ts";
 import { createPostgresStore } from "../../src/adapters/typegraph/postgres.ts";
 import { createSqliteStore } from "../../src/adapters/typegraph/sqlite.ts";
 import {
-  defaultPageLimit,
+  type LiveResource,
   type PageLimit,
   pageLimitSchema,
 } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
+import { windowOf } from "../../src/http/query.ts";
 import { requireDefined, type Result } from "../../src/result.ts";
+import type { BdpStore } from "../../src/store.ts";
 import { type Implementation, readProfiles } from "./conformance-model.ts";
 
 // Store reads as the handler would ask them: a full page unless a limit is named.
-export const fullPage = { limit: defaultPageLimit } as const;
+export const fullPage = { limit: windowOf(undefined) } as const;
 export const limitOf = (count: number): PageLimit =>
   pageLimitSchema.parse(count);
 
@@ -211,3 +213,9 @@ export const storageEngines: ReadonlyArray<StorageEngine> = [
   pglite,
   ...(postgresDatabases === undefined ? [] : [postgres(postgresDatabases)]),
 ];
+
+// Every current resource, descriptors excepted.
+export const everyResource = async (
+  store: Pick<BdpStore, "list">,
+): Promise<ReadonlyArray<LiveResource>> =>
+  success(await store.list({ includeSystem: false })).items;

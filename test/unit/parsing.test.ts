@@ -11,7 +11,7 @@ import {
   UpstreamError,
 } from "../../src/errors.ts";
 import {
-  duplicateMember,
+  duplicateMembers,
   nestsTooDeep,
   parseJson,
   parseJsonWith,
@@ -150,12 +150,11 @@ describe("boundary parsing and errors", () => {
               text,
             );
           const text = JSON.stringify(record);
-          expect(duplicateMember(wrap(text))).toBeUndefined();
+          expect(duplicateMembers(wrap(text))).toStrictEqual([]);
           const spelled = escape ? escaped(name) : JSON.stringify(name);
           const repeated = `${text.slice(0, -1)},${spelled}${gap}:0}`;
-          expect(duplicateMember(wrap(repeated))).toStrictEqual([
-            ...path.flatMap((key) => [`k${key}`, "1"]),
-            name,
+          expect(duplicateMembers(wrap(repeated))).toStrictEqual([
+            [...path.flatMap((key) => [`k${key}`, "1"]), name],
           ]);
         },
       ),

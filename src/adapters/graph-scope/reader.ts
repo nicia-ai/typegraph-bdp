@@ -1,7 +1,6 @@
 import type { LiveResource } from "../../contracts.ts";
 import { compareCodePoints } from "../../domain/compare.ts";
-import type { Origin } from "../../domain/computed.ts";
-import { typeKey } from "../../domain/packages/relationships.ts";
+import { typeKey } from "../../domain/packages/schemas.ts";
 import { byId } from "../../domain/sort.ts";
 import type { ScopeReader } from "../../engine/workspace.ts";
 import { requireDefined } from "../../result.ts";
@@ -108,18 +107,17 @@ async function readSection(
   return rows.map((row) => edgeRecord(type, row));
 }
 
-// Up to `want` resources of one kind with keys above `after`, or all of them.
+// Up to `want` resources of one kind, or all of them.
 async function readGroup(
   tx: GraphTransaction,
   { sections }: Group,
-  input: Readonly<{ after: string; want: number }>,
+  want = Number.POSITIVE_INFINITY,
 ): Promise<ReadonlyArray<LiveResource>> {
-  const { want } = input;
   const limit = Number.isFinite(want) ? BATCH_SIZE : SCAN_BATCH_SIZE;
   const resources: LiveResource[] = [];
   for (const section of sections) {
     let found = 0;
-    for (let { after } = input; ;) {
+    for (let after = ""; ;) {
       const batch = await readSection(tx, section, { after, limit });
       for (const { resource } of batch)
         if (resource !== undefined) {
@@ -133,23 +131,16 @@ async function readGroup(
   return resources.toSorted(byId).slice(0, want);
 }
 
-export async function listAfter(
+// The first `limit` resources in ID order, or all of them.
+export async function listFirst(
   tx: GraphTransaction,
   { groups }: Layout,
-  { after, limit }: Readonly<{ after: string; limit: number }>,
+  limit = Number.POSITIVE_INFINITY,
 ): Promise<ReadonlyArray<LiveResource>> {
   const found: LiveResource[] = [];
   for (const group of groups) {
     if (found.length >= limit) break;
-    const { prefix } = group;
-    const inside = after.startsWith(prefix);
-    if (!inside && compareCodePoints(after, prefix) > 0) continue;
-    found.push(
-      ...(await readGroup(tx, group, {
-        after: inside ? after.slice(prefix.length) : "",
-        want: limit - found.length,
-      })),
-    );
+    found.push(...(await readGroup(tx, group, limit - found.length)));
   }
   return found;
 }
@@ -193,12 +184,7 @@ export function readerOf(tx: GraphTransaction, layout: Layout): ScopeReader {
         types === undefined ||
         types.has(typeKey({ type: group.kind, authority: layout.authority }))
       )
-        found.push(
-          ...(await readGroup(tx, group, {
-            after: "",
-            want: Number.POSITIVE_INFINITY,
-          })),
-        );
+        found.push(...(await readGroup(tx, group)));
     return found;
   };
   return {
@@ -231,10 +217,7 @@ export function readerOf(tx: GraphTransaction, layout: Layout): ScopeReader {
           .toSorted((left, right) =>
             compareCodePoints(left.createdAt ?? "", right.createdAt ?? ""),
           )
-          .map(({ id }, order): readonly [string, Origin] => [
-            id.id,
-            { order, provenance: () => undefined },
-          ]),
+          .map(({ id }, order) => [id.id, order] as const),
       ),
   };
 }

@@ -1,4 +1,5 @@
 import type { HostPackage } from "../../engine/implementation.ts";
+import documents from "../documents.json" with { type: "json" };
 import {
   createReference,
   createRequires,
@@ -29,6 +30,7 @@ import { memoryRules, memoryWrites } from "./writes.ts";
 export const memoryPackage: HostPackage = {
   ...memoryRules,
   distribution: MEMORY_PACKAGE,
+  document: documents.memory,
   operations: {
     createReference,
     supersedeMemory,

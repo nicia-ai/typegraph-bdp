@@ -37,7 +37,7 @@ const SAMPLE = {
 } as const;
 
 // A scope of this provider's own takes any type name under any ID.
-const INFORMAL: Pick<ConformanceScope, "note" | "idOf"> = {
+const AD_HOC: Pick<ConformanceScope, "note" | "idOf"> = {
   note: { type: SAMPLE.type },
   idOf: (name) => name,
 };
@@ -84,7 +84,7 @@ function scopeOf(
     reportFault: reportToConsole,
   });
   return {
-    ...INFORMAL,
+    ...AD_HOC,
     ...records,
     base: BASE_URL,
     profile: profiles[implementation],
@@ -163,7 +163,7 @@ function durableObjectHarness(): Harness {
       const { endpoint } = store;
       const send = storeClient(runtime.fetch, store);
       const scope: ConformanceScope = {
-        ...INFORMAL,
+        ...AD_HOC,
         base: endpoint,
         profile: profiles["durable-object"],
         sample: SAMPLE,

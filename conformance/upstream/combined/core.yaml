@@ -1,9 +1,9 @@
 package: core
 version: 0.2.3
-authority: urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core
+authority: urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:core
 imports:
   model:
-    authority: urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model
+    authority: urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:model
     version: 0.2.3
 beadTypes:
   Alias:
@@ -128,7 +128,7 @@ beadSchemas:
       is-type:
         properties:
           type:
-            type: model.TypeRef
+            type: model.TypeTest
           match:
             anyOf:
             - const: exact
@@ -247,6 +247,9 @@ beadSchemas:
         optional: true
   DeleteLimits:
     properties:
+      ifAffected:
+        type: bool
+        optional: true
       ifRevision:
         type: bool
         optional: true
@@ -255,6 +258,9 @@ beadSchemas:
         optional: true
   DeleteResult:
     properties:
+      affectedToken:
+        type: string
+        optional: true
       affected:
         type: array
         items:
@@ -368,6 +374,24 @@ beadSchemas:
       previousRevision:
         type: model.Rev
         optional: true
+      creation:
+        type: CreationEvidence
+        optional: true
+      message:
+        type: string
+        optional: true
+      metadata:
+        type: model.Metadata
+        optional: true
+  CreationEvidence:
+    properties:
+      principals:
+        type: array
+        items:
+          type: Principal
+      committedAt:
+        type: Timestamp
+        optional: true
       message:
         type: string
         optional: true
@@ -420,6 +444,16 @@ beadSchemas:
       instance:
         type: model.AbsoluteUri
         optional: true
+      partialReport:
+        type: ImportReport
+        optional: true
+      offendingRecord:
+        type: model.integer
+        optional: true
+        $metadata:
+          jsonschema:
+            minimum: 1
+        minimum: 1
     additionalProperties:
       type: any
   ProblemCode:
@@ -443,8 +477,11 @@ beadSchemas:
     - const: capability-not-supported
     - const: temporarily-unavailable
     - const: not-acceptable
+    - const: unsupported-version
     - const: committed-result-unavailable
     - const: upstream-failure
+    - const: outcome-unknown
+    - const: method-not-allowed
   ServiceDescriptor:
     properties:
       version:
@@ -469,8 +506,6 @@ beadSchemas:
       metadata:
         type: model.Metadata
         optional: true
-      links:
-        type: ServiceLinks
   Authentication:
     properties:
       methods:
@@ -529,20 +564,16 @@ beadSchemas:
         type: model.SemVer
       spec:
         type: AbsoluteHttpUrl
-  ServiceLinks:
-    properties:
-      serviceMeta:
-        type: AbsoluteHttpUrl
-      serviceDoc:
-        type: AbsoluteHttpUrl
-        optional: true
-      changes:
-        type: AbsoluteHttpUrl
-        optional: true
   Cursor:
     type: string
   Ordinal:
     type: model.integer
+  Epoch:
+    $metadata:
+      jsonschema:
+        pattern: ^[A-Za-z0-9_-]{1,128}$
+    pattern: ^[A-Za-z0-9_-]{1,128}$
+    type: string
   ChangeEvent:
     anyOf:
     - type: Created
@@ -552,6 +583,8 @@ beadSchemas:
     - type: CallLeave
   ChangeEnvelope:
     properties:
+      epoch:
+        type: Epoch
       ordinal:
         type: Ordinal
       at:
@@ -606,6 +639,8 @@ beadSchemas:
             type: Resource
       patch:
         properties:
+          base:
+            type: model.Rev
           patch:
             type: JsonPatch
           provenance:
@@ -634,6 +669,9 @@ beadSchemas:
       type: JsonPatchOp
   Request:
     properties:
+      outputFormat:
+        type: model.TransferFormat
+        optional: true
       arguments:
         properties: {}
         additionalProperties:
@@ -761,6 +799,8 @@ beadSchemas:
   CallEnter:
     refines: ChangeEnvelope
     properties:
+      outputFormat:
+        type: model.TransferFormat
       operation:
         type: ref
         arguments:
@@ -768,6 +808,8 @@ beadSchemas:
   CallLeave:
     refines: ChangeEnvelope
     properties:
+      outputFormat:
+        type: model.TransferFormat
       streamed:
         type: bool
         optional: true
@@ -787,8 +829,14 @@ beadSchemas:
       history:
         type: bool
         optional: true
+      changeEpoch:
+        type: Epoch
+        optional: true
       changeOrdinal:
         type: Ordinal
+        optional: true
+      metadata:
+        type: model.Metadata
         optional: true
   ExportRecord:
     anyOf:
@@ -801,6 +849,9 @@ beadSchemas:
         const: export-end
       count:
         type: model.integer
+      metadata:
+        type: model.Metadata
+        optional: true
   ImportPolicy:
     anyOf:
     - const: fail
@@ -820,6 +871,23 @@ beadSchemas:
         optional: true
       reason:
         type: string
+  ImportProgress:
+    properties:
+      receivedThrough:
+        type: model.integer
+        $metadata:
+          jsonschema:
+            minimum: 1
+        minimum: 1
+      acceptedThrough:
+        type: model.integer
+        optional: true
+        $metadata:
+          jsonschema:
+            minimum: 0
+        minimum: 0
+      next:
+        type: model.AbsoluteUri
   ImportReport:
     properties:
       imported:
@@ -868,12 +936,19 @@ beadSchemas:
       acceptedThrough:
         type: Ordinal
         optional: true
+        $metadata:
+          jsonschema:
+            minimum: 0
+        minimum: 0
   Capabilities:
     properties:
       scope:
         type: ScopeCapabilities
-      basis:
-        type: BasisCapabilities
+      intrinsics:
+        type: IntrinsicCapabilities
+      pages:
+        type: PageCapabilities
+        optional: true
       requestMetadata:
         type: array
         items:
@@ -894,6 +969,11 @@ beadSchemas:
         type: RevisionModel
       idModel:
         type: IdModel
+      provenance:
+        type: bool
+      adHoc:
+        type: bool
+        optional: true
       aliases:
         type: AliasCaps
         optional: true
@@ -902,10 +982,27 @@ beadSchemas:
       maxLimit:
         type: model.integer
         optional: true
-  BasisCapabilities:
+  PageCapabilities:
+    properties:
+      maxPageSize:
+        type: model.integer
+        $metadata:
+          jsonschema:
+            minimum: 1
+        minimum: 1
+      minLifetimeSeconds:
+        type: model.integer
+        $metadata:
+          jsonschema:
+            minimum: 1
+        minimum: 1
+  IntrinsicCapabilities:
     properties:
       show:
-        properties: {}
+        properties:
+          expand:
+            type: bool
+            optional: true
       list:
         type: ReadLimits
       revisions:
@@ -938,6 +1035,29 @@ beadSchemas:
           atomic:
             type: bool
             optional: true
+          maxRecords:
+            type: model.integer
+            optional: true
+            $metadata:
+              jsonschema:
+                minimum: 1
+            minimum: 1
+          maxBytes:
+            type: model.integer
+            optional: true
+            $metadata:
+              jsonschema:
+                minimum: 1
+            minimum: 1
+          segmented:
+            properties:
+              minLifetimeSeconds:
+                type: model.integer
+                $metadata:
+                  jsonschema:
+                    minimum: 1
+                minimum: 1
+            optional: true
         optional: true
       call:
         properties: {}
@@ -949,6 +1069,10 @@ operations:
         type: ref
         arguments:
         - type: any
+        $metadata:
+          extern.cli:
+            flag: target
+            positional: 0
       select:
         type: selector
         optional: true
@@ -978,6 +1102,14 @@ operations:
         $metadata:
           extern.cli:
             flag: select
+      includeSystem:
+        type: bool
+        optional: true
+        default: false
+        $metadata:
+          description: Include visible system resources alongside ordinary resources.
+          extern.cli:
+            flag: include-system
     success:
       type: sequence
       items:
@@ -986,6 +1118,71 @@ operations:
     idempotent: true
     limits:
       type: ListLimits
+  types:
+    parameters: {}
+    success:
+      type: sequence
+      items:
+        type: rep
+        arguments:
+        - type: model.GraphType
+    safe: true
+    idempotent: true
+  operations:
+    parameters: {}
+    success:
+      type: sequence
+      items:
+        type: rep
+        arguments:
+        - type: model.Operation
+    safe: true
+    idempotent: true
+  revisions:
+    parameters:
+      target:
+        type: unpinned
+        arguments:
+        - type: any
+      after:
+        type: Cursor
+        optional: true
+      limit:
+        type: model.integer
+        optional: true
+    success:
+      type: sequence
+      items:
+        type: Resource
+    safe: true
+    idempotent: true
+  changes:
+    parameters:
+      epoch:
+        type: Epoch
+        optional: true
+      after:
+        type: Ordinal
+        optional: true
+      limit:
+        type: model.integer
+        optional: true
+    success:
+      type: stream
+      items:
+        type: ChangeEvent
+    safe: true
+    idempotent: true
+  invoke:
+    parameters:
+      target:
+        type: unpinned
+        arguments:
+        - type: model.Operation
+      request:
+        type: Request
+    success:
+      type: Reply
   export:
     parameters:
       history:
@@ -1039,6 +1236,10 @@ operations:
         type: unpinned
         arguments:
         - type: any
+        $metadata:
+          extern.cli:
+            flag: target
+            positional: 0
       type:
         anyOf:
         - type: model.PathString
@@ -1086,6 +1287,10 @@ operations:
         type: unpinned
         arguments:
         - type: any
+        $metadata:
+          extern.cli:
+            flag: target
+            positional: 0
       ifRevision:
         type: model.Rev
         optional: true
@@ -1098,9 +1303,15 @@ operations:
       cascade:
         type: bool
         optional: true
+      ifAffected:
+        type: string
+        optional: true
       dryRun:
         type: bool
         optional: true
+        $metadata:
+          extern.cli:
+            default: true
     success:
       type: DeleteResult
     limits:

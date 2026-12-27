@@ -10,16 +10,16 @@ import {
 } from "../../src/contracts.ts";
 import {
   type BeadSchema,
-  beadSchemaSchema,
   type RecordSchema,
 } from "../../src/contracts/model.ts";
 import { withMember } from "../../src/domain/json.ts";
 import {
-  BODY_PROPERTY,
   escapeInline,
-  renderDocument,
+  renderResource,
   renderResourceRow,
+  renderValue,
 } from "../../src/domain/markdown.ts";
+import type { Schemas } from "../../src/domain/packages/schemas.ts";
 import { presentSuccess } from "../../src/domain/presentation.ts";
 import { localUrl, referenceUrl } from "../../src/domain/resource-url.ts";
 import { requireDefined } from "../../src/result.ts";
@@ -28,14 +28,20 @@ import { frontMatterOf, jsonOf } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
 
 const BASE = "https://bdp.example/scopes/s/";
-const relationships = (): RecordSchema => ({
-  kind: "record",
-  open: false,
-  properties: [
-    { name: "target", type: { kind: "ref" }, required: true },
-    { name: "why", type: { kind: "scalar", of: "string" }, required: false },
-  ],
-});
+const schemas: Schemas = {
+  named: ({ id }) => {
+    throw new TypeError(`Nothing is named ${id.memberName}`);
+  },
+  link: () => ({
+    kind: "record",
+    open: false,
+    properties: [
+      { name: "target", type: { kind: "ref" }, required: true },
+      { name: "why", type: { kind: "scalar", of: "string" }, required: false },
+    ],
+  }),
+  body: () => undefined,
+};
 const TEXT = { kind: "scalar", of: "string" } as const;
 const record = (
   presentation: Partial<RecordSchema>,
@@ -51,42 +57,41 @@ const record = (
   properties,
   ...presentation,
 });
-const document = (schema: BeadSchema, value: JsonValue, envelope?: Metadata) =>
-  renderDocument({
-    schema,
-    value,
-    base: BASE,
-    relationships,
-    ...(envelope === undefined ? {} : { envelope }),
-  });
-const rendered = (...args: Parameters<typeof document>): string =>
-  requireDefined(document(...args), "A value Markdown cannot hold");
+const rendered = (schema: BeadSchema, value: JsonValue): string =>
+  renderValue({ schema, value, base: BASE, schemas });
+const resourceView = (schema: RecordSchema, representation: Metadata): string =>
+  renderResource({ record: schema, representation, base: BASE, schemas });
 
-// Reads a document as Model says to: the front matter, with everything after
-// it put back where the pointer says.
+const controlSchema = z.looseObject({
+  $bdp: z
+    .looseObject({
+      bodyProperty: z.string().optional(),
+      bodyOmitted: z.boolean().optional(),
+      body: jsonValueSchema.optional(),
+      fields: metadataSchema.default({}),
+    })
+    .default({ fields: {} }),
+});
+
+// Reads a resource's document as Model says to: the envelope from the control
+// mapping, and the body from everything beside it and after it.
 function reconstructed(text: string): unknown {
   const [whole = "", json = ""] = /^---\n(.*?)\n---\n/su.exec(text) ?? [];
-  const { [BODY_PROPERTY]: pointer, ...value } = jsonOf(
-    json,
-    z.record(z.string(), jsonValueSchema),
-  );
-  if (typeof pointer !== "string") return value;
-  const path = pointer
-    .slice(1)
-    .split("/")
-    .map((name) => name.replaceAll("~1", "/").replaceAll("~0", "~"));
-  const restore = (
-    parent: Metadata,
-    [name = "", ...rest]: string[],
-  ): Metadata =>
-    withMember(
-      parent,
-      name,
-      rest.length === 0 ?
-        text.slice(whole.length)
-      : restore(metadataSchema.parse(parent[name]), rest),
-    );
-  return restore(value, path);
+  const { $bdp, type, ...inline } = jsonOf(json, controlSchema);
+  const { bodyProperty, bodyOmitted, body, fields, ...envelope } = $bdp;
+  const members = metadataSchema.parse({ ...inline, ...fields });
+  return {
+    ...envelope,
+    type,
+    ...(bodyOmitted === true ? {}
+    : body !== undefined ? { body }
+    : {
+        body:
+          bodyProperty === undefined ? members : (
+            withMember(members, bodyProperty, text.slice(whole.length))
+          ),
+      }),
+  };
 }
 
 describe("the Markdown view of a body", () => {
@@ -98,34 +103,51 @@ describe("the Markdown view of a body", () => {
       title: "T",
     });
     expect(text).toBe(
-      `---\n${JSON.stringify({ [BODY_PROPERTY]: "/notes", count: 2, title: "T" }, undefined, 2)}\n---\n${notes}`,
+      `---\n${JSON.stringify({ count: 2, title: "T", $bdp: { bodyProperty: "notes" } }, undefined, 2)}\n---\n${notes}`,
     );
   });
 
-  it("keeps the envelope of a resource around its extracted body", () => {
-    const envelope = { id: { id: "a", rev: "r" }, body: { notes: "N" } };
-    const text = rendered(record({ body: "notes" }), envelope.body, envelope);
+  it("puts a resource's body members on top and its envelope under the control mapping", () => {
+    const representation = {
+      id: { id: "a", rev: "r" },
+      type: "note",
+      body: { notes: "N", count: 1 },
+    };
+    const text = resourceView(record({ body: "notes" }), representation);
     expect(frontMatterOf(text)).toStrictEqual({
-      [BODY_PROPERTY]: "/body/notes",
-      id: envelope.id,
-      body: {},
+      type: "note",
+      count: 1,
+      $bdp: { id: representation.id, bodyProperty: "notes" },
     });
-    expect(reconstructed(text)).toStrictEqual(envelope);
+    expect(reconstructed(text)).toStrictEqual(representation);
   });
 
-  it("gives back any value it was given, whatever its names and body", () => {
+  it("tells a body left out from one that is no record", () => {
+    const envelope = { id: { id: "a" }, type: "note" };
+    for (const representation of [
+      envelope,
+      { ...envelope, body: null, retired: true },
+      { ...envelope, body: [1] },
+      { ...envelope, body: { type: "mine", $bdp: 1 } },
+    ])
+      expect(
+        reconstructed(resourceView(record({}), representation)),
+      ).toStrictEqual(representation);
+  });
+
+  it("gives back any resource it was given, whatever its names and body", () => {
     fc.assert(
       fc.property(
-        // Names built from what a JSON Pointer escapes, and arbitrary ones.
+        // Names front matter reserves, and arbitrary ones.
         fc.oneof(
-          fc.string({
-            unit: fc.constantFrom("~", "/", "0", "1"),
-            minLength: 1,
-          }),
+          fc.constantFrom("type", "$bdp", "fields", "body", "id"),
           fc.string({ minLength: 1 }).filter((name) => name !== "__proto__"),
         ),
         fc.string(),
-        fc.dictionary(fc.string(), fc.jsonValue()),
+        fc.dictionary(
+          fc.string().filter((name) => name !== "__proto__"),
+          fc.jsonValue(),
+        ),
         (name, body, others) => {
           const value = metadataSchema.parse(
             jsonOf(JSON.stringify({ ...others, [name]: body }), z.unknown()),
@@ -133,9 +155,9 @@ describe("the Markdown view of a body", () => {
           const schema = record({ body: name }, [
             { name, type: TEXT, required: true },
           ]);
-          const envelope = { id: { id: "a" }, body: value };
-          expect(reconstructed(rendered(schema, value, envelope))).toEqual(
-            envelope,
+          const representation = { id: { id: "a" }, type: "note", body: value };
+          expect(reconstructed(resourceView(schema, representation))).toEqual(
+            representation,
           );
         },
       ),
@@ -161,10 +183,6 @@ describe("the Markdown view of a body", () => {
     );
   });
 
-  it("refuses a value whose own member would read as the pointer", () => {
-    expect(document(record({}), { [BODY_PROPERTY]: "mine" })).toBeUndefined();
-  });
-
   it("lists rows by their list fields, linking a representation's title", () => {
     const schema = record({
       title: "title",
@@ -180,7 +198,7 @@ describe("the Markdown view of a body", () => {
           owner: { id: "p", scope: "urn:elsewhere" },
         },
         base: BASE,
-        relationships,
+        schemas,
       }),
     ).toBe(`[Ship \\[it\\]](${BASE}a/%2D/b) · count: 3 · owner: p`);
     expect(
@@ -189,7 +207,7 @@ describe("the Markdown view of a body", () => {
         id: "plain",
         body: {},
         base: BASE,
-        relationships,
+        schemas,
       }),
     ).toBe(`[plain](${BASE}plain) · {}`);
   });
@@ -206,7 +224,7 @@ describe("the Markdown view of a body", () => {
             kind: "array",
             element: {
               kind: "link",
-              relationship: { type: "R" },
+              relationship: { authority: "urn:x", memberName: "R" },
               compact: false,
             },
           },
@@ -232,19 +250,11 @@ describe("the Markdown view of a body", () => {
       },
       { id: { id: "n" }, type: "note", body: { a: 1 } },
     ];
-    const schema = beadSchemaSchema.parse({
+    const schema: BeadSchema = {
       kind: "array",
-      element: {
-        kind: "record",
-        open: true,
-        properties: ["id", "type", "body"].map((name) => ({
-          name,
-          type: { kind: "any" },
-          required: true,
-        })),
-      },
-    });
-    const text = presentSuccess({ catalog, base: BASE }, schema, value) ?? "";
+      element: { kind: "rep", body: { kind: "any" } },
+    };
+    const text = presentSuccess({ catalog, base: BASE }, schema, value);
     expect(frontMatterOf(text)).toStrictEqual(value);
     expect(text).toContain(
       `\n---\n\n- [T](${BASE}t) · state: open\n- [n](${BASE}n) · a: 1\n`,

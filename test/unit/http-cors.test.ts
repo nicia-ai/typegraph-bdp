@@ -24,6 +24,8 @@ const browserOrigin = "https://reader.example";
 const LOOPBACK = "http://127.0.0.1/";
 // Fetch-spec CORS-safelisted names, which need no allow or expose entry, and
 // forbidden request headers, which a browser sets itself.
+// Browsers set these themselves, and let no page do so.
+const FORBIDDEN_REQUEST_HEADERS = ["transfer-encoding"];
 const SAFELISTED_REQUEST_HEADERS = [
   "accept",
   "content-language",
@@ -77,7 +79,7 @@ function crossOrigin(headers: Headers) {
 const expectedCrossOrigin = {
   allowOrigin: "*",
   expose: CORS_RESPONSE_HEADERS.join(", "),
-  vary: "Accept",
+  vary: "Accept, BDP-Version, BDP-Request-Metadata",
 };
 
 function sourceFiles(dir: string): string[] {
@@ -219,12 +221,17 @@ describe("BDP HTTP cross-origin access", () => {
 
   it("allows every request header the server reads and exposes every response header it sets", () => {
     const allowed = new Set(
-      [...CORS_REQUEST_HEADERS, ...SAFELISTED_REQUEST_HEADERS].map((name) =>
-        name.toLowerCase(),
-      ),
+      [
+        ...CORS_REQUEST_HEADERS,
+        ...SAFELISTED_REQUEST_HEADERS,
+        ...FORBIDDEN_REQUEST_HEADERS,
+      ].map((name) => name.toLowerCase()),
     );
     const read = headerNames(/headers\s*\.\s*(?:get|has)\(\s*"([^"]+)"/g);
-    const unlisted = [...read].filter(([name]) => !allowed.has(name));
+    const unlisted = [...read].filter(
+      ([name]) =>
+        !allowed.has(name) && !TRANSPORT_RESPONSE_HEADERS.includes(name),
+    );
     expect(read.size).toBeGreaterThan(5);
     expect(
       unlisted,

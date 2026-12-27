@@ -17,6 +17,7 @@ import {
   queryExprSchema,
   sortKeySchema,
 } from "./conditions.ts";
+import { transferFormatSchema } from "./model.ts";
 
 // The records a Call carries, and the arguments of the operations every
 // versioned scope installs.
@@ -31,6 +32,7 @@ export type IdempotencyKey = z.infer<typeof idempotencyKeySchema>;
 
 export const callRequestSchema = z
   .strictObject({
+    outputFormat: transferFormatSchema.optional(),
     arguments: metadataSchema,
     causedBy: z.string().optional(),
     calledBy: z.string().optional(),
@@ -156,6 +158,8 @@ export const deleteArgumentsSchema = z
     target: targetSchema,
     ifRevision: revisionSchema.optional(),
     precondition: filterSchema.optional(),
+    // The impact token of the preview this delete was confirmed against.
+    ifAffected: z.string().optional(),
     cascade: z.boolean().optional(),
     dryRun: z.boolean().optional(),
   })
@@ -168,6 +172,20 @@ export const listArgumentsSchema = z
     where: filterSchema.optional(),
     sort: z.array(sortKeySchema).readonly().optional(),
     limit: z.int().nonnegative().optional(),
+    select: selectorSchema.optional(),
+    includeSystem: z.boolean().optional(),
+  })
+  .readonly();
+
+export const showArgumentsSchema = z
+  .strictObject({
+    target: z
+      .strictObject({
+        scope: z.null({ error: "Show cannot leave its scope" }).optional(),
+        id: resourceIdSchema,
+        rev: revisionSchema.optional(),
+      })
+      .readonly(),
     select: selectorSchema.optional(),
   })
   .readonly();

@@ -3,10 +3,11 @@ import {
   type Metadata,
   resourceRefSchema,
 } from "../contracts.ts";
-import type { BeadSchema, RecordSchema, TypeRef } from "../contracts/model.ts";
+import type { BeadSchema, RecordSchema } from "../contracts/model.ts";
 import { assertNever } from "../result.ts";
 import { compareCodePoints } from "./compare.ts";
 import { isJsonArray, isJsonObject, memberOf } from "./json.ts";
+import { resolved, type Schemas } from "./packages/schemas.ts";
 import { localUrl, referenceUrl } from "./resource-url.ts";
 
 // The Model package's read-only Markdown view of a value, selected and labeled
@@ -15,7 +16,7 @@ import { localUrl, referenceUrl } from "./resource-url.ts";
 export type Rendering = Readonly<{
   // The public service base every local link resolves against.
   base: string;
-  relationships: (type: TypeRef) => RecordSchema;
+  schemas: Schemas;
 }>;
 
 type Field = Readonly<{ name: string; value: JsonValue; schema: BeadSchema }>;
@@ -49,18 +50,21 @@ function linkTo(value: JsonValue, { base }: Rendering): string | undefined {
 
 // The record a schema shows a value as, or the reference it stands for.
 function shapeOf(
-  schema: BeadSchema,
+  declared: BeadSchema,
   value: JsonValue,
   rendering: Rendering,
 ): BeadSchema {
+  const schema = resolved(rendering.schemas, declared);
   switch (schema.kind) {
     case "link":
       return schema.compact ?
           { kind: "ref" }
-        : rendering.relationships(schema.relationship);
+        : rendering.schemas.link(schema.relationship);
     case "d-u": {
       const kind = memberOf(value, "kind");
-      const payload = schema.arms.find(({ tag }) => tag === kind)?.payload;
+      const arm = schema.arms.find(({ tag }) => tag === kind)?.payload;
+      const payload =
+        arm === undefined ? undefined : resolved(rendering.schemas, arm);
       const properties =
         payload?.kind === "record" ? payload.properties : undefined;
       return {
@@ -74,7 +78,7 @@ function shapeOf(
     }
     case "union": {
       const [only, other] = schema.options.filter((option) =>
-        couldHold(option, value),
+        couldHold(resolved(rendering.schemas, option), value),
       );
       return only === undefined || other !== undefined ?
           ANY
@@ -85,6 +89,7 @@ function shapeOf(
     case "scalar":
     case "json-type":
     case "record":
+    case "rep":
     case "ref":
     case "array":
     case "set":
@@ -96,7 +101,10 @@ function shapeOf(
   }
 }
 
-function couldHold(schema: BeadSchema, value: JsonValue): boolean {
+function couldHold(
+  schema: ReturnType<typeof resolved>,
+  value: JsonValue,
+): boolean {
   switch (schema.kind) {
     case "record":
       return (
@@ -108,6 +116,7 @@ function couldHold(schema: BeadSchema, value: JsonValue): boolean {
     case "d-u":
       return schema.arms.some(({ tag }) => tag === memberOf(value, "kind"));
     case "ref":
+    case "rep":
     case "link":
       return isJsonObject(value) && typeof value["id"] === "string";
     case "array":
@@ -196,36 +205,103 @@ function listFields(
   );
 }
 
-// The name front matter gives to the pointer locating an extracted body.
-export const BODY_PROPERTY = "bdp.body-property";
+// The mapping front matter keeps apart from the data: what a reader needs to
+// put the original value back together.
+const CONTROL = "$bdp";
+const TYPE = "type";
+const RESERVED: ReadonlySet<string> = new Set([TYPE, CONTROL]);
 
-const pointerTo = (path: ReadonlyArray<string>): string =>
-  path
-    .map((name) => `/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`)
-    .join("");
+// A record whose one body property is moved out of its front matter, to stand
+// verbatim after it. Without that property there is nothing after it.
+export function withVerbatimBody(value: Metadata, property: string): string {
+  const { [property]: body, ...inline } = value;
+  return typeof body === "string" ?
+      `${frontMatter({ ...inline, [CONTROL]: { bodyProperty: property } })}${body}`
+    : frontMatter(value);
+}
 
-// One HTTP Markdown document: the whole selected value as front matter, then
-// either a record's one visible string body, verbatim, or a summary that
-// carries no data the front matter lacks. A resource keeps its envelope, so
-// its body sits under `body`. Undefined when the value already uses the
-// pointer's name, since a reader would take that member for the pointer.
-export function renderDocument(
+// One record as a document: its fields as front matter, then either its one
+// visible string body, verbatim, or a summary holding nothing new.
+function documentOf(
   input: Readonly<{
-    schema: BeadSchema;
-    value: JsonValue;
-    envelope?: Metadata;
+    record: RecordSchema | undefined;
+    value: Metadata;
+    // The members that stand beside the record's own, and under `$bdp`.
+    head: Metadata;
+    control: Metadata;
   }> &
     Rendering,
-): string | undefined {
-  const { schema, value, envelope } = input;
-  const whole = envelope ?? value;
-  if (isJsonObject(whole) && Object.hasOwn(whole, BODY_PROPERTY))
-    return undefined;
+): string {
+  const { record, value, head } = input;
+  const body = textAt(record?.body, value);
+  const inline =
+    body === undefined ? value : (
+      Object.fromEntries(
+        Object.entries(value).filter(([name]) => name !== record?.body),
+      )
+    );
+  const fields = Object.fromEntries(
+    Object.entries(inline).filter(([name]) => RESERVED.has(name)),
+  );
+  const control: Metadata = {
+    ...input.control,
+    ...(Object.keys(fields).length === 0 ? {} : { fields }),
+    ...(body === undefined || record?.body === undefined ?
+      {}
+    : { bodyProperty: record.body }),
+  };
+  const structured = {
+    ...head,
+    ...Object.fromEntries(
+      Object.entries(inline).filter(([name]) => !RESERVED.has(name)),
+    ),
+    ...(Object.keys(control).length === 0 ? {} : { [CONTROL]: control }),
+  };
+  if (body !== undefined) return `${frontMatter(structured)}${body}`;
+  return withFrontMatter(
+    structured,
+    record === undefined ? "" : summaryOf(record, value, input),
+  );
+}
+
+// A whole or projected representation. One of a type nobody installed has no
+// presentation, so it is front matter alone, as a tombstone is.
+export function renderResource(
+  input: Readonly<{
+    record: RecordSchema | undefined;
+    representation: Metadata;
+  }> &
+    Rendering,
+): string {
+  const { record, representation } = input;
+  const { type, body, ...envelope } = representation;
+  const isRetired = representation["retired"] === true;
+  const isObject = isJsonObject(body);
+  return documentOf({
+    ...input,
+    record: isObject && !isRetired ? record : undefined,
+    value: isObject ? body : {},
+    head: type === undefined ? {} : { type },
+    control: {
+      ...envelope,
+      ...(body === undefined ? { bodyOmitted: true }
+      : isObject ? {}
+      : { body }),
+    },
+  });
+}
+
+// Any other single value: a record as a document of its own, and the rest
+// inline above one bullet apiece.
+export function renderValue(
+  input: Readonly<{ schema: BeadSchema; value: JsonValue }> & Rendering,
+): string {
+  const { schema, value } = input;
   if (isJsonArray(value)) {
     const shape = shapeOf(schema, value, input);
     const element = "element" in shape ? shape.element : ANY;
     return withFrontMatter(
-      whole,
+      value,
       value
         .map(
           (item) =>
@@ -234,17 +310,18 @@ export function renderDocument(
         .join(""),
     );
   }
-  if (!isJsonObject(value) || shapeOf(schema, value, input).kind === "ref")
-    return withFrontMatter(whole, `${renderRow(input)}\n`);
-  const record = recordFor(schema, value, input);
-  const body = textAt(record.body, value);
-  if (record.body === undefined || body === undefined)
-    return withFrontMatter(whole, summaryOf(record, value, input));
-  const { [record.body]: _extracted, ...rest } = value;
-  const path = [...(envelope === undefined ? [] : ["body"]), record.body];
-  const structured =
-    envelope === undefined ? rest : { ...envelope, body: rest };
-  return `${frontMatter({ [BODY_PROPERTY]: pointerTo(path), ...structured })}${body}`;
+  if (!isJsonObject(value))
+    return withFrontMatter(value, `${renderRow(input)}\n`);
+  const isReference = shapeOf(schema, value, input).kind === "ref";
+  return isReference ?
+      withFrontMatter(value, `${renderRow(input)}\n`)
+    : documentOf({
+        ...input,
+        record: recordFor(schema, value, input),
+        value,
+        head: {},
+        control: {},
+      });
 }
 
 // The title as a heading, then each other selected field on its own line.

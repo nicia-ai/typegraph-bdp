@@ -22,8 +22,8 @@ package can be read without a Lumen implementation. Start with the
 The declaration of a type, operation or installed member can be read
 without the application data operations.
 
-A type describes a resource body. An operation describes an invocation.
-The types and operations indexes return whole BeadType and Operation
+A type describes a value. An operation describes an invocation.
+The types and operations indexes return whole GraphType and Operation
 representations in JSON and JSONL. Their [Markdown indexes](../../protocol.lumen.md#s4-6)
 link to individual installed members.
 
@@ -40,13 +40,43 @@ A single name segment matching `^[A-Za-z][A-Za-z0-9_-]*$`.
 type LocalName is string
 ```
 
-### TypeRef
+### NameSegment
 
-A type path resolved relative to its defining authority.
+One decoded BDP resource ID segment. Use a nonempty string without
+`/` or `@`, excluding the three complete strings `.`, `..` and `-`.
+Digits, embedded dots and hyphens, tilde and `--` are valid. The pattern
+handles one character, two characters and longer strings separately.
 
 ```lumen!
-type TypeRef {
-  authority?: Authority
+---jsonschema: { pattern: "^([^./@-]|[^./@][^/@]|[.][^./@]|[^/@]{3,})$" }
+type NameSegment is string
+```
+
+### MemberId
+
+Every named declaration has an identity within its immutable package,
+including declarations without a local resource address. Resolve authoring
+names through the declaring module and its bound imports. Reflect the exact
+authority and package-relative path, never an import alias or installed ID.
+On an installed PackageMember these are the existing flat fields
+`packageAuthority` and `memberName`.
+
+```lumen!
+type MemberId {
+  authority: Authority
+  memberName: PathString
+}
+```
+
+### TypeTest
+
+The operand of a type predicate. Only the test admits an explicit null
+authority. Use MemberId in `Ref.to`, `Link.relationship` and the `id` of
+a TypeRef, including a named parent in `refines`.
+
+```lumen!
+type TypeTest {
+  authority?: Authority | null
   type:       PathString
 }
 ```
@@ -66,38 +96,122 @@ type Markdown is string
 Identify a declared type by its exact authority URI and package-relative
 member path. Compare both strings case-sensitively without URI rewriting.
 Two mounts of one definition give one type. A different URI gives a
-different type even when the schemas match. Keep an informal name
+different type even when the schemas match. Keep an ad hoc name
 unqualified until explicitly adopted.
 
-An authority MUST identify one immutable definition including its resolved
-imports. Verify the closure against trusted installation inputs. Reject
+An installed authority MUST identify one immutable definition and its
+exact resolved imports. Verify the closure against trusted installation inputs. Reject
 conflicting definitions for one URI. Never fetch a URI merely to compare
-types. A legacy ResourceRef needs an explicit mapping for its complete
+types. An authority can be a URN. The service MUST make the installed
+definition available to authorized readers independently of whether
+the URI is retrievable. A reader MAY use a verified offline copy or
+retrieve a definition from a trusted authority URL. Before use, verify
+the definition and its full resolved import closure against the trusted
+installation inputs. On mismatch reject the candidate and retain the
+installed binding. A matching URI alone proves neither content nor trust.
+
+A legacy ResourceRef needs an explicit mapping for its complete
 identity including scope and revision. Dropping the pin is unsafe.
+
+#### [core-recognition] Verify the selected installation before specialized dispatch
+
+A client MAY recognize a local Core installation through a mapping trusted
+independently for the addressed service. Before sending a specialized Core
+invocation, the client MUST verify the exact authority, definition and
+resolved import closure, package-relative operation and selected installed
+binding against trusted inputs. Resolve the address through that binding's
+member map and check the descriptor at the mapped ID. Verify again on
+rebind. Two verified mounts may expose different IDs for the same member.
+Trust in one service or mount does not transfer to another.
+
+A name, matching schema, URL prefix or service assertion alone is
+insufficient. Without an unambiguous verified match, refuse specialized
+dispatch before sending the invocation. Never substitute a namesake or
+treat different authorities as equal. Independently eligible intrinsic
+reads remain available.
 
 #### [type-lookup] Resolve shorthand once
 
-For type arguments, take one visible installation snapshot. Resolve a
-supplied authority with its exact relative name only. Resolve an installed
-descriptor ID through the member map, including addresses such as
-`/sys/packages/acme/review/Foo`. Never split an arbitrary ID to infer a type.
-For shorthand, match complete trailing segments of relative names, so
-`Foo` matches `review/Foo` and `oo` does not. Deduplicate by resolved pair.
-Require exactly one match. Fail without revealing hidden alternatives.
-Persist the resolved pair. A retry of a bound request MUST retain that pair.
+For each request, resolve type operands against one snapshot of **all**
+installed types in the addressed scope. Apply the same lookup to reads,
+filters, write guards and writes that require resolution. Bind operands
+before scanning resources or applying mutations.
+
+1. A supplied authority URI requires its exact package-relative member
+   path. Explicit null selects the ad hoc namespace only where permitted.
+2. With authority omitted, look up an exact installed type descriptor ID
+   through the binding map first. Never split an arbitrary ID to infer a type.
+3. Under a bound package prefix, use the complete remaining path as the
+   exact member key. Reject a missing member or a member of the wrong kind.
+4. Outside reserved prefixes, retain registry semantics. For shorthand
+   match complete trailing segments of relative names, case-sensitively.
+   Thus `Foo` matches `review/Foo` and `oo` does not.
+
+Deduplicate matches by authority and member path. Reject multiple distinct
+matches even when only one is visible. Authorize the resolved identity
+before use. Do not disclose hidden alternatives, retry against a visible
+namesake or treat denial as absence. Discovery still lists only visible
+members. For a genuine miss apply the operand's existing unmatched-name
+rules. Report and store the full resolved identity for a declared type.
+A retry of a bound request MUST retain that pair.
 
 Compile one parent per declared type across pinned imports. Reject missing
-parents, conflicting parents and cycles before activating the snapshot.
-Use self plus the declared ancestor chain for every `is` test, including
-filters and write guards. Never infer ancestry from a path prefix.
+parents, conflicting parents and cycles before activation. For a declared
+type, `exact` compares only the concrete authority and member path.
+`is-a` also accepts a match in the declared ancestor chain. Never infer
+declared ancestry from a path prefix. A declared type and an ad hoc name
+never match one another.
+
+For example, mount authority A twice. A declares `Ticket`, its child
+`Bug` and an unrelated `TicketNote`. Authority B declares a second
+`Bug` hidden from the caller. Both mounts of A count once. Bare `Bug`
+is ambiguous for every caller, including an administrator. An authorized
+caller can still select A's `Bug` explicitly. The following results hold
+for filters and guards on a bead of that type. The first row tests the
+same ambiguous lookup before any comparison.
+
+| Authority | Name | exact | is-a |
+| --- | --- | --- | --- |
+| omitted | Bug | reject | reject |
+| A | Bug | true | true |
+| omitted | Ticket | false | true |
+| A | TicketNote | false | false |
+| null | Bug | false | false |
+
+#### [ad-hoc-type-test] Bind the operand once before scanning
+
+An ad hoc bead has a name, a record body and no defining authority. Its name consists
+of nonempty slash-separated segments. It has no schema, inherited members,
+computed fields or type-specific handlers. A declared open record keeps
+all its declared behavior even when every property is optional.
+
+| Test authority | Meaning |
+| --- | --- |
+| URI | Use the exact declared pair. Never fall back to a name. |
+| null | Compare only ad hoc names, even under a bound prefix. |
+| omitted | Apply the type lookup above once. Only an unbound name with no candidate selects the ad hoc namespace. |
+
+Reject ambiguous shorthand and unknown members under reserved bindings.
+Registry names retain their registry semantics. Never infer an ad hoc
+type from a projected or hidden authority. Evaluate against stored identity.
+Admission of new ad hoc writes does not control reads.
+
+For ad hoc names, `exact` compares all segments. `is-a` matches the same
+name or a descendant at a slash boundary. Compare case-sensitively.
+An ad hoc `game/character/wizard` satisfies ad hoc `game/character`
+under `is-a`. Neither `game/characteristic` nor an installed type with
+the same spelling matches. No prefix creates a descriptor or a reference
+target declaration.
 
 ## Type descriptions
 
-A Bead has an open record body. Its descriptor is itself a Bead. BeadType describes these records.
+A Bead has a record body. Its descriptor is itself a Bead. BeadType
+describes these records.
 
 ### Bead
 
-The root of the bead type hierarchy.
+The nominal root is closed and declares no properties. Its only valid
+body is `{}`.
 
 ```lumen!
 type Bead {}
@@ -121,17 +235,46 @@ The base description for content resources.
 type Content {}
 ```
 
-### BeadType
+### Type
 
-A descriptor for a bead body, its ancestry and its presentation.
+A named value declaration. The effective schema describes its values.
+The optional refinement preserves the immediate base expression separately.
+For example, `type Inches is number` refines a Scalar. A named parent
+uses the TypeRef arm even when its effective schema is also scalar.
 
 ```lumen!
-type BeadType is PackageMember {
-  refines?:       TypeRef
-  abstract?:      bool
-  bodySchema:     BeadSchema
-  computed supertypes: [ TypeRef ]
+type Type is PackageMember {
+  refines?: BeadSchema
+  bodySchema: BeadSchema
 }
+```
+
+### GraphType
+
+The shared descriptor for bead and relationship declarations.
+
+```lumen!
+abstract type GraphType is Type {
+  abstract?: bool
+  computed supertypes: [ MemberId ]
+}
+```
+
+### BeadType
+
+A bead body descriptor includes the effective record and its presentation roles.
+
+```lumen!
+type BeadType is GraphType {}
+```
+
+### RelationshipType
+
+A relationship descriptor describes owned values. Its own descriptor ID
+never gives an occurrence independent identity, provenance or revision.
+
+```lumen!
+type RelationshipType is GraphType {}
 ```
 
 ### BeadSchema
@@ -148,18 +291,20 @@ type BeadSchema is union {
                               pattern?: string, format?: string } }
     Any {}
     Literal { value: any }
-    Record  { properties: [ { name: string, type: BeadSchema, required: bool,
-                              access?: "computed" | "readonly",
+    Record  { properties: [ { name: NameSegment, type: BeadSchema, required: bool,
+                              default?: any, access?: "computed" | "readonly",
                               about?: Markdown, metadata?: Metadata } ], open: bool,
-              title?: LocalName, body?: LocalName, show?: [LocalName], list?: [LocalName] }
+              title?: NameSegment, body?: NameSegment, show?: [NameSegment], list?: [NameSegment] }
     DU      { arms: [ { tag: string, payload?: BeadSchema } ] }
     Union   { options: [ BeadSchema ] }
     Array   { element: BeadSchema, constraints?: { minItems?: integer, maxItems?: integer, uniqueItems?: bool } }
     Sequence { element: BeadSchema }
     Stream   { element: BeadSchema }
     Set     { element: BeadSchema, on?: [ LocalName ] }
-    Ref     { to?: TypeRef }
-    Link    { relationship: TypeRef, compact: bool }
+    TypeRef { id: MemberId, arguments?: [BeadSchema] }
+    Rep     { body: BeadSchema }
+    Ref     { to?: MemberId }
+    Link    { relationship: MemberId, compact: bool }
     JsonType { jsonSchema: JsonSchemaSource, id?: string }
 }
 ```
@@ -179,9 +324,23 @@ type JsonSchemaSource is union {
 
 #### [type-ancestry] Report the declared ancestry
 
+For GraphType, a present `refines` MUST be a TypeRef naming a parent
+in the same hierarchy. Bead and Relationship are distinct roots and
+omit `refines`. Include the root in each descendant's nearest-first
+`supertypes`. These identities describe declarations. They do not
+introduce resource references, inverse links or deletion constraints.
+
 A service MUST resolve the parent at definition time, reject cycles and report the ancestor chain in `supertypes`. Membership follows these references, never a path-prefix test.
 
 #### [bead-schema-wire-form] Preserve schema structure
+
+Use TypeRef for a named type in a schema expression. Check the member
+kind and ordered argument count against the declaration. Omission means
+zero arguments. Resolve each argument in its declaring context. Follow
+recursive references only as the finite value requires. Reject expansion
+cycles that consume no value and unbounded specialization. Preserve
+`rep<T>` as Rep with the schema of T, including Any for `rep<any>`.
+Never infer Rep from an ordinary record with matching fields.
 
 A descriptor MUST carry the declared BeadSchema arm, including constraints, element schemas, property access and requiredness. A `Ref` without `to` requires only reference shape. Outside relationship endpoint declarations, a source `ref<T>` documents intent. Only an explicit target constraint may populate `Ref.to`. The JSON Schema projection is a separate artifact.
 
@@ -234,7 +393,7 @@ property to the same reflected record.
 
 A descendant of `model.Relationship` is a named value schema in
 `beadSchemas`. Use ordinary single inheritance. The sentinel itself
-cannot be instantiated. Resolve the `Link.relationship` TypeRef to that
+cannot be instantiated. Resolve the `Link.relationship` MemberId to that
 schema in the installed package closure. Preserve its parent, properties
 and type metadata. A BeadType uses Link at the occurrence in its body
 schema, including inside a set or nested record. Reject an unresolved
@@ -249,11 +408,37 @@ outer bead even inside a collection. In this profile managed targets are
 local and unpinned. Refuse unsupported endpoints without dropping any
 scope or revision.
 
-With `compact: false` store the record including its target and payload.
-Never accept or store source. On reads derive it from the owning ID and
-observed revision, omitting the revision in unversioned scopes. A
-detached value without an owner cannot supply that computation.
-With `compact: true` the stored and returned value is just the target
+The computed `source` is occurrence context. Derive it from the outer
+owner's ID and observed revision, even inside a nested collection. Use
+the requested revision on a pinned read and omit the revision in an
+unversioned scope. Never substitute a later head or a response validator.
+
+With `compact: false` store and return the record with its target and
+payload. Reject a supplied `source` on every write, including restore.
+Never store it. As an exception to ordinary computed properties, omit
+it inside the link on reads, Call results and exports. Selection cannot
+synthesize a nested `source`.
+
+When returning a detached occurrence, carry the authorized source exactly
+once on the enclosing entry or edge, including in a reverse traversal.
+A bare link value projected without its owner carries no source. Never
+infer ownership from its target.
+
+For example, these fragments show the same occurrence in a read of A at
+r7, a detached entry and an edge. They still apply to that pin after A
+advances to r8.
+
+```json
+{
+  "owner": {"id":{"id":"A","rev":"r7"},"body":{"links":[{"target":{"id":"B"},"weight":7}]}},
+  "entry": {"source":{"id":"A","rev":"r7"},"arc":{"target":{"id":"B"},"weight":7}},
+  "edge": {"source":{"id":"A","rev":"r7"},"target":{"id":"B"},"pointer":"/links/0/target","type":"links/target"}
+}
+```
+
+With `compact: true` the stored, exported and unexpanded value is just
+the target reference. An explicit [Core read projection](../core/core.lumen.md#selector)
+can substitute the target representation inline without changing that
 reference. Use `extern.bdp.relationship` on a stored reference property
 to name the family for that reference or each element of a reference
 set. Resolve the name like a package type. Reject a target mismatch or
@@ -273,9 +458,26 @@ A reference-shaped literal inside arbitrary JSON contributes nothing.
 
 An ordinary reference carries no implicit liveness, cycle or deletion
 rule. It can dangle. Its target type alone never selects a relationship.
-An explicit target constraint still applies. Deleting an owner removes
-its outgoing occurrences. Restrict target deletion only for surviving
-managed occurrences or an independent package deletion policy.
+Deleting an owner removes its outgoing occurrences. Restrict target
+deletion only for surviving managed occurrences or an independent
+package deletion policy.
+
+When assigning an ordinary reference with an explicit `Ref.to`, the
+service MUST establish membership in the required type, including its
+declared refinements. Check the exact revision when pinned and the
+current target otherwise, against the prospective state of the write.
+Reject the assignment if membership cannot be established. A missing
+target, a tombstone or an unavailable pin cannot satisfy this check.
+Never substitute a current target for a pin.
+
+Check new and changed references and newly imposed target constraints.
+An edit that carries an unchanged reference under the same constraint
+does not renew the check. Retiring or retyping the target alone MUST NOT
+rewrite the owner, advance its revision or fail because of this ordinary
+incoming reference. Its stored value remains readable under normal
+access rules even if [typed traversal](expressions.lumen.md#expression-traversal-change-the-current-bead-for-one-step)
+no longer finds a matching endpoint. Managed endpoints instead obey
+the final graph rules below.
 
 #### [relationship-policy] Validate each declaring family atomically
 
@@ -296,16 +498,73 @@ do not distinguish pairs. Siblings share ancestor constraints. Unrelated
 families do not. No endpoint degree bound follows from uniqueness.
 
 Validate the complete final graph under the write serialization boundary,
-including generic edits, type changes and concurrent writes. Fail closed
+including generic edits, type changes and concurrent writes. A full scan
+is unnecessary. An incremental check MUST give the same decision as
+checking the complete resulting graph. Account for removed and added
+occurrences, inbound and outbound links of retyped endpoints, and every
+affected ancestor family. Removing the last occurrence must clear its
+contribution. Two writers cannot each rely on a snapshot that omits the
+other's committed edge. Revalidate or abort on conflict. Fail closed
 when validation is incomplete. A refusal leaves every owner unchanged.
 A restricted target fails both preview and commit with
 `referential-integrity`, even with cascade consent. Recheck at commit.
+
+#### [relationship-union] Prove graph behavior before activation
+
+For each stored union, including nested and imported alternatives, resolve
+the effective schemas and inherited family policies before activation.
+Accept disjoint alternatives. For alternatives that can accept the same
+stored value, the installer MUST prove that every shared value produces
+the same occurrences at the same paths, with identical endpoint checks,
+direction, family identities and constraints, including retirement.
+Count each occurrence once. If neither disjointness nor equivalence can
+be established, refuse activation atomically and preserve the prior
+installation. A first match or the strictest matching policy cannot decide
+the behavior. Apply this check independently of creation defaults.
+
+For example, an ordinary reference and a compact managed parent link
+both admit `{"id":"B"}`. Reject that union in either order. Two managed
+families with the same shape also conflict even if both restrict deletion.
+Distinct required literal tags such as `"citation"` and `"parent"` disambiguate
+the alternatives. Two aliases resolving to the same parent link with
+identical occurrence semantics may overlap.
 
 #### [schema-values] Check the declared value
 
 Use an internal `kind` tag. JsonSchemaSource uses `inline` and `url`. The tags below are the wire spellings.
 Schema evaluation never coerces a string to a number or inserts a missing
 property. Absence belongs to a record or parameter list. Null is a value.
+
+A stored record property MAY declare a literal JSON `default`. Preserve
+both its presence and its value independently of `required` in the
+effective descriptor. Reject a default on a computed property. At
+installation check every default, including inherited literals, against
+the effective property schema after refinement. Reject invalid literals
+even on optional properties. Do not infer a default from a CLI hint.
+
+Only a fresh [Core create](../core/core.lumen.md#create) or a creation or
+revival through [upsert](../core/core.lumen.md#update) supplies absent
+properties from these defaults before checking requiredness. Store the
+result. Preserve supplied values, including null, false, zero, empty text
+and empty collections. Reject an invalid supplied value instead of
+substituting the default. Reads, live edits including retyping, and
+protected replay never apply these creation defaults. Changing a default
+does not rewrite existing data.
+
+When applying creation defaults within a `union` value, evaluate
+each option independently from the same input. Apply that option's
+creation defaults and retain only complete results that validate against
+it. Never carry a default from one option into another. Require exactly
+one distinct completed JSON value under [JSON equality](values.lumen.md#value-equality-compare-values-in-their-declared-context).
+Reject the write if no result validates or if valid results differ.
+Declaration order cannot break a tie. This rule governs default
+insertion only. It does not choose an option for relationship policy.
+
+For example, given `{}` and two record options that both supply
+`priority: 2`, store `{"priority":2}`. If the other option instead supplies
+`priority: 3`, reject the ambiguous creation. With an explicit
+`priority: null`, only options accepting null can succeed and each
+must preserve that value.
 
 | Tag | Values admitted |
 | --- | --- |
@@ -319,7 +578,9 @@ property. Absence belongs to a record or parameter list. Null is a value.
 | `sequence` | An ordered, guaranteed finite succession of elements. Valid only in the signature positions below. |
 | `stream` | An ordered, potentially infinite succession of elements. Valid only in the signature positions below. |
 | `set` | An array with distinct elements, or distinct tuples of the named required element properties when `on` is supplied |
-| `ref` | A ResourceRef. A target constrains the referenced resource's type. Checking its identity shape alone cannot establish membership. |
+| `type-ref` | A value of the named type under the supplied ordered type arguments |
+| `rep` | A resource representation with a body described by the nested schema, subject to the applicable selection and retirement rules |
+| `ref` | A ResourceRef. An explicit target requires [membership on assignment](#relationship-occurrence-traverse-stored-references-once). Checking its identity shape alone cannot establish membership. |
 | `link` | A value of the named relationship schema. Compact links encode only the target reference. |
 | `json-type` | A value satisfying the explicit JSON Schema, supplied as inline JSON text or by URL |
 
@@ -328,16 +589,64 @@ payloads that redeclare the discriminator and invalid set keys. Numeric,
 string and array constraints use the corresponding JSON Schema 2020-12
 assertions, with format treated as an annotation. Reject inapplicable
 constraints, negative lengths, nonpositive multiples and inverted bounds.
+For an opaque JSON Schema use Draft 2020-12 when `$schema` is omitted.
+Resolve local JSON Pointer fragments within the schema document and
+apply assertions alongside `$ref`. Never fetch a URL implicitly. A URL
+source requires an explicitly trusted resolution path. If a dialect,
+required vocabulary or reference cannot be evaluated, report the
+limitation before relying on the schema.
+
+Before activation verify the immutable content of every external schema
+dependency, including transitive dependencies, against the trusted
+installation closure. A URL alone does not pin content. Reject a missing
+or changed dependency without replacing the previous installation.
+Retain the verified closure for subsequent evaluation. A trusted offline
+copy with the same verified content suffices.
+
 A consumer unable to resolve or evaluate an opaque schema MUST report
 that limitation. It MUST NOT silently substitute `any`.
 
 #### [type-refinement] Resolve the effective record
 
-A concrete bead body MUST be a record. An open parent admits additional
-properties. A refinement may narrow accepted values and make optional
-properties required. It MUST preserve every inherited requirement and
-access restriction. Reject instantiation of an abstract type. Report
-supertypes nearest parent first, excluding self.
+A concrete bead body MUST be a record. Inheritance follows declared
+parents. Matching a record's fields alone establishes no ancestry.
+Reject instantiation of an abstract type. Report supertypes nearest
+parent first, excluding self.
+
+A subtype MAY add declared properties to an open or closed parent.
+A refinement MAY narrow values or make optional properties required.
+It MUST preserve inherited requirements and access restrictions.
+The service MUST resolve the parent chain and publish each concrete
+type's effective record, including inherited properties, constraints,
+requiredness, access, defaults and presentation roles. Validate the body
+against this record once. Checking it again against a closed parent
+would incorrectly reject the additions.
+
+The concrete declaration controls extra keys. Without a rest declaration
+the record is closed, even below a parent that admits arbitrary extras.
+An explicit `...: any` admits arbitrary extras only where inherited
+constraints permit it. Preserve inherited typed restrictions or reject
+the refinement if preservation cannot be established.
+
+For example, each subtype declares only its additions.
+
+```lumen
+type Station is Bead { label: string }
+type Depot is Station { aisle: string, ...: any }
+```
+
+Station admits `{"label":"A"}` and rejects an extra key. Depot requires
+both `label` and `aisle` and admits extra keys. A further subtype declared
+as `type Bin is Depot { slot: integer }` requires all three fields and
+rejects extra keys.
+
+A reader unfamiliar with the concrete type MUST interpret it through
+the nearest recognized ancestor if one exists. When editing through
+that ancestor, preserve the actual type, authority and unfamiliar
+properties. For example, a Station reader changing a Depot's label
+must preserve its aisle and extras. Use a preserving edit or refuse
+the write if a replacement would lose information. A partial read
+does not authorize removal of omitted fields.
 
 ## Markdown Projection
 
@@ -365,7 +674,8 @@ retains the score even though the presentation omits it.
 
 ```markdown
 ---
-bdp.body-property: /description
+$bdp:
+  bodyProperty: description
 title: Migration policy
 status: ratified
 priority: 1
@@ -374,22 +684,51 @@ score: 0.9
 Keep the original.
 ```
 
-For a whole resource, preserve the envelope. The pointer starts at the
-root of the JSON representation. The following example reconstructs
-`body.description` while keeping the author reference structured.
+The same projection works for a Show response. Here the Markdown text
+supplies the Task's description. The author is still a structured reference.
 
 ```markdown
 ---
-bdp.body-property: /body/description
-id: {id: issues/42, rev: r7}
 type: Task
-body:
-  title: Fix login
-  author: {id: people/7}
-  priority: 0
-  blocked: false
+title: Fix login
+author: {id: people/7}
+priority: 0
+blocked: false
+$bdp:
+  id: {id: issues/42, rev: r7}
+  authority: "urn:example:tasks"
+  bodyProperty: description
 ---
 The login dialog fails when using a **passkey**.
+```
+
+Here is the JSON spelling of front matter for an ad hoc note. The
+property `id` belongs to the note. Its resource ID is in `$bdp.id`.
+No presentation selector is inferred.
+
+```markdown
+---
+{
+  "type": "note",
+  "color": "red",
+  "id": 42,
+  "$bdp": {"id": {"id": "notes/7"}}
+}
+---
+```
+
+The retirement revision of a Task retains its last type and authority.
+It carries a null body and has no rendered summary.
+
+```markdown
+---
+type: Task
+$bdp:
+  id: {id: issues/42, rev: r8}
+  authority: "urn:example:tasks"
+  retired: true
+  body: null
+---
 ```
 
 For a list, the rendered section below the structured front matter
@@ -403,6 +742,15 @@ can summarize the same hits.
 ### Requirements
 
 #### [type-presentation] Bind selectors at installation
+
+Every declared record property name and every direct selector MUST be a
+[NameSegment](#namesegment). Match the exact string without URL decoding,
+case conversion or path traversal. For example, `a.b` selects one key
+even when `a` contains a property `b`. Reject invalid declarations before
+activation. Never silently rename stored keys. This restriction does not
+apply to dictionary entries, opaque JSON or undeclared extra keys in
+open records. Core separately checks top-level ad hoc bead properties.
+Member path components and `Set.on` still use LocalName.
 
 Lower the four type annotations to the corresponding fields on the
 `record` arm of BeadSchema, including a bead's body schema. Each subtype
@@ -423,75 +771,17 @@ after inheritance and specialization. Never infer a role from a name.
   defaults to all properties except the body in the same stable order.
   Explicit `list` is independent of `show` and may include the body.
 
-#### [markdown-projection] Render the visible body
+<a id="markdown-projection"></a>
+<a id="markdown-body-property"></a>
 
-Apply the schema for the requested revision. Authorize and select
-properties before rendering. Omit absent or hidden fields throughout,
-including headings, labels and links. Selectors never grant access.
-Do not fetch missing fields. Projection never changes the typed value.
-
-For an HTTP Markdown document, preserve the full authorized, selected
-JSON value in YAML front matter, subject only to the body extraction
-below. For a successful Call project its value. Keep the envelope for
-a resource, including its ID and any selected revision. Preserve object
-structure, reference objects, array order, empty containers, scalar
-types, nulls and exact numbers. Quote ambiguous strings and keys. Use
-JSON-compatible YAML without tags, aliases or duplicate keys between
-two lines consisting of `---`. The closing delimiter ends in LF.
-
-#### [markdown-body-property] Extract one verbatim body
-
-For a single record with a designated, visible string body, move that
-string out of the mapping. Add the literal top-level key
-`bdp.body-property` with a JSON Pointer to the removed property. Escape
-`~` as `~0` and `/` as `~1` in each pointer segment. Retain the containing
-object even when empty. Write the string verbatim immediately after the
-closing delimiter's LF. Preserve leading and trailing whitespace, line
-endings and any later delimiters. Add no heading, link or trailing LF.
-An empty string still has a pointer. A missing, excluded or null body
-has no pointer. Preserve a selected null in the mapping.
-
-To reconstruct the value, remove the marker and insert the entire
-remaining document text at that pointer. Require an existing object
-parent and an absent final key. Reject malformed escapes, invalid paths,
-duplicates and overwrites. The marker is reserved only at the top level
-of Markdown front matter. Never overwrite a colliding data key. Use JSON
-for a value that cannot be represented without a collision.
-
-Without a marker the front matter is complete. Never infer data from
-the rendered section. Discovery documents, indexes, pages and collection
-items keep all selected data inline, including nested body strings.
-For a record without an extracted body, render a useful summary using
-the visible title and `show` fields. Escape inline punctuation and
-collapse line breaks in headings. Presentation choices never discard
-selected data from the structured value.
-
-For an array or finite sequence, emit one Markdown bullet per item in
-order, preserving duplicates. An empty collection yields no bullets.
-Render a record's selected `list` fields in order, separated by ` · `.
-Render its title as plain inline text, linked to the mounted resource
-when the item has representation identity. Other fields use `name: value`.
-A plain record has no implicit link. Use `{}` for an empty visible row.
-Use the same compact list view recursively for nested inline records.
-In the rendered section a scalar uses its JSON spelling
-except that strings render as escaped text.
-
-Render visible typed `ref<T>` values in generated prose as Markdown links,
-including in nested collections. Leave verbatim bodies untouched. Use the
-visible ID as label and the Protocol read address as destination, preserving
-scope, mount and revision. Encode URL components and escape link labels.
-Use a web URI directly only for safe HTTP(S) destinations. Render unsafe
-destinations as literal text. The default renderer
-MUST NOT dereference a link to discover a title. A service may supplement
-the label only under the [Protocol presentation rule](../../protocol.lumen.md#service-ref-title).
-
-[Protocol Show](../../protocol.lumen.md#s4-2) defaults to Markdown for
-bead reads without `Accept`. For a whole envelope request JSON without
-`select`. Markdown is a read-only presentation.
+[Protocol §3.2](../../protocol.lumen.md#markdown-projection) encodes
+the selected value using these roles, including
+[verbatim body extraction](../../protocol.lumen.md#markdown-body-property).
+[Show](../../protocol.lumen.md#s4-2) defines the default representation.
 
 ## Installed members
 
-Installation binds a member to a local address. A callable advertises its signature. The signature determines the available formats.
+Installation binds a member to a local address. A callable advertises its signature. For an ordinary Call the signature determines the available formats.
 
 ### PackageMember
 
@@ -499,6 +789,7 @@ The identity and documentation common to installed members.
 
 ```lumen!
 type PackageMember is Bead {
+  definition?:       ResourceRef
   packageAuthority?: Authority
   memberName:        PathString
   about?:            Markdown
@@ -514,7 +805,6 @@ type Operation is PackageMember {
   signature:       Signature
   limitsFor?:      SemVer
   limits?:         { ...: any } | null
-  pure?:           bool
   safe?:           bool
   idempotent?:     bool
   idempotency?:    bool
@@ -567,17 +857,51 @@ explicit parent establishes refinement.
 
 Every callable, including a transient operation, MUST have a readable `rep<Operation>` at its own ID while callable. A client may invoke a known address directly.
 
+An installed Operation can describe a specialized Protocol binding.
+Reflect its complete declaration in the installed index and on point
+reads subject to visibility. A descriptor alone grants neither access
+nor a Call method. Resolve the exact installed member and trusted Core
+authority before applying [specialized bindings](../../protocol.lumen.md#call-target-only).
+For Core Invoke the reflected signature describes dispatch. Resolve
+all argument constraints, defaults, sensitivity, result types, limits
+and effect guarantees from the addressed operation. Never substitute
+Invoke's signature or combine its guarantees with those of the target.
+
 #### [operation-effect-markers] Declare guarantees explicitly
 
 An operation marked `idempotent` has the same intended effect if repeated.
 The independent `idempotency` field on the served Operation declares support
 for [keyed retries](../../protocol.lumen.md#s5-8). True covers every valid
-invocation of that binding, across all dispatched types. False declares
+POST invocation of that binding, across all dispatched types. False declares
 that keys are unsupported. Absence means unknown. A client requiring
 protection must never fall back to an unkeyed Call. This applies equally
 to transient operations and operations without a limits declaration.
 
-An absent effect marker means unknown. Pure implies safe. Reject contradictory declarations. Parameter names MUST be distinct. An operation with a declared domain error reports it separately from its success schema.
+A `safe: true` operation obeys [Protocol safety](../../protocol.lumen.md#s5-7),
+including external effects and nested work. Lumen `readonly operation`
+lowers to both `safe: true` and `idempotent: true`. Only explicit safety
+permits [GET Call](../../protocol.lumen.md#s5-2) for compatible inputs.
+Neither idempotence, support for retry keys, atomicity nor legacy cache
+annotations establish safety. HTTP cache policy is independent of these
+guarantees and of journaled outcomes. Reject `pure` on an RC8 Operation.
+Never infer safety from a legacy `pure` marker alone.
+
+An absent effect marker means unknown. Reject contradictory declarations. Parameter names MUST be distinct. An operation with a declared domain error reports it separately from its success schema.
+
+#### [parameter-sensitivity] Declare sensitive operation inputs
+
+On an operation input, `ParameterDeclaration.metadata.sensitive` is an
+optional boolean. Reject a declaration with any other value, including
+null. Reflect the Lumen parameter attribute `---sensitive: true` as
+`"sensitive": true` in that parameter’s `metadata`. Preserve an explicit
+false. The marker applies to the entire supplied argument, including
+every array element. It leaves the type, default and requiredness intact.
+
+True excludes the argument from URLs under [GET Call](../../protocol.lumen.md#s5-2).
+False or absence adds no restriction and gives no assurance that a value
+is safe to disclose. Never infer sensitivity from a parameter name.
+This input rule changes neither operation safety nor the rules for
+service metadata. It supplies no general confidentiality guarantee.
 
 #### [parameter-default] Apply literal defaults at the service
 
@@ -595,8 +919,18 @@ and MUST leave unsupplied inputs absent on the wire. See the
 
 #### [signature-binding] Bind a call by name
 
-An omitted parameter list is empty. A parameter is optional unless
-`required` is true. Bind the exact names in the Protocol arguments object,
+An omitted parameter list is empty. In an operation Signature, a declared
+parameter is required when `required` is absent or true. Only
+`required: false` permits omission without a default. This rule applies
+to operation inputs. It does not change Core's [service metadata
+binding](../core/wire.lumen.md#capabilities) for request or reply declarations.
+
+Interpret older Signatures under their original contract. When migrating
+from optional-by-default Signatures, materialize each missing `required`
+as false before conversion. Preserve explicit Booleans. Never infer the
+version from a missing key or reinterpret a frozen descriptor in place.
+
+Bind the exact names in the Protocol arguments object,
 including when the object is empty. Optionality allows omission. Only
 the schema can admit an explicit null. Reject duplicate names, unknown
 arguments and required inputs still absent after defaulting as specified by
@@ -605,8 +939,7 @@ arguments and required inputs still absent after defaulting as specified by
 An absent success schema describes a void result. An absent failure
 schema declares no domain failure. Neither excludes execution faults.
 Preserve the return clause's own description and metadata independently
-of success and failure. The informational `creates` flag changes no
-HTTP status.
+of success and failure. The `creates` flag is informational.
 
 #### [signature-sequences] Bind one sequence per direction
 
@@ -632,21 +965,11 @@ by the signature, never inferred from the values.
 
 #### [signature-transfer] Negotiate each direction independently
 
-Derive the ordered Call offers from the resolved slot in each direction.
-For [paged delivery](../../protocol.lumen.md#pages) either sequence form offers JSON and Markdown. The following table covers unpaged delivery. Determine the offers
-before execution, even for an empty or already completed stream.
-
-| Slot | Request | Successful response |
-|---|---|---|
-| None, including `[T]` | JSON | JSON, Markdown |
-| `seq<T>` | JSON, JSONL | JSON, Markdown, JSONL, SSE |
-| `stream<T>` | JSONL | JSONL, SSE |
-
 An Operation MUST NOT declare `requestFormat` or `responseFormat`.
-All listed offers are required. Formats follow the signature even when
-a client only wants a prefix. A bounded operation can expose a finite
-sequence explicitly. Transport does not introduce a bound. Intrinsic
-routes retain their own offers. See [Protocol §5](../../protocol.lumen.md#s5-3).
+The resolved input and success slots determine the available formats
+independently. [Protocol §5](../../protocol.lumen.md#call-offers)
+defines the offers and negotiation. Page is a delivery format and
+does not change the logical success type.
 
 ## Operation limits
 
@@ -821,12 +1144,37 @@ An installation answers two different questions. Which authority defined
 this member? Which local ID can I use to read or call it here? Two scopes
 can install the same definition at different IDs.
 
+### PackageDefinition
+
+The complete immutable [package document](distribution.lumen.md#package-document-read-declarations-once)
+is a durable bead. Its local ID addresses this copy. Its package authority
+identifies the definition independently of the ID and of the publisher's
+location.
+
+```lumen!
+type PackageDefinition is Bead {
+  packageAuthority: Authority
+  document: Markdown
+}
+```
+
+Preserve the assembled Markdown with its complete declaration mapping,
+module structure, metadata, import requirements and prose. Resolve includes
+as for the [assembled contract](distribution.lumen.md#package-bundle-preserve-the-assembled-contract)
+and retain the included normative sections in their declaration contexts.
+Do not inline imports or replace the document with only the YAML bundle.
+An explicit authority in the document MUST match the bead's package
+authority. An omitted one is supplied by the installing scope under the
+existing distribution rule. Never change the definition for an established
+authority.
+
 ### Package
 
 The installed bindings for one package version.
 
 ```lumen!
 type Package is Bead {
+  definition: ResourceRef
   name: LocalName
   version: SemVer
   packageAuthority: Authority
@@ -837,19 +1185,90 @@ type Package is Bead {
 
 ### Requirements
 
+#### [package-resolution] Preserve both publication and installed meaning
+
+`PackageDefinition.packageAuthority` identifies the immutable document
+with its authored requirements. `Package.packageAuthority` and the
+`packageAuthority` of its members identify the installed meaning used
+by MemberId. Bind that authority immutably to the definition and its
+complete resolved imports. Different closures of the same publication
+MUST have distinct installed authorities, even across scopes. An existing
+authority that already identifies that exact definition and closure may
+remain unchanged. A mount name or local ID cannot establish this identity.
+The [publication URL rule](distribution.lumen.md#package-document-read-declarations-once)
+does not require rewriting a published document for each installation.
+
+Record each alias and its exact selected version, authority and transitive
+bindings. Retain this evidence across remount, historical reads and
+transfer. Replay the recorded selections. Never resolve a range again
+to interpret an existing installation. Refuse an unresolved, incompatible
+or conflicting selection atomically. A new compatible release alone
+cannot change an installed meaning. This rule does not prescribe an
+authority allocation algorithm or a serialization for resolution evidence.
+
+#### [package-activation] Separate reading from execution
+
+A service MAY archive or analyze a definition without activating it.
+Do not advertise its operations as callable on that basis. Before activation
+or replacement the service MUST establish trusted implementation support
+for the exact resolved contract, including required behavior and effective
+limits. Identical signatures or successful structural validation alone
+are insufficient. If support cannot be established, refuse activation,
+retain the previous executable binding and never dispatch to the candidate.
+No particular trust mechanism is required.
+
+Private implementation material, including the steps of a service-side
+batch, is opaque by default. Discovery and invocation grant no right to
+inspect it. Keep that material separate from the complete definition.
+If an author publishes implementation text in the immutable document,
+authorized definition reads MUST return it intact. Never silently redact
+the definition to conceal implementation details.
+
 #### [package-install] Resolve before publishing
 
 1. Read the [distribution](distribution.lumen.md) and establish the
-   package authority. Reject conflicting explicit authorities. Bind each
+   publication authority. Reject conflicting explicit authorities. Bind each
    import alias to one specific Package resource satisfying its declared
-   requirement. Preserve the selected revision when available.
+   requirement. Preserve the selected revision when available. Verify
+   the installed authority against the definition and resolved closure.
 2. Index all member names before resolving references. Reject a duplicate
    across member kinds, a missing import or an ambiguous or unknown target.
    Resolve relative names in their defining package. Resolve value schemas,
    check refinements and validate each signature before exposing a member.
-3. Allocate an installed resource ID per member. Publish the Package and
-   its complete set of bindings together. An unsuccessful installation
-   MUST leave the previous installation visible and unchanged.
+3. Check implementation support before activation as required above.
+   Allocate an installed resource ID for each Operation and each GraphType,
+   including abstract declarations. An ordinary Type MAY have an intrinsic
+   projection. Include exactly the projected members in the binding map.
+   Resolve every declaration through PackageDefinition whether projected
+   or not. Synthesized projections obey the same identity and read rules
+   as stored descriptors. Publish the Package,
+   its complete set of bindings and the referenced PackageDefinition
+   together. An existing identical definition MAY be reused.
+   An unsuccessful installation MUST leave the previous installation visible and unchanged.
+
+The installed Package and each whole installed PackageMember MUST
+supply `definition` on point reads and discovery. An uninstalled declaration can omit it.
+This requirement does not turn a transient operation into an installed member. Use a
+local ResourceRef with no scope. Pin the observed definition revision
+when versioned. On unversioned stores omit the pin and keep that ID
+bound to the same immutable document. A retained reference MUST NOT
+silently resolve to a different document. Reject inconsistent authority,
+package name, version or member path before publication.
+
+Record the local installation on the Package bead under
+[Protocol provenance](../../protocol.lumen.md#s2-4). For a new installation
+with provenance enabled, preserve the installing principals in
+`provenance.creation.principals` across later edits in that period of
+existence. Keep each principal's basis. A writer-supplied claim supplies
+no channel authentication. The latest principals describe the latest
+write. Reuse of a PackageDefinition does not transfer installer evidence
+between installations. A failed install establishes no new evidence.
+
+When evidence is unsupported, unavailable or withheld, report no inferred
+installer. An empty authorized principals list supplies no attribution.
+Never substitute the definition's author, authority URI, import actor
+or a subsequent editor. Apply ordinary authorization to the Package
+read and preserve the Protocol rules for restore and revival.
 
 The keys of `imports` are local aliases. A pinned import selects the
 Package revision used to resolve declarations. Imported members remain
@@ -878,12 +1297,29 @@ and omit the Package from enumeration. Never remove entries from the
 stored map or return a partial map. Independently visible members remain
 readable and discoverable where offered.
 
+Check access to the PackageDefinition separately from access to the
+local binding map. Use ordinary authorized bead reads, revision semantics
+and visibility rules for the definition.
+A reader of any installed member MUST be able to read its complete
+PackageDefinition, including the declarations of locally hidden members.
+
+For example, a caller allowed to read A but denied the local binding of B
+sees the same definition document as the administrator. Withhold the
+entire Package from that caller. Neither the definition nor A discloses
+B's private installed ID, handler availability or access policy. A caller
+denied invocation of B still cannot invoke it.
+
+Reading a definition grants no access to local bindings, installer
+evidence, instances or execution.
+A denied or unavailable read gives no license to use a namesake or an
+unverified copy.
+
 #### [package-reflection] Read the whole member
 
 Use the installed member ID for a point read. Where offered,
-[types](../../protocol.lumen.md#s4-6) includes installed BeadType descriptors
+[types](../../protocol.lumen.md#s4-6) includes only installed BeadType and RelationshipType descriptors
 and [operations](../../protocol.lumen.md#s4-7) includes installed
-callables. Apply visibility before enumeration. Include each visible
+operations, including those with specialized bindings. Apply visibility before enumeration. Include each visible
 installed ID once in its collection. Transient operations remain
 individually readable while callable and stay out of both collections.
 
@@ -894,6 +1330,22 @@ unknown tool annotations and the representation's own metadata separately.
 The package authority identifies the defining package. The envelope
 authority describes the descriptor's own type. Neither is the call target.
 Use the operation's installed ID for invocation.
+
+Follow the member's `definition` reference with ordinary Show, honoring
+the pin. Verify the returned PackageDefinition and the association of
+its publication authority and exact closure with the member's installed
+authority. Use trusted evidence even when the local Package is hidden.
+If evidence is missing, do not assume a match or infer equivalence from
+the URI alone. Keep the independent Core recognition checks. Resolve `memberName` by its exact module segments in the
+document. Resolve named value schemas there, without requiring a resource address for each one. Follow references into other packages only
+under the verified import closure. Never derive an address from the
+authority, member path or CLI command.
+
+For example, `tools/rename` can be served at `actions/42`. Its definition
+reference can be `{"id":"docs/7","rev":"r2"}`. Read that revision and find
+`modules.tools.operations.rename` in its document. The binding map can
+remain hidden. An unrelated local installation can use another document
+ID and another installer for the same authority.
 
 ### Acceptance examples
 
@@ -951,47 +1403,7 @@ the entire remaining member name. Store the defining descriptor body's
 `packageAuthority` and `memberName`. Never substitute the operation ID,
 descriptor ID or descriptor envelope authority.
 
-### CLI examples
+<a id="cli-examples"></a>
 
-The table illustrates lowering after parsing flags and resolving the
-operation ID. Put the named inputs in Request.arguments. Supply an optional
-idempotency key on the Request when retry protection is needed. Preserve resource metadata inside the
-arguments independently of request metadata.
-
-| Command intent | Single-target Core arguments |
-| --- | --- |
-| Create a task with a title | Supply scope (null for the current scope), concrete type and `body: {title: ...}`. Use `requestedId: {kind: exact, value: ...}` for an explicit ID. |
-| Keep the current type | Omit both type and authority. Repeating a local alias can resolve to a new definition after rebinding. |
-| Clear qualification | Send explicit `authority: null`. A missing flag must never synthesize null. |
-| Change priority and replace metadata | Send a body merge and a separate metadata replacement. Preserve false, zero and null property values. |
-| Assign and remove properties together | Use one ordered JSON Patch relative to the body. Escape each pointer segment. Apply the same rule independently to metadata. |
-| Guard a change | Put the literal revision token in `ifRevision`. Use `precondition` only for predicates with equivalent semantics. |
-| Delete without confirmation or with explicit preview | Send `dryRun: true`, even if force accompanies the preview. |
-| Confirm a delete without cascade | Send `dryRun: false` and `cascade: false`. Force never supplies cascade consent. |
-
-A raw patch across the envelope or an operation with product-specific
-side effects may have no equivalent Core call. Reject an unsupported
-translation before sending anything. Never approximate it with a sequence
-of independent writes. For multiple IDs use a compatible Stdlib operation
-and retain its per-input outcomes. A single Core delete returns DeleteResult,
-including the affected set and whether cascade consent was required.
-
-The following update keeps the revision token literal and changes the
-two records independently. The metadata path addresses the key `a/b`.
-
-```json
-{
-  "idempotencyKey": "retry-1",
-  "arguments": {
-    "target": {"id": "work/42"},
-    "ifRevision": "007",
-    "body": {"kind": "merge", "value": {"priority": 0}},
-    "metadata": {"kind": "jsonpatch", "operations": [
-      {"op": "remove", "path": "/a~1b"}
-    ]}
-  }
-}
-```
-
-Scope defaults and limits remain open with [Core](../core/core.lumen.md).
-This draft adds no installation route.
+See the [Core CLI examples](../core/core.lumen.md#cli-examples)
+for single-target argument binding.

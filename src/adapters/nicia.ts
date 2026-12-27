@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { type Fault, LIMITS } from "../contracts.ts";
+import type { Fault } from "../contracts.ts";
 import { compareCodePoints } from "../domain/compare.ts";
 import { operationId } from "../domain/packages/descriptors.ts";
 import { byId } from "../domain/sort.ts";
@@ -49,10 +49,12 @@ const CAPABILITIES = {
     storageClasses: ["durable"],
     revisionModel: "unversioned",
     idModel: "reusable",
+    provenance: false,
+    adHoc: false,
   },
-  basis: {
-    show: {},
-    list: { maxLimit: LIMITS.pageMaximum },
+  intrinsics: {
+    show: { expand: true },
+    list: {},
     types: {},
     operations: {},
     call: {},
@@ -92,7 +94,6 @@ export async function openNiciaStore(
     catalog,
     descriptors,
     capabilities: CAPABILITIES,
-    revisionModel: "unversioned",
     async get({ id }) {
       const found =
         descriptors.find((item) => item.id.id === id) ??
@@ -102,21 +103,27 @@ export async function openNiciaStore(
           err({ code: "resource-not-found" })
         : ok(found);
     },
-    list: async ({ after = "", limit }) => {
-      const found = await records.after({ after, limit });
-      const last = found.at(-1)?.id.id;
-      // A full window that ends before the proposals needs none of them.
+    list: async ({ at, includeSystem, limit }) => {
+      // No moment of a Brain can be read twice, so none was ever named.
+      if (at !== undefined) return err({ code: "cursor-expired" });
+      const found = await records.first(limit);
+      if (!found.ok) return found;
+      const last = found.value.at(-1)?.id.id;
+      // Enough records before the proposals leave none of them wanted.
       const reachesProposals =
-        found.length < limit ||
+        limit === undefined ||
+        found.value.length < limit ||
         last === undefined ||
         compareCodePoints(last, PROPOSALS) > 0;
-      return [
-        ...found,
-        ...(reachesProposals ? await proposals.after({ after, limit }) : []),
-        ...descriptors.filter(({ id }) => compareCodePoints(id.id, after) > 0),
-      ]
-        .toSorted(byId)
-        .slice(0, limit);
+      return ok({
+        items: [
+          ...found.value,
+          ...(reachesProposals ? await proposals.waiting() : []),
+          ...(includeSystem ? descriptors : []),
+        ]
+          .toSorted(byId)
+          .slice(0, limit),
+      });
     },
     call: callsOf(scope),
   };
@@ -217,6 +224,8 @@ function transactOf(
       },
       model: {
         revisionModel: "unversioned",
+        adHoc: false,
+        aliases: false,
         store: (resource) => settled(() => writer.store(resource)),
         propose: async (resource) => {
           const held = await settled(() => writer.hold(resource));

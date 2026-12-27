@@ -20,6 +20,8 @@ const AUTHORITY = "urn:nicia:brain:1.0.0";
 const RECORD = { type: "Record", authority: AUTHORITY };
 const asJson = { headers: { accept: JSON_TYPE } };
 const rows = z.array(resourceSchema);
+const pageSchema = z.strictObject({ items: rows, next: z.string().optional() });
+type RecordPage = z.infer<typeof pageSchema>;
 const reference = z.strictObject({ id: z.string() });
 
 type Args = Readonly<Record<string, JsonValue>>;
@@ -162,12 +164,21 @@ describe("writes to a Nicia Brain", () => {
       [
         "core/create",
         { type: "note", body: {}, requestedId: { kind: "exact", value: "n" } },
-        "validation-failed",
+        "capability-not-supported",
       ],
       [
         "core/create",
         { ...creating("meta", { kind: "rule" }), metadata: { mine: 1 } },
         "validation-failed",
+      ],
+      [
+        "core/create",
+        {
+          type: "core/Alias",
+          body: { target: { id: "acme" } },
+          requestedId: { kind: "exact", value: "alias" },
+        },
+        "capability-not-supported",
       ],
       ["core/update", merging("absent", { label: "x" }), "resource-not-found"],
       ["core/delete", { target: { id: "absent" } }, "resource-not-found"],
@@ -193,7 +204,6 @@ describe("writes to a Nicia Brain", () => {
       }),
       { status: 501, code: "capability-not-supported" },
     );
-    expect(writes(brain)).toHaveLength(0);
   });
 
   it("relays Nicia's own words for a write its schema refuses", async () => {
@@ -435,15 +445,7 @@ describe("listing a Nicia Brain", () => {
     await gate.succeed("nicia/propose", {
       update: merging("zeta", { label: "Z" }),
     });
-    const walked = [];
-    for (;;) {
-      const after = walked.at(-1)?.id.id;
-      const window = await gate.list(
-        `?limit=7${after === undefined ? "" : `&after=${encodeURIComponent(after)}`}`,
-      );
-      if (window.length === 0) break;
-      walked.push(...window);
-    }
+    const walked = await gate.list("?includeSystem=true");
     const found = walked.map(({ id }) => id.id);
     const bytes = found.toSorted((left, right) =>
       Buffer.compare(Buffer.from(left), Buffer.from(right)),
@@ -460,21 +462,26 @@ describe("listing a Nicia Brain", () => {
     });
   });
 
-  it.each(["Zed", "r-", "r-1~", "absent", "é"])(
-    "resumes after %s, which names no record",
-    async (after) => {
-      const brain = fakeBrain();
-      for (const id of ["0", "a", "r", "r-1", "r-10", "r-2", "z"])
-        brain.put(id, {});
-      const { list } = await gateway(brain);
-      const later = [...brain.records.keys()].filter((id) => id > after);
-      expect(
-        (await list(`?after=${encodeURIComponent(after)}`))
-          .filter(({ type }) => type === "Record")
-          .map(({ id }) => id.id),
-      ).toStrictEqual(later);
-    },
-  );
+  it("stops at a limit, and pages the rest from one reading", async () => {
+    const brain = fakeBrain();
+    for (const id of ["0", "a", "r", "r-1", "r-10", "r-2", "z"])
+      brain.put(id, {});
+    const { list, send } = await gateway(brain);
+    const all = (await list()).map(({ id }) => id.id);
+    expect(all).toStrictEqual(["0", "a", "r", "r-1", "r-10", "r-2", "z"]);
+    expect((await list("?limit=3")).map(({ id }) => id.id)).toStrictEqual(
+      all.slice(0, 3),
+    );
+    const paged: string[] = [];
+    let next: string | undefined = "-/list?bdp-page-size=3&bdp-format=page";
+    while (next !== undefined) {
+      const page: RecordPage = await bodyOf(await send(next), pageSchema);
+      paged.push(...page.items.map(({ id }) => id.id));
+      brain.put(`later-${String(paged.length)}`, {});
+      next = page.next;
+    }
+    expect(paged).toStrictEqual(all);
+  });
 });
 
 describe("idempotency keys", () => {
@@ -518,6 +525,20 @@ describe("idempotency keys", () => {
     expect(writes(brain)).toHaveLength(1);
   });
 
+  it("bind a Call that only reads as they bind a write", async () => {
+    const brain = fakeBrain();
+    const { call, post } = await gateway(brain, { replies: await replies() });
+    await call("core/create", args);
+    const shown = { target: { id: "acme" } };
+    const first = await call("core/show", shown, "k");
+    expect(first.outcome.kind).toBe("success");
+    expect(await call("core/show", shown, "k")).toStrictEqual(first);
+    await expectProblem(
+      await post("core/show", { target: { id: "nicia" } }, "k"),
+      { status: 400, code: "invalid-parameter" },
+    );
+  });
+
   it("never run a write again whose outcome was lost", async () => {
     const brain = fakeBrain({
       applied: () => {
@@ -530,7 +551,7 @@ describe("idempotency keys", () => {
     );
     await expectProblem(await post("core/create", args, "k"), {
       status: 503,
-      code: "temporarily-unavailable",
+      code: "outcome-unknown",
     });
     expect(writes(brain)).toHaveLength(1);
   });

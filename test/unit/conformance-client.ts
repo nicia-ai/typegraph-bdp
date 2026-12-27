@@ -5,7 +5,7 @@ import { type Resource, resourceSchema } from "../../src/contracts.ts";
 import { replySchema } from "../../src/contracts/calls.ts";
 import type { Condition } from "../../src/contracts/conditions.ts";
 import type { ConformanceScope } from "./conformance-harnesses.ts";
-import { bodyOf, callPath, JSON_TYPE } from "./http-fixture.ts";
+import { bodyOf, callPath, JSON_TYPE, PAGE_TYPE } from "./http-fixture.ts";
 
 // How the shared cases reach a scope: only as a client does.
 
@@ -17,6 +17,11 @@ export const getJson = (
   scope: ConformanceScope,
   path: string,
 ): Promise<Response> => scope.send(path, { headers: { accept: JSON_TYPE } });
+
+export const getPage = (
+  scope: ConformanceScope,
+  path: string,
+): Promise<Response> => scope.send(path, { headers: { accept: PAGE_TYPE } });
 
 export const postJson = (
   scope: ConformanceScope,

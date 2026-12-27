@@ -27,7 +27,6 @@ const storeActions = {
   capabilities: [],
   descriptors: [],
   scope: [],
-  revisionModel: [],
   get: ["Get"],
   list: ["Observe"],
   revisions: ["Observe"],
@@ -35,6 +34,8 @@ const storeActions = {
   call: ["Create", "Update", "Delete"],
   export: ["Observe"],
   import: ["Import"],
+  // The transfer itself is modeled in ImportTransfer.
+  importSegment: ["Import"],
   close: ["Restart"],
 } as const satisfies ActionsOf<keyof TypeGraphStore>;
 const callActions = {
@@ -112,8 +113,8 @@ const mutations = [
   },
   {
     name: "AbsenceIsExplicit",
-    before: 'IF absent = "refuse" \\/ expected # 0',
-    after: "IF expected # 0",
+    before: 'IF absent = "refuse" \\/ condition # 0',
+    after: "IF condition # 0",
   },
   {
     name: "AbsenceIsExplicit",
@@ -122,8 +123,13 @@ const mutations = [
   },
   {
     name: "GuardsHold",
-    before: "expected # Head(id) THEN",
-    after: "expected > Head(id) THEN",
+    before: "ELSE IF expected # 0 /\\ expected # Head(id) THEN",
+    after: "ELSE IF expected > Head(id) THEN",
+  },
+  {
+    name: "GuardsHold",
+    before: "expected # Head(id)\n          THEN",
+    after: "expected > Head(id)\n          THEN",
   },
   {
     name: "GuardsHold",
@@ -142,8 +148,8 @@ const mutations = [
   },
   {
     name: "ImportNeverOverwrites",
-    before: "~(Live(id) /\\ replace)",
-    after: "~replace",
+    before: "Head(id) > 0 /\\ ~replace",
+    after: "Live(id) /\\ ~replace",
   },
   {
     name: "Read",
@@ -209,18 +215,22 @@ const scripted: ReadonlyArray<TraceCommand> = [
   { kind: "create", id: "a", value: 2 },
   { kind: "update", id: "a", value: 2 },
   { kind: "update", id: "a", value: 2, absent: "upsert", condition: 2 },
-  { kind: "import", id: "a", value: 2, replace: true },
+  { kind: "update", id: "a", value: 2, absent: "upsert", expected: 2 },
+  { kind: "import", id: "a", value: 2 },
+  { kind: "import", id: "a", value: 2, replace: true, fail: true },
   { kind: "get", id: "a" },
   { kind: "get", id: "a", expected: 1 },
   { kind: "get", id: "a", expected: 3 },
   { kind: "get", id: "a", expected: 4 },
   { kind: "get", id: "a", expected: 1, owner: "b" },
-  { kind: "update", id: "a", value: 2, absent: "require" },
+  { kind: "update", id: "a", value: 2, absent: "upsert", expected: 3 },
   { kind: "import", id: "a", value: 2 },
   { kind: "import", id: "a", value: 1 },
   { kind: "import", id: "a", value: 1, replace: true, fail: true },
   { kind: "restart" },
   { kind: "import", id: "a", value: 1, replace: true },
+  { kind: "delete", id: "a" },
+  { kind: "import", id: "a", value: 2, replace: true },
   { kind: "delete", id: "b" },
   { kind: "restart" },
   { kind: "create", id: "b", value: 2, keyed: true },

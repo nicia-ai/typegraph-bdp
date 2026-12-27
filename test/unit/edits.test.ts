@@ -1,10 +1,15 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { type JsonValue, jsonValueSchema } from "../../src/contracts.ts";
+import {
+  type JsonValue,
+  jsonValueSchema,
+  type Metadata,
+} from "../../src/contracts.ts";
 import {
   type BeadSchema,
   beadSchemaSchema,
+  type RecordSchema,
 } from "../../src/contracts/model.ts";
 import { applyEdit, type Author } from "../../src/domain/edits.ts";
 import {
@@ -13,10 +18,11 @@ import {
   valueAt,
 } from "../../src/domain/json.ts";
 import { applyPatch } from "../../src/domain/json-patch.ts";
+import type { Schemas } from "../../src/domain/packages/schemas.ts";
 import { jsonOf } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
 
-const links = (): BeadSchema => ({
+const link = (): RecordSchema => ({
   kind: "record",
   open: false,
   properties: [
@@ -29,6 +35,13 @@ const links = (): BeadSchema => ({
     { name: "target", type: { kind: "ref" }, required: true },
   ],
 });
+const schemas: Schemas = {
+  named: ({ id }) => {
+    throw new TypeError(`Nothing is named ${id.memberName}`);
+  },
+  link,
+  body: () => undefined,
+};
 const OPEN: BeadSchema = { kind: "any" };
 
 describe("a JSON Patch", () => {
@@ -155,7 +168,7 @@ describe("an edit", () => {
           kind: "array",
           element: {
             kind: "link",
-            relationship: { type: "Blocks" },
+            relationship: { authority: "urn:x", memberName: "Blocks" },
             compact: false,
           },
         },
@@ -177,7 +190,7 @@ describe("an edit", () => {
       current: stored,
       absentMerges: false,
       schema,
-      links,
+      schemas,
       author,
     });
   const protectedMember = {
@@ -192,7 +205,7 @@ describe("an edit", () => {
         current: { a: { x: 1, y: 2 }, b: 1, c: 3 },
         absentMerges: false,
         schema: OPEN,
-        links,
+        schemas,
         author: "caller",
       }),
     ).toStrictEqual({ ok: true, value: { a: { z: 1 }, b: null, c: 3 } });
@@ -202,7 +215,7 @@ describe("an edit", () => {
         current: [1],
         absentMerges: true,
         schema: OPEN,
-        links,
+        schemas,
         author: "caller",
       }),
     ).toMatchObject({ ok: false, error: { code: "validation-failed" } });
@@ -215,7 +228,7 @@ describe("an edit", () => {
         current: undefined,
         absentMerges,
         schema: OPEN,
-        links,
+        schemas,
         author: "caller",
       });
     expect(absent(true)).toStrictEqual({ ok: true, value: { a: 1 } });
@@ -327,6 +340,138 @@ describe("an edit", () => {
     ).toMatchObject({
       ok: true,
       value: { blocks: [...stored.blocks, { target: { id: "c" } }] },
+    });
+  });
+});
+
+// A member only the service writes, in one alternative of a value, beside
+// another that leaves the same name to the caller.
+describe("an edit of a value written as one alternative", () => {
+  const TEXT = { kind: "scalar", of: "string" } as const;
+  const alternative = (kind: string, access?: "readonly") => ({
+    kind: "record",
+    open: false,
+    properties: [
+      { name: "kind", type: { kind: "literal", value: kind }, required: true },
+      { name: "note", type: TEXT, required: false },
+      {
+        name: "stamp",
+        type: TEXT,
+        required: false,
+        ...(access === undefined ? {} : { access }),
+      },
+    ],
+  });
+  const payload = ({
+    properties,
+    ...record
+  }: ReturnType<typeof alternative>) => ({
+    ...record,
+    properties: properties.slice(1),
+  });
+  const UNION = {
+    kind: "union",
+    options: [alternative("open"), alternative("sealed", "readonly")],
+  };
+  const TAGGED = {
+    kind: "d-u",
+    arms: [
+      { tag: "open", payload: payload(alternative("open")) },
+      { tag: "sealed", payload: payload(alternative("sealed", "readonly")) },
+    ],
+  };
+  const holding = (type: object): BeadSchema =>
+    beadSchemaSchema.parse({
+      kind: "record",
+      open: false,
+      properties: [
+        { name: "held", type, required: false },
+        {
+          name: "list",
+          type: { kind: "array", element: type },
+          required: false,
+        },
+      ],
+    });
+  const sealed = { kind: "sealed", note: "n", stamp: "service" };
+  const open = { kind: "open", note: "n", stamp: "caller" };
+  const refused = { ok: false, error: { code: "validation-failed" } } as const;
+
+  describe.each([
+    ["a union", holding(UNION)],
+    ["a tagged union", holding(TAGGED)],
+  ])("in %s", (_name, schema) => {
+    const edit = (
+      current: JsonValue,
+      change: Parameters<typeof applyEdit>[0]["edit"],
+    ) =>
+      applyEdit({
+        edit: change,
+        current,
+        absentMerges: false,
+        schema,
+        schemas,
+        author: "caller",
+      });
+    const patch = (
+      current: JsonValue,
+      ...operations: Extract<
+        Parameters<typeof applyEdit>[0]["edit"],
+        { kind: "jsonpatch" }
+      >["operations"]
+    ) => edit(current, { kind: "jsonpatch", operations });
+
+    it.each<[string, Metadata]>([
+      ["a value", { held: { ...sealed, stamp: "forged" } }],
+      ["an element", { list: [{ ...sealed, stamp: "forged" }] }],
+    ])("lets no caller assign the service's member in %s", (_place, value) => {
+      expect(edit({}, { kind: "replace", value })).toMatchObject(refused);
+      expect(edit({}, { kind: "merge", value })).toMatchObject(refused);
+    });
+
+    it("keeps what the service wrote and leaves the other alternative alone", () => {
+      expect(
+        edit(
+          { held: sealed },
+          { kind: "replace", value: { held: { kind: "sealed", note: "new" } } },
+        ),
+      ).toStrictEqual({
+        ok: true,
+        value: { held: { ...sealed, note: "new" } },
+      });
+      expect(
+        patch(
+          { held: open },
+          { op: "replace", path: "/held/stamp", value: "b" },
+        ),
+      ).toStrictEqual({ ok: true, value: { held: { ...open, stamp: "b" } } });
+      expect(
+        patch(
+          { held: sealed },
+          { op: "replace", path: "/held/stamp", value: "b" },
+        ),
+      ).toMatchObject(refused);
+    });
+
+    it("turns no caller's value into the service's, nor back", () => {
+      const as = (kind: string) =>
+        ({ op: "replace", path: "/held/kind", value: kind }) as const;
+      expect(patch({ held: open }, as("sealed"))).toMatchObject(refused);
+      expect(patch({ held: sealed }, as("open"))).toMatchObject(refused);
+    });
+
+    it("lets elements move and be edited beside the service's member", () => {
+      const other = { ...sealed, stamp: "second" };
+      expect(
+        patch(
+          { list: [sealed, other] },
+          { op: "remove", path: "/list/0" },
+          { op: "replace", path: "/list/0/note", value: "moved" },
+        ),
+      ).toStrictEqual({
+        ok: true,
+        value: { list: [{ ...other, note: "moved" }] },
+      });
     });
   });
 });

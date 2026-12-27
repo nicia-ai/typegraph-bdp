@@ -100,6 +100,14 @@ export const addLabels = operation(
   },
 );
 
+const prefixProblem = (
+  refs: ReadonlyArray<ResourceRef>,
+  prefix: string,
+): string | undefined =>
+  prefix === "" ? "The prefix is empty"
+  : refs.length === 0 ? "A prefix needs at least one target"
+  : undefined;
+
 export const removeLabels = operation(
   z.strictObject({
     refs: references,
@@ -110,21 +118,17 @@ export const removeLabels = operation(
     retireOn(context, refs, (name) =>
       prefix === undefined ? labels.includes(name) : name.startsWith(prefix),
     ),
-  ({ labels, prefix }) =>
-    prefix === "" ? "The prefix is empty"
-    : prefix !== undefined && labels.length > 0 ?
-      "A prefix cannot be combined with exact names"
-    : undefined,
+  ({ refs, labels, prefix }) =>
+    prefix === undefined ? undefined
+    : labels.length > 0 ? "A prefix cannot be combined with exact names"
+    : prefixProblem(refs, prefix),
 );
 
 export const removeLabelsByPrefix = operation(
   z.strictObject({ refs: references, prefix: z.string() }),
   (context, { refs, prefix }) =>
     retireOn(context, refs, (name) => name.startsWith(prefix)),
-  ({ refs, prefix }) =>
-    prefix === "" ? "The prefix is empty"
-    : refs.length === 0 ? "A prefix needs at least one target"
-    : undefined,
+  ({ refs, prefix }) => prefixProblem(refs, prefix),
 );
 
 const trimmed = z.string().transform((name) => name.trim());

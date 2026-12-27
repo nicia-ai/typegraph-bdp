@@ -1,14 +1,16 @@
 import {
-  type JsonValue,
   type LiveResource,
   type Metadata,
   resourceSchema,
 } from "../../contracts.ts";
-import type {
-  BeadTypeBody,
-  PackageBody,
-  RecordSchema,
-  TypeRef,
+import {
+  type DeclaredType,
+  type GraphTypeBody,
+  memberIdOf,
+  type PackageBody,
+  type PackageDefinitionBody,
+  type RecordSchema,
+  type TypeRef,
 } from "../../contracts/model.ts";
 import { AppError } from "../../errors.ts";
 import { requireDefined } from "../../result.ts";
@@ -24,7 +26,8 @@ import type {
 } from "./extension.ts";
 import type { Member } from "./namespace.ts";
 import type { InstalledOperation } from "./operations.ts";
-import { typeKey } from "./relationships.ts";
+import { type Relationship } from "./relationships.ts";
+import { typeKey } from "./schemas.ts";
 
 // The descriptors that reflect installed packages, each at the address it was
 // installed under.
@@ -33,13 +36,12 @@ export const WRITE_ACTIONS = ["create", "update", "delete"] as const;
 export type WriteAction = (typeof WRITE_ACTIONS)[number];
 
 export type InstalledType = Readonly<{
-  type: TypeRef;
+  type: DeclaredType;
   id: string;
   abstract: boolean;
   // The declared ancestors, nearest first.
-  supertypes: ReadonlyArray<TypeRef>;
+  supertypes: ReadonlyArray<DeclaredType>;
   schema: RecordSchema;
-  defaults: ReadonlyMap<string, JsonValue>;
   // The operation that carries out each write of this type, where one is
   // registered on it or on its nearest ancestor that registers one.
   writes: Readonly<Partial<Record<WriteAction, string>>>;
@@ -55,6 +57,24 @@ export type InstalledType = Readonly<{
   serviceOwned: boolean;
 }>;
 
+export function isSubtype(
+  input: Readonly<{
+    types: ReadonlyMap<string, InstalledType>;
+    type: TypeRef;
+    ancestor: TypeRef;
+  }>,
+): boolean {
+  const { types, type, ancestor } = input;
+  const wanted = typeKey(ancestor);
+  return (
+    typeKey(type) === wanted ||
+    (types
+      .get(typeKey(type))
+      ?.supertypes.some((supertype) => typeKey(supertype) === wanted) ??
+      false)
+  );
+}
+
 export type Descriptor = LiveResource &
   Readonly<{
     id: Readonly<{ id: string; rev: string }>;
@@ -64,6 +84,7 @@ export type Descriptor = LiveResource &
 export type Digest = (text: string) => string;
 
 export const SYSTEM_PACKAGES = "sys/packages";
+const DEFINITIONS = "sys/definitions";
 
 export const operationId = (name: string, member: string): string =>
   `${SYSTEM_PACKAGES}/${name}/${member}`;
@@ -77,8 +98,10 @@ export const registrationKey = (action: WriteAction): string => `bdp.${action}`;
 export function describe(
   input: Readonly<{
     distributions: ReadonlyArray<BoundDistribution>;
+    documents: ReadonlyMap<string, string>;
     members: ReadonlyArray<Member>;
     types: ReadonlyMap<string, InstalledType>;
+    relationships: ReadonlyMap<string, Relationship>;
     operations: ReadonlyMap<string, InstalledOperation>;
     digest: Digest;
   }>,
@@ -86,20 +109,42 @@ export function describe(
   descriptors: ReadonlyArray<Descriptor>;
   prefixes: ReadonlyMap<string, PackageBody>;
 }> {
-  const { distributions, members, types, operations, digest } = input;
+  const { distributions, documents, members, types, operations, digest } =
+    input;
+  const relationshipOf = ({ space, path }: Member): Relationship | undefined =>
+    input.relationships.get(
+      typeKey({ authority: space.authority, type: path }),
+    );
   const seal = (
     content: Readonly<{
       id: string;
       type: string;
-      body: PackageBody | BeadTypeBody | InstalledOperation["body"];
+      body:
+        | PackageBody
+        | PackageDefinitionBody
+        | GraphTypeBody
+        | InstalledOperation["body"];
       metadata?: Metadata | undefined;
     }>,
   ): Descriptor => sealDescriptor({ ...content, authority: MODEL, digest });
   const prefixes = new Map<string, PackageBody>();
   const packages = new Map<string, Descriptor>();
+  const definitions = new Map<string, Descriptor>();
   for (const distribution of distributions) {
     const { authority, package: name, version, imports = {} } = distribution;
+    const document = requireDefined(
+      documents.get(authority),
+      `The document of ${name}`,
+    );
+    const definition = seal({
+      // One ID keeps one document, even where no revision can be pinned.
+      id: `${DEFINITIONS}/${name}/${hash(digest, [authority, document])}`,
+      type: modelMember.packageDefinition,
+      body: { packageAuthority: authority, document },
+    });
+    definitions.set(authority, definition);
     const body: PackageBody = {
+      definition: definition.id,
       name,
       version,
       packageAuthority: authority,
@@ -113,7 +158,9 @@ export function describe(
         members
           .filter(
             (member) =>
-              member.space.authority === authority && member.kind !== "schema",
+              member.space.authority === authority &&
+              (member.kind !== "schema" ||
+                relationshipOf(member) !== undefined),
           )
           .map(({ path }) => [path, { id: operationId(name, path) }]),
       ),
@@ -132,17 +179,40 @@ export function describe(
   return {
     prefixes,
     descriptors: [
+      ...definitions.values(),
       ...packages.values(),
       ...members.flatMap((member): ReadonlyArray<Descriptor> => {
         const id = operationId(member.space.name, member.path);
         const { metadata } = describedBy(member.declaration);
-        if (member.kind === "schema") return [];
+        const { id: definition } = requireDefined(
+          definitions.get(member.space.authority),
+          "A package's definition",
+        );
+        if (member.kind === "schema") {
+          const relationship = relationshipOf(member);
+          return relationship === undefined ?
+              []
+            : [
+                seal({
+                  id,
+                  type: modelMember.relationshipType,
+                  body: {
+                    definition,
+                    ...relationshipBody(relationship, member.declaration),
+                  },
+                  metadata,
+                }),
+              ];
+        }
         if (member.kind === "operation")
           return [
             seal({
               id,
               type: modelMember.operation,
-              body: requireDefined(operations.get(id), id).body,
+              body: {
+                definition,
+                ...requireDefined(operations.get(id), id).body,
+              },
               metadata,
             }),
           ];
@@ -156,7 +226,7 @@ export function describe(
           seal({
             id,
             type: modelMember.beadType,
-            body: typeBody(type, member.declaration),
+            body: { definition, ...typeBody(type, member.declaration) },
             metadata: registeredMetadata(metadata, type),
           }),
         ];
@@ -165,21 +235,50 @@ export function describe(
   };
 }
 
-function typeBody(type: InstalledType, declaration: Declaration): BeadTypeBody {
-  const [refines] = type.supertypes;
+const graphType = (
+  input: Readonly<{
+    type: DeclaredType;
+    supertypes: ReadonlyArray<DeclaredType>;
+    schema: RecordSchema;
+    declaration: Declaration;
+  }>,
+): GraphTypeBody => {
+  const { type, supertypes, schema, declaration } = input;
+  const [parent] = supertypes;
   const { about } = describedBy(declaration);
   return {
-    packageAuthority: requireDefined(type.type.authority, "A type's authority"),
-    memberName: type.type.type,
+    packageAuthority: type.authority,
+    memberName: type.type,
     ...(about === undefined ? {} : { about }),
-    ...(refines === undefined ? {} : { refines }),
+    ...(parent === undefined ?
+      {}
+    : { refines: { kind: "type-ref", id: memberIdOf(parent) } }),
     ...(declaration.abstract === undefined ?
       {}
     : { abstract: declaration.abstract }),
-    bodySchema: type.schema,
-    supertypes: type.supertypes,
+    bodySchema: schema,
+    supertypes: supertypes.map(memberIdOf),
   };
-}
+};
+
+const typeBody = (
+  { type, supertypes, schema }: InstalledType,
+  declaration: Declaration,
+): GraphTypeBody => graphType({ type, supertypes, schema, declaration });
+
+const relationshipBody = (
+  { type, families, schema }: Relationship,
+  declaration: Declaration,
+): GraphTypeBody =>
+  graphType({
+    type,
+    schema,
+    declaration,
+    supertypes: [
+      ...families.slice(1),
+      { authority: MODEL, type: modelMember.relationship },
+    ],
+  });
 
 function registeredMetadata(
   declared: Metadata | undefined,

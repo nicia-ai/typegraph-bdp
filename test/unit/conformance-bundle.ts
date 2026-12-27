@@ -51,12 +51,25 @@ const manifestSchema = z
 const definitionsSchema = z.looseObject({
   $defs: z.record(z.string(), jsonValueSchema),
 });
-const operationSchema = z.looseObject({
+const memberSchema = z.looseObject({
   packageAuthority: nonblank,
   memberName: nonblank,
   declaration: nonblank,
-  responseFormat: z.array(nonblank).nonempty(),
 });
+// Invoke dispatches to the operation it addresses, so it states no format of
+// its own. Every other member states what it answers with.
+const operationSchema = z.discriminatedUnion("transport", [
+  memberSchema.extend({
+    transport: z.literal("Dispatch"),
+    intrinsic: z.literal("call"),
+    requestFormat: z.undefined().optional(),
+    responseFormat: z.undefined().optional(),
+  }),
+  memberSchema.extend({
+    transport: z.enum(["Call", "GET", "POST"]),
+    responseFormat: z.array(nonblank).nonempty(),
+  }),
+]);
 const namesSchema = z.record(nonblank, z.array(nonblank));
 
 type Files = ReadonlyMap<string, string>;
@@ -191,7 +204,7 @@ export function bundleFaults(
 // What a scope can offer: the intrinsics, with the features each declares,
 // and the published operations.
 export type Catalog = Readonly<{
-  basis: ReadonlyArray<string>;
+  intrinsics: ReadonlyArray<string>;
   operations: ReadonlyArray<string>;
 }>;
 
@@ -200,21 +213,25 @@ export function readCatalog(files: Files): Catalog {
   const properties = z.object({
     properties: z.record(z.string(), jsonValueSchema).optional(),
   });
-  const basis = properties.parse(schema.$defs["core.BasisCapabilities"]);
+  const intrinsics = properties.parse(
+    schema.$defs["core.IntrinsicCapabilities"],
+  );
   return {
-    basis: Object.entries(basis.properties ?? {}).flatMap(([name, value]) => {
-      const reference = z
-        .object({ $ref: z.string().regex(definitionName) })
-        .safeParse(value).data?.$ref;
-      const target =
-        reference === undefined ? value : (
-          schema.$defs[definitionName.exec(reference)?.[1] ?? ""]
+    intrinsics: Object.entries(intrinsics.properties ?? {}).flatMap(
+      ([name, value]) => {
+        const reference = z
+          .object({ $ref: z.string().regex(definitionName) })
+          .safeParse(value).data?.$ref;
+        const target =
+          reference === undefined ? value : (
+            schema.$defs[definitionName.exec(reference)?.[1] ?? ""]
+          );
+        const features = Object.keys(
+          properties.safeParse(target).data?.properties ?? {},
         );
-      const features = Object.keys(
-        properties.safeParse(target).data?.properties ?? {},
-      );
-      return [name, ...features.map((feature) => `${name}.${feature}`)];
-    }),
+        return [name, ...features.map((feature) => `${name}.${feature}`)];
+      },
+    ),
     operations: Object.keys(
       parsed(
         files,

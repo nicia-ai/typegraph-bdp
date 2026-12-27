@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
-import { resourceSchema } from "../../src/contracts.ts";
+import { PROTOCOL_VERSION, resourceSchema } from "../../src/contracts.ts";
 import { replySchema } from "../../src/contracts/calls.ts";
 import {
   changeEventSchema,
@@ -10,7 +10,11 @@ import {
 } from "../../src/contracts/transfer.ts";
 import { succeed } from "../../src/engine/implementation.ts";
 import { AppError, UpstreamError } from "../../src/errors.ts";
-import { authorizeBearer, bearerTokenSchema } from "../../src/http/bearer.ts";
+import {
+  authorizeBearer,
+  bearerTokenSchema,
+  digestBearer,
+} from "../../src/http/bearer.ts";
 import { err, ok } from "../../src/result.ts";
 import type { BdpStore } from "../../src/store.ts";
 import { core, valueOf } from "./core-calls.ts";
@@ -27,6 +31,7 @@ import {
   jsonRequest,
   linesOf,
   nextOf,
+  PAGE_TYPE,
   SCOPE_URL,
   serve,
 } from "./http-fixture.ts";
@@ -46,7 +51,7 @@ let store: TypeGraphStore;
 beforeAll(async () => {
   const [engine] = storageEngines;
   store = await (engine ?? never()).open({ packages: [trackerPackage()] });
-  for (const id of ["a", "b/-/c", "d"])
+  for (const id of ["a", "b/c", "d"])
     valueOf(
       await core(store, "create", {
         type: "Saga",
@@ -79,7 +84,7 @@ describe("routing a request", () => {
     };
     const { send } = serve({
       store: counted,
-      authorize: authorizeBearer(TOKEN),
+      authorize: authorizeBearer(digestBearer(TOKEN)),
     });
     expect((await send("", accepting(JSON_TYPE))).status).toBe(200);
     for (const path of ["a", "-/list", "-/types", "nowhere", "a/-/nope"]) {
@@ -95,7 +100,7 @@ describe("routing a request", () => {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
     expect(admitted.status).toBe(200);
-    expect(admitted.headers.get("cache-control")).toBe("private, no-store");
+    expect(admitted.headers.get("cache-control")).toBe("private, no-cache");
     expect(reads).toBe(1);
   });
 
@@ -114,21 +119,22 @@ describe("routing a request", () => {
       400,
       "invalid-parameter",
     ],
-    ["a zero limit", "-/list?limit=0", 400, "invalid-parameter"],
+    ["a zero limit", "a/-/revisions?limit=0", 400, "invalid-parameter"],
+    ["a cursor no List has", "-/list?after=b", 400, "invalid-parameter"],
     ["a signed limit", "-/list?limit=-1", 400, "invalid-parameter"],
   ])("refuses %s", async (_name, path, status, code) => {
     await expectProblem(await open().send(path), { status, code });
   });
 
-  it("splits a path at its last fence, so an encoded hyphen stays in the ID", async () => {
+  it("reads the whole path ahead of the fence as one ID", async () => {
     const { send } = open();
     const show = await bodyOf(
-      await send("b/%2D/c", accepting(JSON_TYPE)),
+      await send("b/c", accepting(JSON_TYPE)),
       resourceSchema,
     );
-    expect(show.id.id).toBe("b/-/c");
-    const history = await bodyOf(await send("b/%2D/c/-/revisions"), rows);
-    expect(history.map(({ id }) => id.id)).toStrictEqual(["b/-/c"]);
+    expect(show.id.id).toBe("b/c");
+    const history = await bodyOf(await send("b/c/-/revisions"), rows);
+    expect(history.map(({ id }) => id.id)).toStrictEqual(["b/c"]);
   });
 
   it("answers a method the route does not take with the methods it does", async () => {
@@ -143,7 +149,7 @@ describe("routing a request", () => {
       expect(response.headers.get("allow")).toBe(allow);
       await expectProblem(response, {
         status: 405,
-        code: "capability-not-supported",
+        code: "method-not-allowed",
       });
     }
   });
@@ -166,7 +172,6 @@ describe("routing a request", () => {
 
   it("answers a capability this scope lacks as not supported", async () => {
     const {
-      list: _list,
       revisions: _revisions,
       changes: _changes,
       call: _call,
@@ -175,10 +180,9 @@ describe("routing a request", () => {
       ...readOnly
     } = store;
     const { send } = serve({
-      store: { ...readOnly, revisionModel: "unversioned" },
+      store: readOnly,
     });
     for (const [path, init] of [
-      ["-/list", {}],
       ["a/-/revisions", {}],
       ["-/changes", accepting(JSONL_TYPE)],
       ["-/export", {}],
@@ -205,17 +209,13 @@ describe("discovery", () => {
       .looseObject({})
       .parse(await (await open().send("", accepting(JSON_TYPE))).json());
     expect(descriptor).toStrictEqual({
-      version: "0.2.3-rc.7.0",
+      version: PROTOCOL_VERSION,
       scope: store.scope,
-      links: {
-        serviceMeta: `${SCOPE_URL}-/capabilities`,
-        changes: `${SCOPE_URL}-/changes`,
-      },
     });
     const guarded = serve({
       store,
       about: "A *scope*.",
-      authorize: authorizeBearer(TOKEN),
+      authorize: authorizeBearer(digestBearer(TOKEN)),
     });
     expect(
       await (await guarded.send("", accepting(JSON_TYPE))).json(),
@@ -225,18 +225,20 @@ describe("discovery", () => {
     });
   });
 
-  it("links the indexes in its overview only for a caller who may read them", async () => {
-    const guarded = serve({ store, authorize: authorizeBearer(TOKEN) });
+  it("describes itself alike to every caller, and links nothing", async () => {
+    const guarded = serve({
+      store,
+      authorize: authorizeBearer(digestBearer(TOKEN)),
+    });
     const anonymous = await guarded.send("");
     expect(anonymous.headers.get("content-type")).toBe(MARKDOWN_TYPE);
     const text = await anonymous.text();
-    expect(text).toContain(`[Capabilities](${SCOPE_URL}-/capabilities)`);
-    expect(text).not.toContain("Types");
-    const admitted = await (
-      await guarded.send("", { headers: { authorization: `Bearer ${TOKEN}` } })
-    ).text();
-    expect(admitted).toContain(`[Types](${SCOPE_URL}-/types)`);
-    expect(admitted).toContain(`[Operations](${SCOPE_URL}-/operations)`);
+    expect(frontMatterOf(text)).toMatchObject({ scope: store.scope });
+    expect(text).not.toContain("](");
+    const admitted = await guarded.send("", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(await admitted.text()).toBe(text);
   });
 
   it("indexes the installed types and operations as Markdown, JSON or JSON Lines", async () => {
@@ -267,7 +269,7 @@ describe("discovery", () => {
   it("renders the capabilities document for a reader", async () => {
     const text = await (await open().send("-/capabilities")).text();
     expect(text).toMatch(/^# Capabilities\n/mu);
-    expect(text).toContain("- List (up to 200 per page)");
+    expect(text).toContain("- Revisions (limit up to 200)");
     expect(text).toContain("- Changes (SSE supported, tracing supported)");
   });
 });
@@ -278,9 +280,9 @@ describe("reading", () => {
     const markdown = await send("a");
     const text = await markdown.text();
     expect(frontMatterOf(text)).toMatchObject({
-      "bdp.body-property": "/body/notes",
-      id: { id: "a" },
-      body: { title: "Saga a" },
+      type: "Saga",
+      title: "Saga a",
+      $bdp: { id: { id: "a" }, bodyProperty: "notes" },
     });
     expect(text.endsWith("\n---\nSome *notes*.")).toBe(true);
     expect({
@@ -290,7 +292,7 @@ describe("reading", () => {
     }).toStrictEqual({
       type: MARKDOWN_TYPE,
       link: `<${SCOPE_URL}>; rel="service"`,
-      vary: "Accept",
+      vary: "Accept, BDP-Version, BDP-Request-Metadata",
     });
     const json = await bodyOf(
       await send("a", accepting(JSON_TYPE)),
@@ -335,11 +337,63 @@ describe("reading", () => {
       type: "Saga",
       body: { title: "Saga a" },
     });
-    for (const selector of ['{"expand":["owner"]}', "[", '{"include":["x"]}'])
+    for (const selector of ['{"expand":"owner"}', "[", '{"include":["x"]}'])
       await expectProblem(
-        await open().send(`a?select=${encodeURIComponent(selector)}`),
+        await open().send(
+          `a?select=${encodeURIComponent(selector)}`,
+          accepting(JSON_TYPE),
+        ),
         { status: 400, code: "invalid-parameter" },
       );
+  });
+
+  it("expands the references a selection names, one hop and in place", async () => {
+    const ticket = (id: string, body: object) =>
+      core(store, "create", {
+        type: "Ticket",
+        body: { title: id, ...body },
+        requestedId: { kind: "exact", value: id },
+      });
+    valueOf(await ticket("expand/near", { epic: { id: "a" } }));
+    valueOf(
+      await ticket("expand/from", {
+        epic: { id: "a" },
+        seeAlso: { id: "missing" },
+        blocks: [{ target: { id: "expand/near" }, reason: "first" }],
+      }),
+    );
+    const read = async (selector: object): Promise<unknown> =>
+      (
+        await open().send(
+          `expand/from?select=${encodeURIComponent(JSON.stringify(selector))}`,
+          accepting(JSON_TYPE),
+        )
+      ).json();
+    expect(
+      await read({ expand: ["epic", "seeAlso", "blocks", "title"] }),
+    ).toMatchObject({
+      body: {
+        title: "expand/from",
+        epic: { id: { id: "a" }, body: { title: "Saga a" } },
+        // What cannot be read stays a reference.
+        seeAlso: { id: "missing" },
+        blocks: [
+          {
+            target: { id: { id: "expand/near" }, body: { epic: { id: "a" } } },
+            reason: "first",
+          },
+        ],
+      },
+    });
+    expect(
+      await read({ expand: ["epic"], include: ["/body/epic/body/title"] }),
+    ).toStrictEqual({
+      id: { id: "expand/from", rev: ANY_STRING },
+      type: "Ticket",
+      body: { epic: { body: { title: "Saga a" } } },
+    });
+    for (const id of ["expand/from", "expand/near"])
+      valueOf(await core(store, "delete", { target: { id } }));
   });
 
   it("pins a revision and continues a history through its link", async () => {
@@ -349,7 +403,7 @@ describe("reading", () => {
     expect(first.headers.get("etag")).toBeNull();
     const [created] = await bodyOf(first, rows);
     const next = nextOf(first) ?? "";
-    expect(next).toMatch(/\/d\/-\/revisions\?after=.+&limit=1$/u);
+    expect(next).toMatch(/\/d\/-\/revisions\?(?=.*\blimit=1\b).*\bafter=/u);
     const second = await send(next);
     expect(nextOf(second)).toBeUndefined();
     const [renamed] = await bodyOf(second, rows);
@@ -371,25 +425,23 @@ describe("reading", () => {
     });
   });
 
-  it("lists current resources after an ID, as JSON or JSON Lines", async () => {
+  it("lists the first so many current resources, or all, in each format", async () => {
     const { send } = open();
     const ids = (resources: ReadonlyArray<{ id: { id: string } }>) =>
       resources.map(({ id }) => id.id);
-    expect(ids(await bodyOf(await send("-/list?limit=2"), rows))).toStrictEqual(
-      ["a", "b/-/c"],
-    );
-    expect(
-      ids(
-        await linesOf(
-          await send("-/list?after=b&limit=2", accepting(JSONL_TYPE)),
-          resourceSchema,
-        ),
-      ),
-    ).toStrictEqual(["b/-/c", "d"]);
-    await expectProblem(await send("-/list", accepting("text/markdown")), {
-      status: 406,
-      code: "not-acceptable",
-    });
+    const list = (query: string, type = JSON_TYPE) =>
+      send(`-/list${query}`, accepting(type));
+    expect(ids(await bodyOf(await list("?limit=2"), rows))).toStrictEqual([
+      "a",
+      "b/c",
+    ]);
+    // Zero asks for every one, as leaving it out does.
+    for (const query of ["", "?limit=0"])
+      expect(
+        ids(await linesOf(await list(query, JSONL_TYPE), resourceSchema)),
+      ).toStrictEqual(["a", "b/c", "d"]);
+    const markdown = await list("?limit=1", "text/markdown");
+    expect(await markdown.text()).toContain(`[Saga a](${SCOPE_URL}a)`);
   });
 
   it("answers a retired resource as erased", async () => {
@@ -556,10 +608,10 @@ describe("calling an operation", () => {
       { status: 415, code: "unsupported-media-type" },
     );
     await expectProblem(
-      await send(callPath("show"), jsonRequest({ arguments: {} })),
+      await send(callPath("export"), jsonRequest({ arguments: {} })),
       {
-        status: 501,
-        code: "capability-not-supported",
+        status: 405,
+        code: "method-not-allowed",
       },
     );
     await expectProblem(
@@ -590,10 +642,10 @@ describe("calling an operation", () => {
     const markdown = await list("text/markdown");
     expect(markdown.headers.get("content-type")).toBe(MARKDOWN_TYPE);
     expect((await markdown.text()).split("\n---\n\n")[1]).toBe(
-      `- [Saga a](${SCOPE_URL}a)\n- [Saga b\\/\\-\\/c](${SCOPE_URL}b/%2D/c)\n`,
+      `- [Saga a](${SCOPE_URL}a)\n- [Saga b\\/c](${SCOPE_URL}b/c)\n`,
     );
     const jsonl = await linesOf(await list(JSONL_TYPE), resourceSchema);
-    expect(jsonl.map(({ id }) => id.id)).toStrictEqual(["a", "b/-/c"]);
+    expect(jsonl.map(({ id }) => id.id)).toStrictEqual(["a", "b/c"]);
     const sse = await (await list("text/event-stream")).text();
     expect(sse).toMatch(/^data: .+\n\ndata: .+\n\n$/u);
   });
@@ -646,6 +698,12 @@ describe("calling an operation", () => {
       expect(name).toBe("event: failure");
       expect(jsonOf(data, z.unknown())).toMatchObject(failure);
       expect(events).toHaveLength(4);
+      // What failed is no document to keep, or to validate against.
+      const read = await send("sys/packages/acme/emit/-/call", {
+        headers: { accept: JSONL_TYPE },
+      });
+      expect(read.headers.get("cache-control")).toBe("no-store");
+      expect(read.headers.has("etag")).toBe(false);
       // A stream may stay open, so only a page of it is ever a whole document.
       await expectProblem(await emit(JSON_TYPE), {
         status: 406,
@@ -673,8 +731,8 @@ describe("calling an operation", () => {
         await createAs(`a/${String(index)}`, "note");
       await createAs("b", "rare");
       const page = await bodyOf(
-        await send("-/list?type=rare&pageSize=1", {
-          headers: { accept: JSON_TYPE },
+        await send("-/list?type=rare&bdp-page-size=1", {
+          headers: { accept: PAGE_TYPE },
         }),
         z.looseObject({ items: z.array(resourceSchema) }),
       );
@@ -689,15 +747,15 @@ describe("calling an operation", () => {
     const { send } = serve({
       store,
       authorize: (request) =>
-        authorizeBearer(TOKEN)(request) === undefined ?
+        authorizeBearer(digestBearer(TOKEN))(request) === undefined ?
           undefined
-        : authorizeBearer(other)(request),
+        : authorizeBearer(digestBearer(other))(request),
     });
     const as = (token: string) => ({
-      headers: { authorization: `Bearer ${token}`, accept: JSON_TYPE },
+      headers: { authorization: `Bearer ${token}`, accept: PAGE_TYPE },
     });
     const first = await bodyOf(
-      await send("-/types?pageSize=1", as(TOKEN)),
+      await send("-/types?bdp-page-size=1", as(TOKEN)),
       z.looseObject({ next: z.string() }),
     );
     expect((await send(first.next, as(TOKEN))).status).toBe(200);
@@ -849,17 +907,19 @@ describe("the change log", () => {
     expect(all.map(({ ordinal }) => ordinal)).toStrictEqual(
       all.map((_, index) => index + 1),
     );
+    const epoch = all[0]?.epoch ?? "";
     const tail = await linesOf(
-      await send(`-/changes?after=${String(all.length - 1)}`),
+      await send(`-/changes?epoch=${epoch}&after=${String(all.length - 1)}`),
       changeEventSchema,
     );
     expect(tail).toStrictEqual(all.slice(-1));
     const sse = await send("-/changes?limit=2", {
-      headers: { accept: "text/event-stream", "last-event-id": "1" },
+      headers: { accept: "text/event-stream", "last-event-id": `${epoch}:1` },
     });
+    expect(sse.headers.get("bdp-change-epoch")).toBe(epoch);
     expect(sse.headers.get("content-type")).toBe("text/event-stream");
     expect(await sse.text()).toMatch(
-      /^: keepalive\n\nid: 2\ndata: .+\n\nid: 3\ndata: .+\n\n$/u,
+      /^: keepalive\n\nid: [\w-]+:2\ndata: .+\n\nid: [\w-]+:3\ndata: .+\n\n$/u,
     );
     await expectProblem(await send("-/changes", accepting(JSON_TYPE)), {
       status: 406,
@@ -888,7 +948,7 @@ describe("faults", () => {
     expect(faults).toMatchObject([{ cause: A_CAUSE }]);
     expect(
       [...response.headers.keys()].filter((name) => name.startsWith("bdp-")),
-    ).toStrictEqual([]);
+    ).toStrictEqual(["bdp-version"]);
   });
 
   it("answers an upstream fault as upstream-failure", async () => {

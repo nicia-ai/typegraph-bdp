@@ -8,11 +8,27 @@ implementation: partial
 
 These declarations complete the [Protocol](../../protocol.lumen.md) contract.
 Use the shared values of the [type system](../model/model.lumen.md).
-The five data operations are declared in [Core](core.lumen.md).
+The operations are declared in [Core](core.lumen.md).
 
 ```lumen!
 using model
 ```
+
+## Core union tags
+
+A tagged Core arm MUST carry one string `kind` alongside its payload
+fields. Use the exact wire spelling when the contract specifies one.
+Otherwise take the arm label, insert a hyphen before every noninitial
+ASCII uppercase letter, then lowercase ASCII letters. Match the result
+case-sensitively. Do not accept the source spelling as an alias.
+An arm included from another tagged union retains its original tag and
+payload. For example, `Outcome` carries `success` directly from `Result`,
+without an enclosing `result` tag.
+
+This convention applies to Core tagged arms, including the named
+[ChangeEvent](#changeevent) records below. It does not add a tag to
+every union of records. Preserve literal values, explicitly specified
+tags in other contracts and ordinary data such as property names.
 
 ## Scopes and identifiers
 
@@ -75,8 +91,10 @@ after revival.
 ##### [wire-backup-context] Keep snapshot facts out of stored state
 
 On history export, `current` identifies the head at the cut, including
-a retired head. Absence means unknown. `transaction` identifies the
-source commit. See [Protocol §6](../../protocol.lumen.md#s6-1).
+a retired head. `transaction` identifies the source commit. Both fields
+are required on history export and optional on current-state export.
+An absent marker never identifies a head. On Show and List omit both
+envelope fields as specified in [Protocol §6](../../protocol.lumen.md#s6-1).
 These are contextual fields. Neither changes stored revision identity
 nor grants permission to set commit facts through ordinary writes.
 
@@ -111,6 +129,9 @@ type pinned<T>   is ref<T> { rev: Rev }
 ### unpinned
 
 An unpinned reference addresses the resource without selecting a revision.
+It MUST omit `rev`. A present `rev`, including `rev: null`, is invalid.
+The optional refinement below intersects with the inherited `Rev`
+constraint. No value satisfies both constraints.
 
 ```lumen!
 type unpinned<T> is ref<T> { rev?: null }
@@ -151,8 +172,24 @@ type Provenance {
   inception:         "create" | "import" | "revive" | "unknown",
   committedAt:       Timestamp,
   previousRevision?: Rev,
+  creation?:         CreationEvidence,
   message?:          string,
   metadata?:         Metadata
+}
+```
+
+### CreationEvidence
+
+These service-recorded facts describe the start of the current period
+of existence. They survive later writes. Omit unavailable legacy facts.
+See [Protocol §2.4](../../protocol.lumen.md#s2-4).
+
+```lumen!
+type CreationEvidence {
+  principals:  [ Principal ],
+  committedAt?: Timestamp,
+  message?:    string,
+  metadata?:   Metadata
 }
 ```
 
@@ -198,6 +235,9 @@ type Problem {
   retry:     "never" | "after-state-change" | "after-delay",
   detail?:   string,
   instance?: AbsoluteUri,
+  partialReport?: ImportReport,
+  ---jsonschema: { minimum: 1 }
+  offendingRecord?: integer,
   ...: any
 }
 ```
@@ -209,16 +249,23 @@ governs its use. Clients can interpret the Problem without the extension.
 ### ProblemCode
 
 This code lets clients recognize a fault without parsing its human-readable detail.
+For a 503 refusal, distinguish known non-execution, an uncertain outcome
+and a known commit with a lost result under the [Call retry rules](../../protocol.lumen.md#s5-8).
 
 ```lumen!
-type ProblemCode is "malformed-request" | "invalid-parameter" | "unauthenticated" | "forbidden" | "resource-not-found" | "resource-erased" | "revision-mismatch" | "precondition-failed" | "identity-taken" | "referential-integrity" | "validation-failed" | "cursor-expired" | "request-too-large" | "unsupported-media-type" | "limit-exceeded" | "rate-limited" | "capability-not-supported" | "temporarily-unavailable" | "not-acceptable" | "committed-result-unavailable" | "upstream-failure"
+type ProblemCode is "malformed-request" | "invalid-parameter" | "unauthenticated" | "forbidden" | "resource-not-found" | "resource-erased" | "revision-mismatch" | "precondition-failed" | "identity-taken" | "referential-integrity" | "validation-failed" | "cursor-expired" | "request-too-large" | "unsupported-media-type" | "limit-exceeded" | "rate-limited" | "capability-not-supported" | "temporarily-unavailable" | "not-acceptable" | "unsupported-version" | "committed-result-unavailable" | "upstream-failure" | "outcome-unknown" | "method-not-allowed"
 ```
 
 ## Discovery · `GET /`
 
 ### ServiceDescriptor
 
-The scope root identifies the protocol version and links to discovery resources.
+The stable discovery floor consists of `version` and the optional
+`revision`, `supportedVersions`, `scope` and `about`. See
+[version selection](../../protocol.lumen.md#discovery-version).
+`scope` identifies the logical dataset. `revision` identifies the
+specification revision. Neither selects a version. The root projects
+`about` as its verbatim [Markdown body](../../protocol.lumen.md#discovery-overview).
 
 ```lumen!
 type ServiceDescriptor {
@@ -228,8 +275,7 @@ type ServiceDescriptor {
   supportedVersions?: [ SupportedVersion ],
   scope?: BdpScope,
   authentication?: Authentication,
-  metadata?: Metadata,
-  links:  ServiceLinks
+  metadata?: Metadata
 }
 ```
 
@@ -297,18 +343,6 @@ type SupportedVersion {
 }
 ```
 
-### ServiceLinks
-
-The service metadata link locates capabilities. Other links can identify documentation and the change log.
-
-```lumen!
-type ServiceLinks {
-  serviceMeta: AbsoluteHttpUrl,
-  serviceDoc?:  AbsoluteHttpUrl,
-  changes?:     AbsoluteHttpUrl
-}
-```
-
 ## Revision history · `GET /{id}/-/revisions`
 
 ### Cursor
@@ -323,15 +357,28 @@ type Cursor is string
 
 ### Ordinal
 
-An ordinal orders events within one change log.
+An ordinal orders events within one epoch of a change log.
 
 ```lumen!
 type Ordinal is integer
 ```
 
+### Epoch
+
+A log continuity token. See [Changes](../../protocol.lumen.md#s4-5).
+
+```lumen!
+---jsonschema: { pattern: "^[A-Za-z0-9_-]{1,128}$" }
+type Epoch is string
+```
+
 ### ChangeEvent
 
 Each event describes a resource change or an invocation boundary.
+The concrete record supplies the [tag](#core-union-tags), alongside
+its inherited fields. `Created`, `Updated`, `Deleted`, `CallEnter` and
+`CallLeave` require `created`, `updated`, `deleted`, `call-enter` and
+`call-leave` respectively. A parent name is never the event tag.
 
 ```lumen!
 type ChangeEvent is union {
@@ -345,10 +392,11 @@ type ChangeEvent is union {
 
 ### ChangeEnvelope
 
-All events carry a log ordinal and time. Only resource events require a transaction. Correlation fields connect an event to the work that caused it.
+All events carry a log epoch, ordinal and time. Only resource events require a transaction. Correlation fields connect an event to the work that caused it.
 
 ```lumen!
 type ChangeEnvelope {
+  epoch:        Epoch,
   ordinal:      Ordinal,
   at:           Timestamp,
   cause?:       Cause,
@@ -404,12 +452,12 @@ type Deleted is ResourceChange {
 
 ### ChangeContent
 
-A full change carries a representation. A delta carries a JSON Patch and provenance.
+A full change carries a representation. A delta names the predecessor revision and carries a [stored-envelope patch](../../protocol.lumen.md#s4-5) and provenance.
 
 ```lumen!
 type ChangeContent is union {
   full  { representation: Resource }
-  patch { patch: JsonPatch, provenance: Provenance }
+  patch { base: Rev, patch: JsonPatch, provenance: Provenance }
 }
 ```
 
@@ -438,10 +486,11 @@ type JsonPatch is [ JsonPatchOp ]
 
 ### Request
 
-A Call request separates named operation arguments from caller context and retry information.
+A POST Call request separates named operation arguments from caller context and retry information.
 
 ```lumen!
 type Request {
+  outputFormat?: TransferFormat,
   arguments:      { ...: any },
   causedBy?:      Cause,
   calledBy?:      CallId,
@@ -518,6 +567,9 @@ type Result<T, E> is union {
 ### Outcome
 
 The final outcome includes domain results, protocol faults and cancellation.
+For whole JSON [GET Call](../../protocol.lumen.md#s5-4), this is the
+response body. Carry `BDP-Call-Id`, `BDP-Cause` and declared reply
+metadata in HTTP fields, including on unsuccessful settlement.
 
 ```lumen!
 ---jsonschema: { open: true }
@@ -531,7 +583,7 @@ type Outcome<T, E> is union {
 ### Page
 
 A [page](../../protocol.lumen.md#pages) is a bounded transfer of a
-sequence or stream. Its optional next link is a URI reference.
+sequence or stream. Its optional next link is an absolute URL under the public mount.
 
 ```lumen!
 type Page<T> {
@@ -543,6 +595,7 @@ type Page<T> {
 ### Reply
 
 A reply identifies the invocation and its cause alongside the final outcome.
+Use it for whole JSON POST Call and for terminal stream errors on either method.
 
 ```lumen!
 type Reply {
@@ -601,7 +654,9 @@ type IdempotencyKey is string
 
 ##### [wire-key] Protect accepted keys
 
-Apply the [retry requirements](../../protocol.lumen.md#s5-8) to every accepted key.
+Apply the [retry requirements](../../protocol.lumen.md#s5-8) to every accepted
+Call key. A [segmented import](../../protocol.lumen.md#segmented-import)
+uses the same syntax with its own recovery window.
 
 ## Invocation and the change log
 
@@ -611,6 +666,7 @@ The opening event identifies the operation that began execution.
 
 ```lumen!
 type CallEnter is ChangeEnvelope {
+  outputFormat: TransferFormat,
   operation: ref<Operation>
 }
 ```
@@ -621,6 +677,7 @@ The closing event records the outcome when execution settles.
 
 ```lumen!
 type CallLeave is ChangeEnvelope {
+  outputFormat: TransferFormat,
   streamed?: bool,
   outcome: Outcome<any, any>
 }
@@ -631,6 +688,7 @@ type CallLeave is ChangeEnvelope {
 ### ExportBegin
 
 The first record identifies the source scope and snapshot position.
+Both boundary records can carry independent [transfer metadata](../../protocol.lumen.md#export-frame-metadata).
 
 ```lumen!
 type ExportBegin {
@@ -638,7 +696,9 @@ type ExportBegin {
   scope: AbsoluteHttpUrl,
   cursor: Cursor,
   history?: bool,
-  changeOrdinal?: Ordinal
+  changeEpoch?: Epoch,
+  changeOrdinal?: Ordinal,
+  metadata?: Metadata
 }
 ```
 
@@ -657,7 +717,8 @@ The final record reports the number of resource records in the backup.
 ```lumen!
 type ExportEnd {
   kind:  "export-end",
-  count: integer
+  count: integer,
+  metadata?: Metadata
 }
 ```
 
@@ -673,7 +734,11 @@ type ImportPolicy is "fail" | "skip" | "replace"
 
 ### ImportConflict
 
-A conflict identifies the input record and explains why it could not be applied.
+A conflict identifies an input record and explains the conflict, regardless
+of how the policy resolves it. Its `ordinal` is the one-based position among
+resource records in the file, excluding the opening and closing records.
+For current state, a successful replacement or revival still appears in
+`conflicts`. See [current-state counts](../../protocol.lumen.md#import-current-counts).
 
 ```lumen!
 type ImportConflict {
@@ -681,6 +746,22 @@ type ImportConflict {
   id?:       ref<any>,
   revision?: Rev,
   reason:    string
+}
+```
+
+### ImportProgress
+
+A 202 response identifies the next upload position for a
+[segmented import](../../protocol.lumen.md#segmented-import).
+Record positions count from the beginning of the file.
+
+```lumen!
+type ImportProgress {
+  ---jsonschema: { minimum: 1 }
+  receivedThrough: integer,
+  ---jsonschema: { minimum: 0 }
+  acceptedThrough?: integer,
+  next: AbsoluteUri
 }
 ```
 
@@ -708,6 +789,7 @@ type ImportReport {
   identities?: integer,
   ---jsonschema: { minimum: 0 }
   revisions?: integer,
+  ---jsonschema: { minimum: 0 }
   acceptedThrough?: Ordinal
 }
 ```
@@ -721,7 +803,8 @@ The capabilities document combines scope properties with the supported Protocol 
 ```lumen!
 type Capabilities {
   scope:            ScopeCapabilities,
-  basis:            BasisCapabilities,
+  intrinsics:       IntrinsicCapabilities,
+  pages?:           PageCapabilities,
   requestMetadata?: [ParameterDeclaration],
   replyMetadata?:   [ParameterDeclaration]
 }
@@ -736,7 +819,11 @@ Apply the [capabilities requirements](../../protocol.lumen.md#s7-1) to the live 
 ##### [service-metadata] Describe the keys understood by this service
 
 Each list uses Model’s [ParameterDeclaration](../model/model.lumen.md#parameterdeclaration).
-An absent list is empty. Bind by exact name within each direction. Both
+Declarations are optional. An absent list is empty.
+In either direction a declared metadata key is optional when `required`
+is absent or false. Only `required: true` requires a value after applying
+any permitted default. The default for operation inputs does not apply here.
+Bind by exact name within each direction. Both
 records remain open. Preserve unfamiliar keys and values, including
 structured JSON, without treating them as arguments or credentials.
 These declarations do not describe stored resource metadata, caller
@@ -752,8 +839,11 @@ publishing them. A metadata default must be a conforming scalar literal.
 ##### [service-metadata-binding] Apply the same policy to every Call
 
 Apply request declarations to every operation in the scope. Operations
-cannot opt out or override them. Start with the supplied `Request.metadata`
-or an empty object. For a new Call the service applies
+cannot opt out or override them. Start with the supplied `Request.metadata` on
+POST Call, the decoded [HTTP metadata fields](../../protocol.lumen.md#s3-5)
+on GET and raw Import POST, or an empty object when absent. Preserve
+the supplied values separately for [segment retries](../../protocol.lumen.md#s6-3).
+For a new Call or Import request the service applies
 [parameter defaults](../model/model.lumen.md#parameterdeclaration) to
 omitted keys, then checks requiredness and types. Reject a missing
 required key or invalid supplied value before dispatch with a bare
@@ -766,7 +856,9 @@ of a stream. Reply declarations cannot define defaults. Ignore their
 input hints. A bare Problem has no Reply obligations. Preserve metadata
 when exposing the full Reply without adding it to the operation result.
 [Protocol §3.5](../../protocol.lumen.md#s3-5) binds these values on HTTP,
-including for GETs that have no invocation envelope.
+including for GETs and the initial successful paged Call. Each successful
+Page carries declared reply values in HTTP headers. Validate those values
+against the same declarations before accepting any items or following `next`.
 
 ##### [service-metadata-cli] Project provider flags at the selected scope
 
@@ -782,13 +874,17 @@ Expose it wherever global flags are legal. Ignore short aliases. Use
 over operation flags, which win over service flags. Suppress an invalid
 hint or every ambiguous service spelling. The underlying keys remain
 available through `--request-metadata`, which accepts one JSON object.
+It can also supply undeclared keys, including nested JSON, with or
+without request declarations. Retain them on GET, Call and raw Import using
+[Protocol §3.5](../../protocol.lumen.md#s3-5).
 
 Parse values by the declared type. A bare boolean flag means true, and
 `--trace=true` and `--trace=false` set explicit values. Preserve zero
 and empty strings. Reject duplicate keys, including after JSON escape
 decoding, repeated flags and conflicts between producers even when the
 values agree. Check supplied values and missing required inputs without
-defaults before sending. Never fill in an omitted default on the client.
+defaults before sending, subject to the Protocol bootstrap exception.
+Never fill in an omitted default on the client.
 
 ##### [service-actor-hint] Treat actor as a service flag
 
@@ -801,14 +897,16 @@ authenticated principal or grant authority.
 
 ##### [service-output-mode] Use one standard format preference
 
-The built-in `--output-mode` accepts a [TransferFormat](../model/values.lumen.md#transferformat).
-For GET and Call set only the corresponding `Accept` header. Never put
+The global `--output-format` on `bd` and `bdp` accepts a [TransferFormat](../model/values.lumen.md#transferformat).
+Set the corresponding `Accept` header on the addressed BDP request.
+On a POST Call mirror the explicit choice in `Request.outputFormat`. GET
+has no Request body. Internal discovery still requests JSON.
+Local-only commands send no request. Never put
 the preference into metadata or change the input encoding to match it.
 Reserve `outputMode` and reject it through the metadata escape hatch.
 If an explicit choice is unavailable, report the conflict before sending
 when known. Never silently substitute another representation. A client
-that needs a Reply for further processing should request JSON or a
-supported streaming encoding.
+that needs a Reply for further processing should request JSON over POST.
 
 #### Example
 
@@ -817,11 +915,11 @@ The following is the entire response document.
 
 ```json
 {
-  "scope": {"storageClasses":["durable"],"revisionModel":"versioned","idModel":"permanent"},
-  "basis": {"show":{},"list":{},"types":{},"operations":{},"call":{}},
+  "scope": {"storageClasses":["durable"],"revisionModel":"versioned","idModel":"permanent","provenance":true},
+  "intrinsics": {"show":{},"list":{},"types":{},"operations":{},"call":{}},
   "requestMetadata": [
     {"name":"workspaceId","type":{"kind":"scalar","of":"string"},"required":true,
-     "about":"Select the workspace.","metadata":{"extern.cli":{"flag":"workspace"}}},
+     "about":"Provide context for this workspace.","metadata":{"extern.cli":{"flag":"workspace"}}},
     {"name":"trace","type":{"kind":"scalar","of":"bool"},"default":true,
      "metadata":{"extern.cli":{"flag":"trace"}}},
     {"name":"budget","type":{"kind":"scalar","of":"integer"},"required":true,"default":10,
@@ -836,29 +934,29 @@ The following is the entire response document.
 For Core List installed at `actions/42`, run
 
 ```sh
-bd list --limit 2 --workspace engineering --trace=false --output-mode json
+bdp --output-format json list --include-system --limit 2 --workspace engineering --trace=false
 ```
 
 ```http
 POST /actions/42/-/call HTTP/1.1
 Host: example.org
 Content-Type: application/json
-Content-Length: 80
+Content-Length: 123
 Accept: application/json
 BDP-Meta-workspaceId: "engineering"
 BDP-Meta-trace: false
 
-{"arguments":{"limit":2},"metadata":{"workspaceId":"engineering","trace":false}}
+{"arguments":{"limit":2,"includeSystem":true},"metadata":{"workspaceId":"engineering","trace":false},"outputFormat":"json"}
 ```
 
-The service uses budget 10 and keeps tracing off. It can return this Reply
+The service includes visible system resources, uses budget 10 and keeps tracing off. It can return this Reply
 even if the list is empty.
 
 ```json
 {"callId":"c1","cause":"c1","outcome":{"kind":"success","value":[]},"metadata":{"traceId":"t1"}}
 ```
 
-For `bd show issues/42 --workspace engineering --output-mode markdown`
+For `bd show issues/42 --workspace engineering --output-format markdown`
 the corresponding request has no body. The CLI asks for the presentation
 directly. A client binding the typed Core Show result requests JSON.
 
@@ -869,17 +967,63 @@ Accept: text/markdown
 BDP-Meta-workspaceId: "engineering"
 ```
 
+For the same POST with `?bdp-page-size=1`, change the preference to
+`"outputFormat":"page"`, recompute the body length and send
+`Accept: application/json;bdp=page`. For two matches the first successful response
+contains one representation and a continuation. The required string travels in a
+response header.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json;bdp=page
+Vary: Accept, BDP-Version, BDP-Meta-workspaceId, BDP-Meta-trace, BDP-Meta-budget, BDP-Request-Metadata
+Cache-Control: no-store
+BDP-Meta-traceId: "t1"
+
+{"items":[{"id":{"id":"z","rev":"r1"},"type":"Post","body":{"title":"First"}}],"next":"https://example.org/-/pages/p2"}
+```
+
+The client follows that URL without repeating the Call.
+
+```http
+GET /-/pages/p2 HTTP/1.1
+Host: example.org
+Accept: text/markdown
+BDP-Meta-workspaceId: "engineering"
+BDP-Meta-trace: false
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: text/markdown
+Vary: Accept, BDP-Version, BDP-Meta-workspaceId, BDP-Meta-trace, BDP-Meta-budget, BDP-Request-Metadata
+Cache-Control: no-store
+BDP-Meta-traceId: "t2"
+
+---
+items: [{"id":{"id":"a","rev":"r2"},"type":"Post","body":{"title":"Second"}}]
+---
+
+[Second](https://example.org/a)
+```
+
+In either response, a missing field, `BDP-Meta-traceId: 7` or
+`BDP-Meta-traceId: null` invalidates the page even though its body
+is well formed.
+
 ## Scope capabilities
 
 ### ScopeCapabilities
 
-Scope properties describe storage, revision and identity behavior and optional alias support.
+Scope properties describe storage, revision and identity behavior and optional alias support and ad hoc admission.
 
 ```lumen!
 type ScopeCapabilities {
   storageClasses: [StorageClass],
   revisionModel:  RevisionModel,
   idModel:        IdModel,
+  provenance:     bool,
+  adHoc?:         bool,
   aliases?:       AliasCaps
 }
 ```
@@ -888,26 +1032,59 @@ type ScopeCapabilities {
 
 ### ReadLimits
 
-An advertised limit bounds a read window.
+For Revisions, `maxLimit` bounds a history window. For List it bounds
+explicit positive `limit` inputs only. Omitted and zero limits both ask
+for all matches. Use `pages.maxPageSize` to bound one delivery.
 
 ```lumen!
 type ReadLimits { maxLimit?: integer }
 ```
 
-### BasisCapabilities
+### PageCapabilities
 
-Each entry describes an intrinsic offered by this service.
+The optional service-wide [page policy](../../protocol.lumen.md#pages)
+bounds each delivery and guarantees a minimum lifetime for each continuation.
+When present, supply both values as positive integers.
 
 ```lumen!
-type BasisCapabilities {
-  show: {},
+type PageCapabilities {
+  ---jsonschema: { minimum: 1 }
+  maxPageSize: integer,
+  ---jsonschema: { minimum: 1 }
+  minLifetimeSeconds: integer
+}
+```
+
+### IntrinsicCapabilities
+
+Each entry describes an intrinsic offered by this service. Map `show`,
+`list`, `types`, `operations`, `revisions`, `changes`, `export` and `import`
+to the identically named Core member. Map `call` to [Invoke](core.lumen.md#invoke).
+There is no `invoke` capability or `core/call` alias. Discovery and
+capabilities bootstrap the service independently of Core. Page and import
+continuations use only the supplied URLs.
+
+```lumen!
+type IntrinsicCapabilities {
+  show: { expand?: bool },
   list: ReadLimits,
   revisions?: ReadLimits,
   changes?: { sse: bool, tracing?: bool },
   types: {},
   operations: {},
   export?: { history: bool, continuation?: bool },
-  import?: { history: bool, atomic?: bool },
+  import?: {
+    history: bool,
+    atomic?: bool,
+    ---jsonschema: { minimum: 1 }
+    maxRecords?: integer,
+    ---jsonschema: { minimum: 1 }
+    maxBytes?: integer,
+    segmented?: {
+      ---jsonschema: { minimum: 1 }
+      minLifetimeSeconds: integer
+    }
+  },
   call?: {}
 }
 ```

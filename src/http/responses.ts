@@ -5,14 +5,19 @@ import type { Problem } from "../contracts/calls.ts";
 import type { TransferFormat } from "../contracts/model.ts";
 import { isUpstreamFault } from "../errors.ts";
 import { problemOf } from "../problems.ts";
-import { CONTENT_TYPES } from "./formats.ts";
+import { err, ok, type Result } from "../result.ts";
+import { contentType } from "./formats.ts";
 
 const PROBLEM_MEDIA_TYPE = "application/problem+json";
+const NO_STORE = "no-store";
 
 const problemReply = (problem: Problem): Response =>
   Response.json(problem, {
     status: problem.status,
-    headers: { "content-type": PROBLEM_MEDIA_TYPE },
+    headers: {
+      "content-type": PROBLEM_MEDIA_TYPE,
+      "cache-control": NO_STORE,
+    },
   });
 
 // A deliberate "up but declining, retry later".
@@ -20,8 +25,10 @@ const RETRY_AFTER_SECONDS = 5;
 
 export function refusal(fault: Fault): Response {
   const response = problemReply(problemOf(fault));
-  if (response.status === HTTP_STATUS.SERVICE_UNAVAILABLE)
+  if (fault.code === "temporarily-unavailable")
     response.headers.set("retry-after", String(RETRY_AFTER_SECONDS));
+  // A target that takes no method at all still says so.
+  if (fault.code === "method-not-allowed") response.headers.set("allow", "");
   return response;
 }
 
@@ -31,11 +38,7 @@ export const unavailable = (): Response =>
 
 // RFC 9110 §15.5.6: a 405 names the methods its target does allow.
 export function wrongMethod(allowed: ReadonlyArray<string>): Response {
-  const response = problemReply({
-    ...problemOf({ code: "capability-not-supported" }),
-    title: "Method not allowed",
-    status: HTTP_STATUS.METHOD_NOT_ALLOWED,
-  });
+  const response = refusal({ code: "method-not-allowed" });
   response.headers.set("allow", allowed.join(", "));
   return response;
 }
@@ -47,7 +50,13 @@ export function serverFailure(error: unknown): Response {
   const status = HTTP_STATUS.INTERNAL_SERVER_ERROR;
   return Response.json(
     { type: "about:blank", title: "Internal Server Error", status },
-    { status, headers: { "content-type": PROBLEM_MEDIA_TYPE } },
+    {
+      status,
+      headers: {
+        "content-type": PROBLEM_MEDIA_TYPE,
+        "cache-control": NO_STORE,
+      },
+    },
   );
 }
 
@@ -55,8 +64,20 @@ export const encodeJson = (value: unknown): string => JSON.stringify(value);
 export const encodeLines = (values: ReadonlyArray<unknown>): string =>
   values.map((value) => `${JSON.stringify(value)}\n`).join("");
 
-const etagOf = (text: string): string =>
-  `"${createHash("sha256").update(text).digest("base64url")}"`;
+const etagOf = (format: TransferFormat, text: string): string =>
+  `"${createHash("sha256").update(`${format}\n${text}`).digest("base64url")}"`;
+
+// A stream's success is unknown until it ends, so there is nothing yet for a
+// condition to hold against.
+export const refuseConditional = (
+  request: Request,
+): Result<undefined, Fault> =>
+  request.headers.has("if-none-match") ?
+    err({
+      code: "invalid-parameter",
+      detail: "This read has no validator to compare",
+    })
+  : ok(undefined);
 
 // Whether `If-None-Match` names the representation `tag` validates, or any
 // representation at all. A GET compares weakly.
@@ -73,21 +94,28 @@ type Document = Readonly<{
   format: TransferFormat;
   text: string;
   headers?: Readonly<Record<string, string>>;
+  // Headers that identify this one observation, which no revalidation repeats.
+  observed?: Readonly<Record<string, string>>;
 }>;
 
 // A finite document, with a validator over its exact bytes.
 export function serveDocument(
   request: Request,
-  { format, text, headers = {} }: Document,
+  { format, text, headers = {}, observed = {} }: Document,
 ): Response {
-  const etag = etagOf(text);
+  const etag = etagOf(format, text);
   return unmodified(request, etag) ?
       new Response(null, {
         status: HTTP_STATUS.NOT_MODIFIED,
         headers: { ...headers, etag },
       })
     : new Response(text, {
-        headers: { ...headers, etag, "content-type": CONTENT_TYPES[format] },
+        headers: {
+          ...headers,
+          ...observed,
+          etag,
+          "content-type": contentType(format),
+        },
       });
 }
 
@@ -102,8 +130,8 @@ export const serveTransient = ({
     status,
     headers: {
       ...headers,
-      "content-type": CONTENT_TYPES[format],
-      "cache-control": "no-store",
+      "content-type": contentType(format),
+      "cache-control": NO_STORE,
     },
   });
 
@@ -140,8 +168,8 @@ export function serveStream(
   return new Response(body, {
     headers: {
       ...headers,
-      "content-type": CONTENT_TYPES[format],
-      "cache-control": "no-store",
+      "content-type": contentType(format),
+      "cache-control": NO_STORE,
     },
   });
 }

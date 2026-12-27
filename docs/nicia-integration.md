@@ -44,7 +44,8 @@ must support. Against an API that holds the write anyway, the reply is `upstream
 waiting, never a success.
 
 Core `list`, `export` and `import` and the Stdlib operations are not offered, since each would read or replace the
-whole Brain. Use the List intrinsic.
+whole Brain. Use the List intrinsic. Core `revisions` and `changes` are not offered either, since a Brain serves no
+history.
 
 ## Proposals
 
@@ -63,7 +64,7 @@ and List leaves it out.
 
 `NICIA_REPLY_LOG` names a SQLite file that keeps the reply each key earned for at least seven days. Without it, a Call
 that carries a key is refused with `501`. The Brain commits outside that file, so a key is claimed before the write and
-settled after it. If the gateway is cut off in between, later uses of the key answer `503 temporarily-unavailable`:
+settled after it. If the gateway is cut off in between, later uses of the key answer `outcome-unknown`:
 read the record to see whether the write landed. [Reply claim model](./state-machines.md#nicia-reply-claim)
 
 ## Verify against a Brain

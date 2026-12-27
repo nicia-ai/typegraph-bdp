@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
-  beadTypeBodySchema,
+  graphTypeBodySchema,
   operationBodySchema,
+  packageBodySchema,
+  packageDefinitionBodySchema,
 } from "../../src/contracts/model.ts";
-import { isSubtype } from "../../src/domain/packages/catalog.ts";
-import { typeKey } from "../../src/domain/packages/relationships.ts";
+import { isSubtype } from "../../src/domain/packages/descriptors.ts";
 import {
   definitionOf,
   MEDIA_TYPE_AUTHORITY,
@@ -15,6 +16,7 @@ import {
   resolveWrittenType,
   typeOf,
 } from "../../src/domain/packages/resolution.ts";
+import { typeKey } from "../../src/domain/packages/schemas.ts";
 import { succeed } from "../../src/engine/implementation.ts";
 import { ok, requireDefined } from "../../src/result.ts";
 import {
@@ -29,6 +31,7 @@ import {
 import { success } from "./storage-engines.ts";
 
 const authority = acmeAuthority("1.0.0");
+const RUN = { prepare: () => ok(() => Promise.resolve(succeed(null))) };
 const acme = (type: string) => ({ authority, type });
 
 const installs = (definition: Readonly<Record<string, unknown>>) => () =>
@@ -38,7 +41,7 @@ const typed = (properties: object, rest: object = {}) =>
     imports: SET1_IMPORTS,
     beadTypes: { Subject: { properties, ...rest } },
   });
-const related = (members: object, rest: object = {}) =>
+const related = (members: object, rest: object = {}, types: object = {}) =>
   installs({
     imports: SET1_IMPORTS,
     beadSchemas: {
@@ -56,7 +59,11 @@ const related = (members: object, rest: object = {}) =>
       },
       ...rest,
     },
-    beadTypes: { Node: { properties: {} }, Leaf: { refines: "Node" } },
+    beadTypes: {
+      Node: { properties: {} },
+      Leaf: { refines: "Node" },
+      ...types,
+    },
   });
 
 describe("installing a package", () => {
@@ -69,28 +76,43 @@ describe("installing a package", () => {
     );
     expect([...ours.keys()].toSorted()).toStrictEqual([
       "sys/packages/acme",
+      "sys/packages/acme/Blocks",
+      "sys/packages/acme/Depends",
       "sys/packages/acme/Item",
       "sys/packages/acme/Saga",
       "sys/packages/acme/Ticket",
+      "sys/packages/acme/Within",
       "sys/packages/acme/updateTask",
     ]);
-    const task = beadTypeBodySchema.parse(
+    const task = graphTypeBodySchema.parse(
       ours.get("sys/packages/acme/Ticket")?.body,
     );
-    expect(task.refines).toStrictEqual(acme("Item"));
+    expect(task.refines).toStrictEqual({
+      kind: "type-ref",
+      id: { authority, memberName: "Item" },
+    });
     const update = operationBodySchema.parse(
       ours.get("sys/packages/acme/updateTask")?.body,
     );
     expect(update.memberName).toBe("updateTask");
-    expect(task.supertypes.map(({ type }) => type)).toStrictEqual([
+    expect(task.supertypes.map(({ memberName }) => memberName)).toStrictEqual([
       "Item",
       "Bead",
     ]);
-    expect(ours.get("sys/packages/acme")?.body).toMatchObject({
+    const reflected = packageBodySchema.parse(
+      ours.get("sys/packages/acme")?.body,
+    );
+    expect(reflected).toMatchObject({
       name: "acme",
       members: { Ticket: { id: "sys/packages/acme/Ticket" } },
       imports: { model: { id: "sys/packages/model" } },
     });
+    const definition = descriptors.find(
+      ({ id }) => id.id === reflected.definition.id,
+    );
+    expect(
+      packageDefinitionBodySchema.parse(definition?.body).packageAuthority,
+    ).toBe(authority);
   });
 
   it("gives one installation one digest, and any change another", () => {
@@ -254,6 +276,66 @@ describe("installing a package", () => {
       /keyed on nowhere/u,
     ],
     [
+      "an invalid default in a value schema nothing uses",
+      installs({
+        beadSchemas: {
+          Unused: { properties: { n: { type: "integer", default: "one" } } },
+        },
+        beadTypes: { A: { properties: {} } },
+      }),
+      /Unused: the default of n is invalid/u,
+    ],
+    [
+      "a sequence in what a link holds",
+      related({
+        properties: {
+          source: {
+            type: "core.ref",
+            arguments: [{ type: "Node" }],
+            access: "computed",
+          },
+          target: { type: "core.ref", arguments: [{ type: "Node" }] },
+          weights: { type: "stream", arguments: [{ type: "integer" }] },
+        },
+      }),
+      /cannot hold a sequence/u,
+    ],
+    [
+      "a safe operation that is not idempotent",
+      () =>
+        catalogOf(
+          acmePackage({
+            definition: {
+              operations: { run: { safe: true, idempotent: false } },
+            },
+            operations: {
+              run: RUN,
+            },
+          }),
+        ),
+      /is safe, so repeating it cannot matter/u,
+    ],
+    [
+      "CLI paths only the service computes",
+      typed({ x: { type: "string", $metadata: { "bdp.cli.paths": [] } } }),
+      /written only by the service/u,
+    ],
+    [
+      "CLI hints that are no mapping",
+      typed({ x: { type: "string", $metadata: { "extern.cli": "x" } } }),
+      /mapping of hints/u,
+    ],
+    [
+      "a relationship policy on a bead type",
+      typed({}, { $metadata: { "extern.bdp.unique": true } }),
+      /belongs on a relationship, not a type/u,
+    ],
+    [
+      "a write registered on a property",
+      typed({ x: { type: "string", $metadata: { "bdp.create": "run" } } }),
+      /belongs on a type, not a part/u,
+    ],
+    [
       "a body that types its extra members",
       installs({
         beadTypes: {
@@ -279,6 +361,122 @@ describe("installing a package", () => {
         },
       }),
     ).toThrow(reason);
+  });
+
+  it("serves annotations it does not know as they were written", () => {
+    const unknown = { "acme.hint": { deep: [null, { x: [1, "two"] }] } };
+    const { types, operations } = catalogOf(
+      acmePackage({
+        definition: {
+          beadTypes: {
+            A: {
+              $metadata: unknown,
+              properties: { p: { type: "string", $metadata: unknown } },
+            },
+          },
+          operations: {
+            run: {
+              $metadata: unknown,
+              parameters: { q: { type: "string", $metadata: unknown } },
+              success: { type: "string", $metadata: unknown },
+              returns: { $metadata: { "acme.returns": null } },
+            },
+          },
+        },
+        operations: { run: RUN },
+      }),
+    );
+    const type = requireDefined(types.get(typeKey(acme("A"))), "The type");
+    const run = requireDefined(
+      operations.get("sys/packages/acme/run"),
+      "The operation",
+    );
+    expect(type.schema.properties[0]?.metadata).toStrictEqual(unknown);
+    expect(run.body.signature.parameters?.[0]?.metadata).toStrictEqual(unknown);
+    expect(run.body.signature.returns?.metadata).toStrictEqual({
+      "acme.returns": null,
+    });
+  });
+
+  it("serves the effects an operation declares, and none it does not", () => {
+    const { operations } = catalogOf(
+      acmePackage({
+        definition: {
+          operations: {
+            read: { safe: true, idempotent: true },
+            settle: { idempotent: true },
+            run: {},
+          },
+        },
+        operations: { read: RUN, settle: RUN, run: RUN },
+      }),
+    );
+    const effects = (name: string) => {
+      const { safe, idempotent, idempotency } = requireDefined(
+        operations.get(`sys/packages/acme/${name}`),
+        name,
+      ).body;
+      return { safe, idempotent, idempotency };
+    };
+    expect(effects("read")).toStrictEqual({
+      safe: true,
+      idempotent: true,
+      idempotency: true,
+    });
+    expect(effects("settle")).toStrictEqual({
+      safe: undefined,
+      idempotent: true,
+      idempotency: true,
+    });
+    expect(effects("run")).toStrictEqual({
+      safe: undefined,
+      idempotent: undefined,
+      idempotency: true,
+    });
+  });
+
+  // A value both alternatives admit must hold the same references in each.
+  const REFERENCE = { type: "core.ref", arguments: [{ type: "Node" }] };
+  const linkOf = (family: string) => ({
+    ...REFERENCE,
+    $metadata: { "extern.bdp.relationship": family },
+  });
+  const LINK = linkOf("Family");
+  const CITED = {
+    properties: { kind: { const: "citation" }, to: REFERENCE },
+  };
+  const PARENT = { properties: { kind: { const: "parent" }, to: LINK } };
+  const holding = (anyOf: ReadonlyArray<object>) =>
+    related(
+      {},
+      { Other: { refines: "Family" } },
+      { Holder: { refines: "Node", properties: { held: { anyOf } } } },
+    );
+  it.each([
+    ["a reference and a link", [REFERENCE, LINK]],
+    ["a link and a reference", [LINK, REFERENCE]],
+    ["links of two families", [LINK, linkOf("Other")]],
+    ["a reference and any value", [REFERENCE, { type: "any" }]],
+    [
+      "a nested reference and link",
+      [
+        { type: "array", items: REFERENCE },
+        { ...LINK, type: "array", items: REFERENCE, arguments: undefined },
+      ],
+    ],
+  ])("refuses a union of %s", (_name, anyOf) => {
+    expect(holding(anyOf)).toThrow(/read different references/u);
+  });
+  it.each([
+    ["alternatives a required tag tells apart", [CITED, PARENT]],
+    ["one link twice", [LINK, LINK]],
+    ["a reference and text", [REFERENCE, { type: "string" }]],
+    [
+      "a reference and a link held as a record",
+      [REFERENCE, { type: "Family" }],
+    ],
+  ])("accepts a union of %s", (_name, anyOf) => {
+    expect(holding(anyOf)).not.toThrow();
   });
 
   it("accepts a refinement that narrows, and keeps its parent's other properties", () => {
@@ -393,13 +591,45 @@ describe("installing a package", () => {
     ).toThrow(/registers no operation with Core's update signature/u);
   });
 
+  it("binds Core's own routes by authority, so a namesake stays callable", () => {
+    const members = [
+      "types",
+      "operations",
+      "revisions",
+      "changes",
+      "export",
+      "import",
+      "invoke",
+    ];
+    const { operations } = catalogOf(
+      acmePackage({
+        definition: {
+          operations: Object.fromEntries(
+            members.map((member) => [member, { success: { type: "string" } }]),
+          ),
+        },
+        operations: Object.fromEntries(members.map((member) => [member, RUN])),
+      }),
+    );
+    const bindings = (name: string) =>
+      members.map((member) => {
+        const operation = operations.get(`sys/packages/${name}/${member}`);
+        return [operation?.binding, operation?.body.atomic];
+      });
+    // What an operation bound elsewhere guarantees is not Call's to say.
+    expect(bindings("core")).toStrictEqual(
+      members.map(() => ["intrinsic", undefined]),
+    );
+    expect(bindings("acme")).toStrictEqual(members.map(() => ["call", true]));
+  });
+
   it("offers a sequence only in the formats that can deliver one", () => {
     const formats = (declaration: object) => {
       const { operations } = catalogOf(
         acmePackage({
           definition: { operations: { run: declaration } },
           operations: {
-            run: { prepare: () => ok(() => Promise.resolve(succeed(null))) },
+            run: RUN,
           },
         }),
       );
@@ -426,7 +656,6 @@ describe("installing a package", () => {
       [{ success: { type: "array", items } }, /nests a sequence/u],
       [{ failure: items }, /fails with a sequence/u],
       [{ parameters: { scope: { type: "any" } } }, /scope parameter/u],
-      [{ pure: true, safe: false }, /pure and unsafe/u],
     ] as const)
       expect(() => formats(declaration)).toThrow(reason);
   });
@@ -448,15 +677,10 @@ describe("resolving a type name", () => {
   it.each([
     ["a shorthand", "Ticket", undefined, task],
     ["a prefixed name", "acme/Ticket", undefined, task],
-    ["an installed address", "/sys/packages/acme/Ticket", undefined, task],
+    ["an installed address", "sys/packages/acme/Ticket", undefined, task],
     ["an authority", "Ticket", authority, task],
-    ["a null authority", "Ticket", null, { kind: "informal", type: "Ticket" }],
-    [
-      "a free name",
-      "my/note",
-      undefined,
-      { kind: "informal", type: "my/note" },
-    ],
+    ["a null authority", "Ticket", null, { kind: "ad-hoc", type: "Ticket" }],
+    ["a free name", "my/note", undefined, { kind: "ad-hoc", type: "my/note" }],
     [
       "a registered media type",
       "text/markdown",
@@ -468,6 +692,7 @@ describe("resolving a type name", () => {
       },
     ],
     ["a missing member", "acme/Nothing", undefined, "validation-failed"],
+    ["a package alone", "acme", undefined, "validation-failed"],
     [
       "an uninstalled address",
       "sys/packages/x/Y",
@@ -476,6 +701,7 @@ describe("resolving a type name", () => {
     ],
     ["another authority", "Ticket", "urn:other", "validation-failed"],
     ["an empty name", "", undefined, "validation-failed"],
+    ["an empty segment", "/Ticket", undefined, "validation-failed"],
   ] as const)("reads %s", (_name, type, named, expected) => {
     expect(written(type, named)).toStrictEqual(expected);
   });
@@ -504,7 +730,7 @@ describe("resolving a type name", () => {
     });
   });
 
-  it("follows declared ancestry, never the shape of a name", () => {
+  it("follows declared ancestry, and only the path of an ad hoc name", () => {
     const passes = (
       type: Readonly<{ type: string; authority?: string }>,
       test: string,
@@ -521,7 +747,10 @@ describe("resolving a type name", () => {
     expect(passes(acme("Ticket"), "Ticket", "exact")).toBe(true);
     expect(passes(acme("Item"), "Ticket")).toBe(false);
     expect(passes({ type: "Ticket" }, "Item")).toBe(false);
-    expect(passes({ type: "note/child" }, "note")).toBe(false);
+    expect(passes({ type: "note/child" }, "note")).toBe(true);
+    expect(passes({ type: "note/child" }, "note", "exact")).toBe(false);
+    expect(passes({ type: "notes" }, "note")).toBe(false);
+    expect(passes(acme("note/child"), "note")).toBe(false);
     expect(passes({ type: "note" }, "note")).toBe(true);
     expect(
       isSubtype({

@@ -1,5 +1,6 @@
 import type {
   CallerProvenance,
+  CreationEvidence,
   Fault,
   Inception,
   JsonValue,
@@ -9,12 +10,14 @@ import type {
   Resource,
   ResourceState,
 } from "../contracts.ts";
-import { isLive } from "../contracts.ts";
+import { isLive, LIMITS } from "../contracts.ts";
 import type { TypeRef } from "../contracts/model.ts";
 import { canonicalJson, toJson } from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
+import { comparable } from "../domain/packages/value.ts";
+import { installedTypeOf } from "../domain/references.ts";
 import { byId } from "../domain/sort.ts";
-import { ok, type Result } from "../result.ts";
+import { err, ok, type Result } from "../result.ts";
 import {
   type Presenter,
   presenterOf,
@@ -32,6 +35,11 @@ export type ScopeReader = SnapshotReader &
   Readonly<{
     // The head revision, a tombstone included.
     head: (id: string) => Promise<Resource | undefined>;
+    // A revision an identity once had, in a scope that keeps them.
+    revision?: (id: string, rev: string) => Promise<Resource | undefined>;
+    // Names the period of existence a live resource is in: another once it has
+    // been retired and brought back, the same through every edit.
+    incarnation?: (id: string) => Promise<string | undefined>;
     // The owners whose stored bodies reference an identity.
     referrers: (id: string) => Promise<ReadonlyArray<string>>;
   }>;
@@ -39,6 +47,12 @@ export type ScopeReader = SnapshotReader &
 // How a scope keeps what a transaction stages.
 export type ScopeModel = Readonly<{
   revisionModel: RevisionModel;
+  // Whether a resource can take a type nobody installed.
+  adHoc: boolean;
+  // Whether a resource can stand for another under a second name.
+  aliases: boolean;
+  // The most bytes one resource may take, where this provider stores it itself.
+  recordBytes?: number;
   // Writes each change inside the transaction as it is staged and answers with
   // the resource as stored, or why the store refuses it. Without one a change
   // waits for the whole transaction to be accepted, so a refusal drops it.
@@ -51,7 +65,12 @@ export type ScopeModel = Readonly<{
   prefixFor?: (type: TypeRef) => string | undefined;
 }>;
 
-export const VERSIONED: ScopeModel = { revisionModel: "versioned" };
+export const VERSIONED: ScopeModel = {
+  revisionModel: "versioned",
+  adHoc: true,
+  aliases: true,
+  recordBytes: LIMITS.recordBytes,
+};
 
 export type StagedChange = Readonly<{
   change: "created" | "updated" | "deleted";
@@ -70,6 +89,11 @@ export type Workspace = Readonly<{
   model: ScopeModel;
   // The current resource, or the tombstone of a permanent identity.
   head: (id: string) => Promise<Resource | undefined>;
+  // What the identity held before this transaction.
+  prior: (id: string) => Promise<Resource | undefined>;
+  // A revision staged here or stored before.
+  revision: (id: string, rev: string) => Promise<Resource | undefined>;
+  incarnation: (id: string) => Promise<string | undefined>;
   referrers: (id: string) => Promise<ReadonlyArray<string>>;
   // Current resources in ID order, with what is staged in place: all of them,
   // or at least those of the named types.
@@ -115,12 +139,8 @@ export function openWorkspace(
   const origins: SnapshotReader["origins"] = async () => {
     const known = new Map(await reader.origins());
     const last = Number.MAX_SAFE_INTEGER - staged.size;
-    for (const [index, [id, { provenance }]] of [...staged].entries())
-      if (!known.has(id))
-        known.set(id, {
-          order: last + index,
-          provenance: () => provenance,
-        });
+    for (const [index, id] of [...staged.keys()].entries())
+      if (!known.has(id)) known.set(id, last + index);
     return known;
   };
   const viewer = () =>
@@ -143,11 +163,28 @@ export function openWorkspace(
           found
         : undefined;
     },
+    prior,
+    revision: async (id, rev) =>
+      staged.get(id)?.id.rev === rev ?
+        staged.get(id)
+      : reader.revision?.(id, rev),
+    incarnation: async (id) => {
+      const kept = staged.get(id);
+      const before = await prior(id);
+      return kept !== undefined && (before === undefined || !isLive(before)) ?
+          kept.id.rev
+        : reader.incarnation?.(id);
+    },
     referrers: async (id) => [
       ...new Set([...(await reader.referrers(id)), ...staged.keys()]),
     ],
     live,
     stage: async (resource) => {
+      if (outgrows(resource, model.recordBytes))
+        return err({
+          code: "limit-exceeded",
+          detail: `A resource holds at most ${model.recordBytes} bytes`,
+        });
       await prior(resource.id.id);
       const kept = (await model.store?.(resource)) ?? ok(resource);
       if (!kept.ok) return kept;
@@ -171,6 +208,12 @@ export function openWorkspace(
   };
 }
 
+// Whether a resource takes more bytes than a row can give it. It is stored as
+// text inside JSON, so its quotes are escaped once more.
+const outgrows = (resource: Resource, limit: number | undefined): boolean =>
+  limit !== undefined &&
+  Buffer.byteLength(JSON.stringify(JSON.stringify(resource))) > limit;
+
 // Attribution the caller asserted, marked as no more than that.
 const CALLER_BASIS = "writer-supplied";
 
@@ -179,10 +222,13 @@ function provenanceOf(
     facts: WriteFacts;
     inception: Inception;
     previous: string | undefined;
+    // What is known of how this period of existence began, when this write did
+    // not begin it.
+    creation: CreationEvidence | undefined;
     metadata?: Metadata | undefined;
   }>,
 ): Provenance {
-  const { facts, inception, previous, metadata } = input;
+  const { facts, inception, previous, creation, metadata } = input;
   const {
     principals = [],
     message,
@@ -192,14 +238,25 @@ function provenanceOf(
     supplied === undefined && metadata === undefined ?
       undefined
     : { ...supplied, ...metadata };
+  const attributed = principals.map((principal) => ({
+    ...principal,
+    basis: CALLER_BASIS,
+  }));
+  const began =
+    inception === "create" || inception === "revive" ?
+      (creation ?? {
+        principals: attributed,
+        committedAt: facts.at,
+        ...(message === undefined ? {} : { message }),
+        ...(supplied === undefined ? {} : { metadata: supplied }),
+      })
+    : creation;
   return {
-    principals: principals.map((principal) => ({
-      ...principal,
-      basis: CALLER_BASIS,
-    })),
+    principals: attributed,
     inception,
     committedAt: facts.at,
     ...(previous === undefined ? {} : { previousRevision: previous }),
+    ...(began === undefined ? {} : { creation: began }),
     ...(message === undefined ? {} : { message }),
     ...(recorded === undefined ? {} : { metadata: recorded }),
   };
@@ -209,7 +266,8 @@ type Transition = Readonly<{
   id: string;
   prior: Resource | undefined;
   state: ResourceState | "retired";
-  inception?: Inception;
+  // The restored record's own account of its creation.
+  restored?: Readonly<{ creation: CreationEvidence | undefined }>;
   metadata?: Metadata;
 }>;
 
@@ -217,19 +275,25 @@ type Transition = Readonly<{
 // unversioned scope has neither.
 function revisionOf(
   { facts, model }: Workspace,
-  { id, prior, state, inception, metadata }: Transition,
+  { id, prior, state, restored, metadata }: Transition,
 ): Pick<Resource, "id" | "provenance"> {
   if (model.revisionModel === "unversioned") return { id: { id } };
   const known = prior?.provenance?.inception ?? "unknown";
+  const continues =
+    state === "retired" || (prior !== undefined && isLive(prior));
   return {
     id: { id, rev: facts.mint() },
     provenance: provenanceOf({
       facts,
       inception:
-        state === "retired" || (prior !== undefined && isLive(prior)) ?
-          known
-        : (inception ?? (prior === undefined ? "create" : "revive")),
+        restored !== undefined ? "import"
+        : continues ? known
+        : prior === undefined ? "create"
+        : "revive",
       previous: prior?.id.rev,
+      creation:
+        restored?.creation ??
+        (continues ? prior?.provenance?.creation : undefined),
       metadata,
     }),
   };
@@ -265,12 +329,22 @@ export function nextState(
   };
 }
 
-// The editable state alone, so equal states compare equal whatever revision
-// carries them. Empty metadata is a value of its own.
-export const stateKey = ({
-  type,
-  authority,
-  body,
-  metadata,
-}: ResourceState): string =>
-  canonicalJson(toJson({ type, authority, body, metadata }) ?? null);
+// The editable state alone, so states equal under their type compare equal
+// whatever revision carries them. Empty metadata is a value of its own.
+export function stateKey(
+  catalog: Catalog,
+  { type, authority, body, metadata }: ResourceState,
+): string {
+  const installed = installedTypeOf(catalog, { type, authority });
+  return canonicalJson(
+    toJson({
+      type,
+      authority,
+      body:
+        installed === undefined ? body : (
+          comparable(catalog.schemas, installed.schema, body)
+        ),
+      metadata,
+    }) ?? null,
+  );
+}

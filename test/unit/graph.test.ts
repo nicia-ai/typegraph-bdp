@@ -4,12 +4,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { compareCodePoints } from "../../src/domain/compare.ts";
-import {
-  graph,
-  NOT_SUPERSEDED,
-  orderKey,
-  type RevisionRow,
-} from "../../src/graph.ts";
+import { graph, NOT_SUPERSEDED, type RevisionRow } from "../../src/graph.ts";
 import { propertyRuns } from "./property-budget.ts";
 
 const revision = (ordinal: number): RevisionRow => ({
@@ -44,19 +39,13 @@ describe("the persisted BDP graph", () => {
     }
   });
 
-  it("orders keys as unsigned UTF-8 bytes order the identifiers", () => {
+  it("compares identifiers as their unsigned UTF-8 bytes compare", () => {
     const text = fc.string({ unit: "grapheme", minLength: 1 });
     fc.assert(
       fc.property(text, text, (left, right) => {
         const bytes = Math.sign(
           Buffer.compare(Buffer.from(left), Buffer.from(right)),
         );
-        const [a, b] = [orderKey(left), orderKey(right)];
-        expect(
-          a < b ? -1
-          : a > b ? 1
-          : 0,
-        ).toBe(bytes);
         expect(Math.sign(compareCodePoints(left, right))).toBe(bytes);
       }),
       { numRuns: propertyRuns({ ci: 200, local: 500 }) },

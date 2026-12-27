@@ -3,31 +3,26 @@ import {
   isLive,
   type JsonValue,
   type LiveResource,
-  type Provenance,
   type Resource,
 } from "../contracts.ts";
 import type { TypeRef } from "../contracts/model.ts";
 import { ok, type Result } from "../result.ts";
 import { isJsonObject } from "./json.ts";
-import { type Catalog, isSubtype } from "./packages/catalog.ts";
+import { type Catalog } from "./packages/catalog.ts";
+import { isSubtype } from "./packages/descriptors.ts";
 import type { ComputeProperty } from "./packages/extension.ts";
 import {
   installedTypeOf,
   localTarget,
   type Occurrence,
   occurrencesOf,
-  withLinkSources,
 } from "./references.ts";
 
 // The properties a read derives from the store around a resource. None is
 // stored: each is worked out from one snapshot when a representation is served.
 
-// What the first revision of an identity established.
-export type Origin = Readonly<{
-  // Its place in the order identities were created.
-  order: number;
-  provenance: () => Provenance | undefined;
-}>;
+// Each identity's place in the order identities were created.
+export type Origins = ReadonlyMap<string, number>;
 
 type Referral = Readonly<{
   owner: LiveResource;
@@ -42,7 +37,6 @@ export type ComputedView = Readonly<{
   // Every current resource, in the order their identities were created.
   resources: ReadonlyArray<LiveResource>;
   resource: (id: string) => LiveResource | undefined;
-  origin: (id: string) => Origin | undefined;
   // Every stored reference to an identity, in the order its owners were created.
   referrals: (id: string) => ReadonlyArray<Referral>;
 }>;
@@ -52,15 +46,14 @@ export function openView(
     catalog: Catalog;
     now: string;
     resources: ReadonlyArray<LiveResource>;
-    origins: ReadonlyMap<string, Origin>;
+    origins: Origins;
   }>,
 ): ComputedView {
   const { catalog, now, resources, origins } = input;
   const byId = new Map(
     resources.map((resource) => [resource.id.id, resource] as const),
   );
-  const orderOf = ({ id }: LiveResource): number =>
-    origins.get(id.id)?.order ?? 0;
+  const orderOf = ({ id }: LiveResource): number => origins.get(id.id) ?? 0;
   const incoming = new Map<string, Referral[]>();
   const created = resources.toSorted(
     (left, right) => orderOf(left) - orderOf(right),
@@ -78,7 +71,6 @@ export function openView(
     now,
     resources: created,
     resource: (id) => byId.get(id),
-    origin: (id) => origins.get(id),
     referrals: (id) => incoming.get(id) ?? [],
   };
 }
@@ -94,19 +86,18 @@ export function withComputed<R extends Resource>(
   resource: R,
 ): Result<R, Fault> {
   const { catalog } = view;
-  const shown = withLinkSources(catalog, resource);
   const type = installedTypeOf(catalog, resource);
-  if (type === undefined || !isLive(resource)) return ok(shown);
+  if (type === undefined || !isLive(resource)) return ok(resource);
   const values: [string, JsonValue][] = [];
   for (const [name, compute] of type.computed) {
     const value = compute(resource, view);
     if (!value.ok) return value;
-    values.push([name, value.value]);
+    if (value.value !== undefined) values.push([name, value.value]);
   }
   return ok({
-    ...shown,
+    ...resource,
     body: {
-      ...(isJsonObject(shown.body) ? shown.body : {}),
+      ...(isJsonObject(resource.body) ? resource.body : {}),
       ...Object.fromEntries(values),
     },
   });

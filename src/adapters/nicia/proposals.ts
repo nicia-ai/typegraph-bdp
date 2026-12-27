@@ -4,7 +4,6 @@ import {
   type LiveResource,
   resourceIdSchema,
 } from "../../contracts.ts";
-import { compareCodePoints } from "../../domain/compare.ts";
 import { toJsonObject } from "../../domain/json.ts";
 import { isUpstreamFault } from "../../errors.ts";
 import { assertNever, err, ok, type Result } from "../../result.ts";
@@ -37,10 +36,7 @@ export type Decision =
 
 export type Proposals = Readonly<{
   find: (id: string) => Promise<LiveResource | undefined>;
-  // Those after an ID, in ID order.
-  after: (
-    input: Readonly<{ after: string; limit: number }>,
-  ) => Promise<ReadonlyArray<LiveResource>>;
+  waiting: () => Promise<ReadonlyArray<LiveResource>>;
   decide: (
     id: string,
     decision: Decision,
@@ -127,22 +123,16 @@ export function proposalsOf({ send }: BrainClient): Proposals {
   };
   return {
     find,
-    async after({ after, limit }) {
-      const ids = [...new Set(await waitingIds())]
-        .filter((id) => compareCodePoints(id, after) > 0)
-        .toSorted(compareCodePoints);
+    async waiting() {
+      const ids = [...new Set(await waitingIds())];
       const found: LiveResource[] = [];
-      // One that was decided since it was listed is left out, so more follow.
-      for (
-        let start = 0;
-        start < ids.length && found.length < limit;
-        start += READS_AT_ONCE
-      )
+      for (let start = 0; start < ids.length; start += READS_AT_ONCE)
         for (const proposal of await Promise.all(
           ids.slice(start, start + READS_AT_ONCE).map(find),
         ))
+          // One that was decided since it was listed waits no longer.
           if (proposal !== undefined) found.push(proposal);
-      return found.slice(0, limit);
+      return found;
     },
     async decide(id, decision) {
       if (!id.startsWith(PROPOSALS) || !resourceIdSchema.safeParse(id).success)

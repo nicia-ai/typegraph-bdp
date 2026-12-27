@@ -14,10 +14,10 @@ service and `BDP_TEST_POSTGRES_URL` set so every engine runs.
 
 The shared conformance suite in `test/unit/conformance.test.ts` drives each implementation over HTTP through a harness
 that opens one scope holding a sample resource, created by a Core Call wherever the scope offers one. The cases live in
-`test/unit/conformance-cases.ts` and `conformance-call-cases.ts`,
+`test/unit/conformance-cases.ts`, `conformance-call-cases.ts` and `conformance-request-cases.ts`,
 keyed by their evidence IDs. A case runs wherever the implementation's profile in
 `conformance/implementations.json` meets the requirements its registry entry names: scope traits
-(`scope.revisionModel=versioned`), intrinsics or their features (`basis:changes.sse`) and listed operations
+(`scope.revisionModel=versioned`), intrinsics or their features (`intrinsic:changes.sse`) and listed operations
 (`operation:core/create`). Cases branch only on the profile. Two cases compare each scope's served capabilities and
 operation index with its profile, so a profile cannot drift from the implementation. A new backend needs a harness and a
 profile, and the gate then derives its ledger outcomes. An observable wire behavior belongs in a case, so it runs on
@@ -29,13 +29,13 @@ bearer-token store through it for each scope. Each Worker test runs its reposito
 directory, so a developer's `.dev.vars` or `.env` never reaches it. `test/unit/worker.test.ts` drives the standalone
 Worker: bearer and unauthenticated access, the anonymous descriptor, each refused setting, and keyed Call replay,
 retirement, pinned reads and change log resumption after its object is evicted. Miniflare's dispatcher adds
-`Accept: */*` to every request, so the Durable Object profile records that limit and the one case that sends no
-`Accept` does not run there. `test/unit/control-plane.test.ts` drives store
+`Accept: */*` to every request, and workerd leaves out a header whose value is empty. The Durable Object profile records
+both limits, and the two cases that depend on them do not run there. `test/unit/control-plane.test.ts` drives store
 creation in both modes and isolation, refused and invalid creation requests, unknown stores, and deletion.
 The storage, trace and race tests call the store port directly, which cannot cross into workerd, so the gate records
 the clauses only they witness as gaps on the Durable Object.
 
-Storage, lifecycle, pagination, and commit-race traces run once per engine. SQLite and PGlite always run.
+Storage, lifecycle, pagination, import and commit-race traces run once per engine. SQLite and PGlite always run.
 Set `BDP_TEST_POSTGRES_URL` to a role that can create databases to add PostgreSQL; each test scope gets its own
 database. Engines whose stores open slowly run a fifth of each trace property budget. Commit races need two
 connections to one scope, so they run on SQLite and PostgreSQL. PGlite's profile records that it admits one store per
@@ -45,20 +45,20 @@ Use `pnpm fix` for formatting and safe lint fixes. Increase property-test runs w
 When changing the modeled implementation, review the model and trace coverage before refreshing `pnpm spec:lock`.
 [Resource lifecycle bounds](./state-machines.md)
 
-The lifecycle model checks every Core write as a Call, with replay keys, guards, imports and pinned reads after updates
-and retirement. The paged-read model checks revisions and export continuations, held at the cut of their first window
-across writes and bound to their read, List walks after an ID, and change log reads after an ordinal, against real
-HTTP responses. Stubbed-store tests check how the handler batches a long change log read through its first head
-and cuts the body off when a later batch fails. `test/unit/graph-scope-writes.test.ts` runs a writable graph scope on
-SQLite and PGlite, with two connections racing on SQLite. No TLA+ model covers it. The racing-Call model checks two
-connections competing on one create key, two conflicting requests under one key, or one revision guard, including
-rollback, restart, and retry after a lost reply. The data directory lock model checks two PGlite processes that contend
-for one data directory, crash
-before any step, and reclaim a dead holder's lock, against the real lock driven step by step over a real directory.
-The store lifecycle model checks a control-plane store's object through failed reads, opens, and writes and an eviction
-before any storage call, against the real transition and shell driven one storage call at a time.
-Each model has tests that introduce a fault into its specification and require a counterexample.
-The [state machine registry](./state-machines.md) describes the bounds, observations, and negative trace cases.
+The lifecycle model checks every Core write as a Call, with replay keys, guards, imports and pinned reads after
+updates and retirement. The paged-read model checks revisions and export continuations, held at the cut of their first
+window across writes and bound to their read, Lists read a page at a time, and change log reads after an ordinal,
+against real HTTP responses. The segmented import model checks an upload through retries, faults, restarts and expiry. Stubbed-store
+tests check how the handler batches a long change log read through its first head and cuts the body off when a later
+batch fails. `test/unit/graph-scope-writes.test.ts` runs a writable graph scope on SQLite and PGlite, with two
+connections racing on SQLite. No TLA+ model covers it. The racing-Call model checks two connections competing on one
+create key, two conflicting requests under one key, or one revision guard, including rollback, restart, and retry
+after a lost reply. The data directory lock model checks two PGlite processes that contend for one data directory,
+crash before any step, and reclaim a dead holder's lock, against the real lock driven step by step over a real
+directory. The store lifecycle model checks a control-plane store's object through failed reads, opens, and writes and
+an eviction before any storage call, against the real transition and shell driven one storage call at a time. Each
+model has tests that introduce a fault into its specification and require a counterexample. The [state machine
+registry](./state-machines.md) describes the bounds, observations, and negative trace cases.
 
 Each model lives in `test/unit/<name>-conformance.ts`, imported by `tla-conformance.test.ts`, beside a trace driver in
 `test/unit/<name>-trace.ts`. `describeModelChecks` in `test/unit/tla-model.ts` gives every model the same checks: the

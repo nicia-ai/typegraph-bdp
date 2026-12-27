@@ -34,7 +34,7 @@ export type ReplyLog = Readonly<{
 }>;
 
 const inDoubt: Fault = {
-  code: "temporarily-unavailable",
+  code: "outcome-unknown",
   detail:
     "A Call with this key is running, or was cut off before its outcome was known",
 };

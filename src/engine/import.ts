@@ -6,9 +6,14 @@ import {
   type Resource,
 } from "../contracts.ts";
 import type { ImportConflict, ImportReport } from "../contracts/transfer.ts";
+import { malformed } from "../domain/fault.ts";
 import { canonicalJson, memberOf, toJson } from "../domain/json.ts";
 import { definitionOf } from "../domain/packages/resolution.ts";
-import { installedTypeOf, withoutLinkSources } from "../domain/references.ts";
+import {
+  installedTypeOf,
+  localized,
+  withoutHome,
+} from "../domain/references.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
 import type { ImportRequest } from "../store.ts";
@@ -63,6 +68,8 @@ export type Pass = Readonly<{ refused: ReadonlyArray<Refusal> }> &
         kind: "clean";
         commits: ReadonlyArray<ImportCommit>;
         tally: Readonly<Tally>;
+        // Records that took the place of what was here.
+        replaced?: ReadonlyArray<ImportConflict>;
         coverage?: Coverage;
       }>
     | Readonly<{ kind: "conflicted" }>
@@ -72,10 +79,10 @@ export async function planImport(
   source: ImportSource,
   request: ImportRequest,
 ): Promise<Result<ImportPlan, Fault>> {
-  const { history, records, conflict: policy } = request;
+  const { history, records, conflict: policy, home } = request;
   const numbered = records.map((record, index) => ({
     ordinal: index + 1,
-    record,
+    record: { ...record, id: withoutHome({ home }, record.id) },
   }));
   const rank = source.rank ?? (() => 0);
   const repeated = history ? undefined : repeatedRecord(numbered);
@@ -115,7 +122,7 @@ export async function planImport(
         report: {
           imported: created + updated + unchanged,
           skipped: skipped.size,
-          conflicts: conflicts.toSorted(
+          conflicts: [...conflicts, ...(pass.replaced ?? [])].toSorted(
             (left, right) => left.ordinal - right.ordinal,
           ),
           ...(history ?
@@ -148,16 +155,13 @@ function repeatedRecord(
 ): readonly [number, number] | undefined {
   const seen = new Map<string, number>();
   for (const { ordinal, record } of numbered) {
-    const key = JSON.stringify([record.id.scope ?? null, record.id.id]);
+    const key = JSON.stringify([record.id.scope, record.id.id]);
     const first = seen.get(key);
     if (first !== undefined) return [first, ordinal];
     seen.set(key, ordinal);
   }
   return undefined;
 }
-
-const malformed = (detail: string): Result<never, Fault> =>
-  err({ code: "malformed-request", detail });
 
 // The source commits of a history file, each contiguous, with one head marked
 // per identity.
@@ -219,20 +223,27 @@ const conflicted = (
 
 // Why a record cannot become durable state here, whatever its content.
 function ineligible({ id, storageClass }: Resource): string | undefined {
-  if (id.scope !== undefined && id.scope !== null)
-    return "The record belongs to another scope";
+  if (id.scope !== undefined) return "The record belongs to another scope";
   if (isReservedId(id.id)) return "The identity is reserved for the service";
   return storageClass === undefined || storageClass === "durable" ?
       undefined
     : `A backup cannot hold ${storageClass} state`;
 }
 
+// A record's body with its references to this scope spelled as stored ones are.
+function localBody(
+  { catalog }: Workspace,
+  { body, ...record }: LiveResource,
+): LiveResource["body"] {
+  const type = installedTypeOf(catalog, record);
+  return type === undefined ? body : (
+      (localized(catalog, type.schema, body) ?? body)
+    );
+}
+
 // The editable state a record leaves here under this scope's definitions.
 function admitted(workspace: Workspace, record: LiveResource) {
-  const definition = definitionOf(workspace.catalog, {
-    type: record.type,
-    ...(record.authority === undefined ? {} : { authority: record.authority }),
-  });
+  const definition = definitionOf(workspace.catalog, record);
   if (definition.kind === "missing")
     return err<Fault>({
       code: "validation-failed",
@@ -240,7 +251,7 @@ function admitted(workspace: Workspace, record: LiveResource) {
     });
   return completeState(workspace, {
     definition,
-    body: withoutLinkSources(workspace.catalog, record).body,
+    body: localBody(workspace, record),
     metadata: record.metadata,
   });
 }
@@ -259,6 +270,7 @@ async function currentPass(
   const tally: Tally = { created: 0, updated: 0, unchanged: 0 };
   const accepted = new Map<string, Numbered>();
   const refused: Refusal[] = [];
+  const replaced: ImportConflict[] = [];
   for (const item of units.flat()) {
     const { record } = item;
     const { id } = record.id;
@@ -270,8 +282,10 @@ async function currentPass(
       continue;
     }
     accepted.set(id, item);
-    const { outcome, resource } = planned.value;
+    const { outcome, resource, replaces } = planned.value;
     tally[outcome] += 1;
+    if (replaces !== undefined)
+      replaced.push(refusalOf(item, replaces, [item]).conflict);
     if (resource === undefined) continue;
     const kept = await workspace.stage(resource);
     if (!kept.ok)
@@ -301,42 +315,55 @@ async function currentPass(
         []
       : [{ transaction: workspace.facts.mint(), changes }],
     tally,
+    replaced,
   };
 }
-
-const refuse = (reason: string): Result<never, string> => err(reason);
 
 // What one record of a current-state file does here, or why it cannot.
 async function planRecord(
   workspace: Workspace,
   input: Readonly<{ record: Resource; policy: ImportRequest["conflict"] }>,
 ): Promise<
-  Result<Readonly<{ outcome: keyof Tally; resource?: Resource }>, string>
+  Result<
+    Readonly<{
+      outcome: keyof Tally;
+      resource?: Resource;
+      // What stood here that this record takes the place of.
+      replaces?: string;
+    }>,
+    string
+  >
 > {
   const { record, policy } = input;
   const { id } = record.id;
   const reason = ineligible(record);
-  if (reason !== undefined) return refuse(reason);
-  if (!isLive(record))
-    return refuse("A current-state backup holds no tombstones");
+  if (reason !== undefined) return err(reason);
+  if (!isLive(record)) return err("A current-state backup holds no tombstones");
   const prior = await workspace.head(id);
   const kept = restoredBody(workspace, { record, prior });
-  if (!kept.ok) return refuse(kept.error.detail ?? kept.error.code);
+  if (!kept.ok) return err(kept.error.detail ?? kept.error.code);
   const state = admitted(workspace, { ...record, body: kept.value });
-  if (!state.ok) return refuse(state.error.detail ?? state.error.code);
-  if (prior !== undefined && !isLive(prior))
-    return refuse("The identity is retired here");
-  if (prior !== undefined && stateKey(prior) === stateKey(state.value))
+  if (!state.ok) return err(state.error.detail ?? state.error.code);
+  const { catalog } = workspace;
+  if (
+    prior !== undefined &&
+    isLive(prior) &&
+    stateKey(catalog, prior) === stateKey(catalog, state.value)
+  )
     return ok({ outcome: "unchanged" });
-  if (prior !== undefined && policy !== "replace")
-    return refuse("The identity holds different state here");
+  const replaces =
+    prior === undefined ? undefined
+    : isLive(prior) ? "The identity holds different state here"
+    : "The identity is retired here";
+  if (replaces !== undefined && policy !== "replace") return err(replaces);
   return ok({
+    ...(replaces === undefined ? {} : { replaces }),
     outcome: prior === undefined ? "created" : "updated",
     resource: nextState(workspace, {
       id,
       prior,
       state: state.value,
-      inception: "import",
+      restored: { creation: record.provenance?.creation },
       metadata: { [IMPORT_SOURCE]: sourceOf(record) },
     }),
   });
@@ -367,8 +394,6 @@ const sourceOf = ({ id, provenance }: Resource) => ({
   : { provenance: toJson(provenance) ?? null }),
 });
 
-// The stored revision a history record restores: the record without the facts
-// its snapshot added and without anything a read computes.
 // History below a head is stored without a check of its whole state, so a
 // computed value has to be caught by name.
 function suppliedComputed(
@@ -381,12 +406,17 @@ function suppliedComputed(
   )?.name;
 }
 
+// The stored revision a history record restores: the record without the facts
+// its snapshot added.
 function restored(workspace: Workspace, record: Resource): Resource {
   const { current: _current, transaction: _transaction, ...stored } = record;
-  return withoutLinkSources(workspace.catalog, {
-    ...stored,
-    storageClass: "durable",
-  });
+  return isLive(stored) ?
+      {
+        ...stored,
+        body: localBody(workspace, stored),
+        storageClass: "durable",
+      }
+    : { ...stored, storageClass: "durable" };
 }
 
 const sameRevision = (left: Resource, right: Resource): boolean =>
@@ -450,7 +480,7 @@ async function restorePass(
     if (changes.length > 0 && first?.record.transaction !== undefined)
       commits.push({ transaction: first.record.transaction, changes });
   }
-  const problem = await graphProblem(workspace);
+  const problem = await graphProblem(workspace, "preserved");
   if (problem === undefined)
     return { kind: "clean", refused: [], commits, tally, coverage };
   const { item, unit } = requireDefined(published.get(problem.id), problem.id);

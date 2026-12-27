@@ -11,12 +11,10 @@ export const brainAddress = z
   .regex(/^[^/\s]+$/u)
   .refine((value) => value.isWellFormed() && value !== "." && value !== "..");
 
-const RECORD_ID = "[a-z0-9]+(?:-[a-z0-9]+)*";
-export const RECORD_ID_PREFIX = new RegExp(`^${RECORD_ID}`, "u");
 export const niciaRecordId = z
   .string()
   .max(509)
-  .regex(new RegExp(`^${RECORD_ID}$`, "u"));
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
 const jsonObject = z.record(z.string(), z.json()).readonly();
 
 const niciaRecord = z

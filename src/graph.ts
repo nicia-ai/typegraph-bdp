@@ -7,6 +7,8 @@ import {
 import { defineNodeIndex } from "@nicia-ai/typegraph/indexes";
 import { z } from "zod";
 
+import { epochSchema } from "./contracts/transfer.ts";
+
 // The persisted BDP graph. It names no storage engine, so any TypeGraph backend can hold a scope.
 
 const ordinal = z.int().positive();
@@ -39,21 +41,6 @@ export const Revision = defineNode("BdpRevision", {
   schema: revisionProps.unwrap(),
 });
 
-// Where each identity stands now.
-export const resourceProps = z
-  .strictObject({
-    resourceId: z.string(),
-    orderKey: z.string(),
-    origin: ordinal,
-    head: z.string(),
-    presence: z.enum(["live", "retired"]),
-  })
-  .readonly();
-export type ResourceRow = z.infer<typeof resourceProps>;
-export const ResourceHead = defineNode("BdpResource", {
-  schema: resourceProps.unwrap(),
-});
-
 // That an owner's current body references a local identity, once per pair. The
 // body itself says where and how.
 const referenceProps = z
@@ -84,9 +71,7 @@ export const replayProps = z
 export const Replay = defineNode("BdpReplay", {
   schema: replayProps.unwrap(),
 });
-export const replayPartProps = z
-  .strictObject({ replayKey: z.string(), index: z.int(), text: z.string() })
-  .readonly();
+export const replayPartProps = z.strictObject({ text: z.string() }).readonly();
 export const ReplayPart = defineNode("BdpReplayPart", {
   schema: replayPartProps.unwrap(),
 });
@@ -102,11 +87,27 @@ export const replayIndexes = [
     name: "bdp_replay_accepted",
     fields: ["acceptedAt"],
   }),
-  defineNodeIndex(ReplayPart, {
-    name: "bdp_replay_part",
-    fields: ["replayKey", "index"],
-  }),
 ] as const;
+
+// One step of a segmented import, by the address its request is sent to.
+export const importStepProps = z
+  .strictObject({ state: z.string(), expiresAt: z.int().nonnegative() })
+  .readonly();
+export const ImportStepNode = defineNode("BdpImportStep", {
+  schema: importStepProps.unwrap(),
+});
+// What an unfinished segmented import has received, in parts no row outgrows.
+export const importPartProps = z
+  .strictObject({
+    transfer: z.string(),
+    position: z.int().nonnegative(),
+    index: z.int().nonnegative(),
+    text: z.string(),
+  })
+  .readonly();
+export const ImportPart = defineNode("BdpImportPart", {
+  schema: importPartProps.unwrap(),
+});
 
 // Every descriptor revision this scope has ever served, so a pin outlives the
 // package that installed it.
@@ -127,6 +128,8 @@ export const stateProps = z
     key: z.uuid(),
     // Names this dataset wherever it is served.
     scope: z.uuid(),
+    // Names this one unbroken run of the log.
+    epoch: epochSchema,
     ordinal: z.int().nonnegative(),
     // The digest of the packages installed when the scope was last opened.
     catalog: z.string(),
@@ -155,10 +158,11 @@ export const graph = defineGraph({
         },
       ],
     },
-    BdpResource: { type: ResourceHead },
     BdpReference: { type: Reference },
     BdpCallFrame: { type: Frame },
     ...replayNodes,
+    BdpImportStep: { type: ImportStepNode },
+    BdpImportPart: { type: ImportPart },
     BdpDescriptor: { type: ArchivedDescriptor },
     BdpScopeState: { type: State },
   },
@@ -177,9 +181,10 @@ export const graph = defineGraph({
       name: "bdp_revision_origin",
       fields: ["origin"],
     }),
-    defineNodeIndex(ResourceHead, {
-      name: "bdp_resource_order",
-      fields: ["presence", "orderKey"],
+    // Where every identity stands now, in the order they were created.
+    defineNodeIndex(Revision, {
+      name: "bdp_revision_head",
+      fields: ["supersededAt", "origin"],
     }),
     defineNodeIndex(Reference, {
       name: "bdp_reference_target",
@@ -194,6 +199,14 @@ export const graph = defineGraph({
       fields: ["ordinal"],
     }),
     ...replayIndexes,
+    defineNodeIndex(ImportStepNode, {
+      name: "bdp_import_step_expiry",
+      fields: ["expiresAt"],
+    }),
+    defineNodeIndex(ImportPart, {
+      name: "bdp_import_part_transfer",
+      fields: ["transfer"],
+    }),
     defineNodeIndex(ArchivedDescriptor, {
       name: "bdp_descriptor_history",
       fields: ["resourceId", "sequence"],
@@ -223,7 +236,10 @@ export function nodeProps<T>(schema: z.ZodType<T>, node: StoredNode): T {
 export const compositeId = (...parts: ReadonlyArray<string | number>): string =>
   JSON.stringify(parts);
 
-// The hex of an ID's UTF-8 bytes: comparing two keys in any engine's text
-// collation orders them as unsigned bytes, which is the order List prescribes.
-export const orderKey = (id: string): string =>
-  Buffer.from(id, "utf8").toString("hex");
+// A text as pieces that each stay well under the 2 MB a Durable Object row can
+// hold, even when every character needs escaping.
+const PART_LENGTH = 250_000;
+export const textParts = (text: string): ReadonlyArray<string> =>
+  Array.from({ length: Math.ceil(text.length / PART_LENGTH) }, (_, index) =>
+    text.slice(index * PART_LENGTH, (index + 1) * PART_LENGTH),
+  );

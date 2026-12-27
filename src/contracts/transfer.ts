@@ -2,17 +2,29 @@ import { z } from "zod";
 
 import {
   absoluteUriSchema,
+  metadataSchema,
+  provenanceSchema,
   resourceRefSchema,
   resourceSchema,
 } from "../contracts.ts";
 import { outcomeSchema } from "./calls.ts";
+import { transferFormatSchema } from "./model.ts";
 
 // The records of the change log, the backup file and its import report.
 
 const ordinalSchema = z.int().positive();
 const tokenSchema = z.string().min(1);
 
+// Names one unbroken run of a change log. A scope restored from a backup or
+// rebuilt starts another, so no ordinal is compared across two.
+export const epochSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,128}$/u, "Expected an epoch")
+  .brand<"Epoch">();
+export type Epoch = z.infer<typeof epochSchema>;
+
 const envelopeObject = z.strictObject({
+  epoch: epochSchema,
   ordinal: ordinalSchema,
   at: z.iso.datetime({ offset: true }),
   cause: tokenSchema.optional(),
@@ -28,11 +40,16 @@ const resourceChangeObject = envelopeObject.extend({
   subjectAuthority: absoluteUriSchema.optional(),
 });
 const callEnterSchema = envelopeObject
-  .extend({ kind: z.literal("call-enter"), operation: resourceRefSchema })
+  .extend({
+    kind: z.literal("call-enter"),
+    outputFormat: transferFormatSchema,
+    operation: resourceRefSchema,
+  })
   .readonly();
 const callLeaveSchema = envelopeObject
   .extend({
     kind: z.literal("call-leave"),
+    outputFormat: transferFormatSchema,
     streamed: z.boolean().optional(),
     outcome: outcomeSchema,
   })
@@ -43,9 +60,6 @@ export const callFrameSchema = z.discriminatedUnion("kind", [
 ]);
 export type CallFrame = z.infer<typeof callFrameSchema>;
 
-const deletedProvenance = resourceSchema.options[0]
-  .unwrap()
-  .shape.provenance.unwrap();
 export const changeEventSchema = z.discriminatedUnion("kind", [
   resourceChangeObject
     .extend({ kind: z.literal("created"), representation: resourceSchema })
@@ -62,7 +76,10 @@ export const changeEventSchema = z.discriminatedUnion("kind", [
     })
     .readonly(),
   resourceChangeObject
-    .extend({ kind: z.literal("deleted"), provenance: deletedProvenance })
+    .extend({
+      kind: z.literal("deleted"),
+      provenance: provenanceSchema.optional(),
+    })
     .readonly(),
   callEnterSchema,
   callLeaveSchema,
@@ -75,14 +92,22 @@ export const exportBeginSchema = z
     scope: z.url({ protocol: /^https?$/u }),
     cursor: tokenSchema,
     history: z.boolean().optional(),
+    changeEpoch: epochSchema.optional(),
     changeOrdinal: z.int().nonnegative().optional(),
+    metadata: metadataSchema.optional(),
   })
+  .refine(
+    ({ changeEpoch, changeOrdinal }) =>
+      (changeEpoch === undefined) === (changeOrdinal === undefined),
+    "changeEpoch and changeOrdinal come together",
+  )
   .readonly();
 export type ExportBegin = z.infer<typeof exportBeginSchema>;
 export const exportEndSchema = z
   .strictObject({
     kind: z.literal("export-end"),
     count: z.int().nonnegative(),
+    metadata: metadataSchema.optional(),
   })
   .readonly();
 export type ExportEnd = z.infer<typeof exportEndSchema>;
@@ -115,3 +140,8 @@ export const importReportSchema = z
   })
   .readonly();
 export type ImportReport = z.infer<typeof importReportSchema>;
+
+// Where a segmented import stands, and where its next segment goes.
+export const importProgressSchema = z
+  .strictObject({ receivedThrough: ordinalSchema, next: absoluteUriSchema })
+  .readonly();

@@ -1,8 +1,14 @@
-import { err, ok, requireDefined, type Result } from "../result.ts";
+import {
+  assertNever,
+  err,
+  ok,
+  requireDefined,
+  type Result,
+} from "../result.ts";
 
-// Caller-supplied patterns, matched in time linear in the text. The native
-// engine backtracks, so it only checks a pattern's syntax and tests single
-// characters; a set of states walks the text once.
+// Caller-supplied patterns, matched against a whole text in time linear in it.
+// The native engine backtracks, so it only tests single characters; a set of
+// states walks the text once.
 
 export type Matcher = (text: string) => boolean;
 
@@ -10,239 +16,215 @@ export type Matcher = (text: string) => boolean;
 const MAX_INSTRUCTIONS = 2000;
 const MAX_REPETITION = 1000;
 
-type Assertion = "start" | "end" | "boundary" | "not-boundary";
+type Accepts = (character: string) => boolean;
 type Node =
-  | Readonly<{ kind: "empty" }>
-  | Readonly<{ kind: "character"; accepts: (character: string) => boolean }>
-  | Readonly<{ kind: "assert"; assertion: Assertion }>
+  | Readonly<{ kind: "character"; accepts: Accepts }>
   | Readonly<{ kind: "sequence" | "choice"; items: ReadonlyArray<Node> }>
-  | Readonly<{
-      kind: "repeat";
-      item: Node;
-      min: number;
-      max: number;
-    }>;
+  | Readonly<{ kind: "repeat"; item: Node; min: number; max: number }>;
 
 type Instruction =
-  | Readonly<{ kind: "character"; accepts: (character: string) => boolean }>
-  | Readonly<{ kind: "assert"; assertion: Assertion }>
+  | Readonly<{ kind: "character"; accepts: Accepts }>
   | Readonly<{ kind: "fork"; targets: ReadonlyArray<number> }>
   | Readonly<{ kind: "match" }>;
-
-// A regular expression in ECMAScript's Unicode syntax, found anywhere in the
-// text. Backreferences and lookaround need backtracking and are refused.
-export function compileRegex(pattern: string): Result<Matcher, string> {
-  try {
-    new RegExp(pattern, "u");
-  } catch {
-    return err("The pattern is not a regular expression");
-  }
-  const parsed = parse(pattern);
-  return parsed.ok ? assemble(parsed.value) : parsed;
-}
-
-// `*` matches any run, `?` one character, and `[a-z]` or `[!a-z]` a class. A
-// backslash takes the next character literally. The whole text must match.
-export function compileGlob(pattern: string): Result<Matcher, string> {
-  const characters = Array.from(pattern);
-  const items: Node[] = [{ kind: "assert", assertion: "start" }];
-  for (let index = 0; index < characters.length; index++) {
-    const character = requireDefined(characters[index], "A glob character");
-    if (character === "*")
-      items.push({
-        kind: "repeat",
-        item: { kind: "character", accepts: () => true },
-        min: 0,
-        max: Infinity,
-      });
-    else if (character === "?")
-      items.push({ kind: "character", accepts: () => true });
-    else if (character === "\\") {
-      index += 1;
-      const escaped = characters[index];
-      if (escaped === undefined) return err("The pattern ends in a backslash");
-      items.push(literal(escaped));
-    } else if (character === "[") {
-      const negated = characters[index + 1] === "!";
-      const from = index + (negated ? 2 : 1);
-      const close = characters.indexOf("]", from + 1);
-      if (close < 0) return err("The pattern leaves a class open");
-      const body = characters
-        .slice(from, close)
-        .map((item) => (item === "-" ? item : escapeInClass(item)))
-        .join("");
-      const accepts = singleCharacter(`[${negated ? "^" : ""}${body}]`);
-      if (accepts === undefined) return err("The pattern has an invalid class");
-      items.push({ kind: "character", accepts });
-      index = close;
-    } else items.push(literal(character));
-  }
-  items.push({ kind: "assert", assertion: "end" });
-  return assemble({ kind: "sequence", items });
-}
-
-const escapeInClass = (character: string): string =>
-  /[\\\]^[]/u.test(character) ? `\\${character}` : character;
 
 const literal = (character: string): Node => ({
   kind: "character",
   accepts: (candidate) => candidate === character,
 });
+const ANYTHING: Node = { kind: "character", accepts: () => true };
 
-function singleCharacter(
-  source: string,
-): ((character: string) => boolean) | undefined {
-  try {
-    const test = new RegExp(`^${source}$`, "su");
-    return (character) => test.test(character);
-  } catch {
-    return undefined;
+// `*` matches any run and `?` one character. A backslash takes the next
+// character literally, and every other character stands for itself.
+export function compileGlob(pattern: string): Result<Matcher, string> {
+  const items: Node[] = [];
+  let quoted = false;
+  for (const character of pattern) {
+    if (quoted) {
+      items.push(literal(character));
+      quoted = false;
+    } else if (character === "\\") quoted = true;
+    else if (character === "*")
+      items.push({ kind: "repeat", item: ANYTHING, min: 0, max: Infinity });
+    else items.push(character === "?" ? ANYTHING : literal(character));
   }
+  return quoted ?
+      err("The pattern ends in a backslash")
+    : assemble({ kind: "sequence", items });
 }
 
-// Parses a pattern the native engine has already accepted, so only structure
-// is read here and every character class goes to the native engine whole.
-function parse(pattern: string): Result<Node, string> {
+// An RFC 9485 I-Regexp. It has no anchors, so `^` and `$` are characters.
+export function compileRegex(pattern: string): Result<Matcher, string> {
+  const parsed = parse(pattern);
+  return parsed === undefined ?
+      err("The pattern is not an I-Regexp")
+    : assemble(parsed);
+}
+
+const SPECIAL = /[()*+.?[\\\]{|}]/u;
+const ESCAPED = /[()*+\-.?[\\\]^nrt{|}]/u;
+const CATEGORY =
+  /^(?:L[lmotu]?|M[cen]?|N[dlo]?|P[cdefios]?|Z[lps]?|S[ckmo]?|C[cfno]?)$/u;
+const CONTROLS: Readonly<Record<string, string>> = {
+  n: "\n",
+  r: "\r",
+  t: "\t",
+};
+
+// A recursive descent over the RFC's grammar. Undefined means a syntax error.
+function parse(pattern: string): Node | undefined {
   const source = Array.from(pattern);
   let position = 0;
-  let unsupported: string | undefined;
   const peek = (offset = 0): string | undefined => source[position + offset];
-  const take = (): string => {
-    const character = requireDefined(source[position], "A pattern character");
+  const accept = (character: string): boolean => {
+    if (peek() !== character) return false;
+    position += 1;
+    return true;
+  };
+  const take = (): string | undefined => {
+    const character = source[position];
     position += 1;
     return character;
   };
-  const takeThrough = (close: string): string => {
-    let text = "";
-    for (;;) {
-      const character = take();
-      text += character;
-      if (character === "\\") text += take();
-      else if (character === close) return text;
-    }
+
+  const alternatives = (): Node | undefined => {
+    const items: Node[] = [];
+    do {
+      const item = branch();
+      if (item === undefined) return undefined;
+      items.push(item);
+    } while (accept("|"));
+    return { kind: "choice", items };
   };
-  const alternatives = (): Node => {
-    const items = [sequence()];
-    while (peek() === "|") {
-      take();
-      items.push(sequence());
-    }
-    return items.length === 1 ?
-        requireDefined(items[0], "An alternative")
-      : { kind: "choice", items };
-  };
-  const sequence = (): Node => {
+  const branch = (): Node | undefined => {
     const items: Node[] = [];
     for (
       let next = peek();
       next !== undefined && next !== "|" && next !== ")";
       next = peek()
-    )
-      items.push(quantified(atom()));
+    ) {
+      const item = atom();
+      const piece = item === undefined ? undefined : quantified(item);
+      if (piece === undefined) return undefined;
+      items.push(piece);
+    }
     return { kind: "sequence", items };
   };
-  const atom = (): Node => {
+  const atom = (): Node | undefined => {
     const character = take();
-    switch (character) {
-      case "^":
-        return { kind: "assert", assertion: "start" };
-      case "$":
-        return { kind: "assert", assertion: "end" };
-      case ".":
-        return {
-          kind: "character",
-          accepts: (candidate) => !/[\n\r\u2028\u2029]/u.test(candidate),
-        };
-      case "(":
-        return group();
-      case "[":
-        return characterClass(`[${takeThrough("]")}`);
-      case "\\":
-        return escape();
-      default:
-        return literal(character);
+    if (character === undefined) return undefined;
+    if (character === "(") {
+      const inner = alternatives();
+      return accept(")") ? inner : undefined;
     }
-  };
-  const characterClass = (text: string): Node => ({
-    kind: "character",
-    accepts: requireDefined(singleCharacter(text), "A valid character class"),
-  });
-  const group = (): Node => {
-    if (peek() === "?") {
-      take();
-      const form = take();
-      if (form === "<" && peek() !== "=" && peek() !== "!") takeThrough(">");
-      else if (form !== ":")
-        unsupported ??= "Lookaround and inline flags are not supported";
+    if (character === ".")
+      return {
+        kind: "character",
+        accepts: (candidate) => candidate !== "\n" && candidate !== "\r",
+      };
+    if (character === "[") return characterClass();
+    if (character === "\\") {
+      const category = categoryEscape();
+      if (category !== undefined)
+        return { kind: "character", accepts: category };
+      const single = singleEscape();
+      return single === undefined ? undefined : literal(single);
     }
-    const item = alternatives();
-    // A group this cannot read was already refused; its close still ends it.
-    take();
-    return item;
+    return SPECIAL.test(character) ? undefined : literal(character);
   };
-  const escape = (): Node => {
+  const singleEscape = (): string | undefined => {
     const character = take();
-    if (character === "b") return { kind: "assert", assertion: "boundary" };
-    if (character === "B") return { kind: "assert", assertion: "not-boundary" };
-    if (/[1-9k]/u.test(character)) {
-      unsupported ??= "Backreferences are not supported";
-      return { kind: "empty" };
-    }
-    let text = `\\${character}`;
-    if (/[pPu]/u.test(character) && peek() === "{") text += takeThrough("}");
-    else if (character === "u") {
-      text += take() + take() + take() + take();
-      // A surrogate pair written as two escapes is one character.
-      if (
-        /^\\u[dD][89abAB]/u.test(text) &&
-        peek() === "\\" &&
-        peek(1) === "u" &&
-        /[dD]/u.test(peek(2) ?? "") &&
-        /[c-fC-F]/u.test(peek(3) ?? "")
-      )
-        text += Array.from({ length: 6 }, take).join("");
-    } else if (character === "x") text += take() + take();
-    else if (character === "c") text += take();
-    return characterClass(text);
+    if (character === undefined || !ESCAPED.test(character)) return undefined;
+    return CONTROLS[character] ?? character;
   };
-  const quantified = (item: Node): Node => {
-    const bounds = quantifier();
-    if (bounds === undefined) return item;
-    // Laziness changes which match is found first, never whether one exists.
-    if (peek() === "?") take();
-    return { kind: "repeat", item, ...bounds };
+  // `\p{Lu}` and `\P{Lu}`, once their backslash is read.
+  const categoryEscape = (): Accepts | undefined => {
+    const form = peek();
+    if ((form !== "p" && form !== "P") || peek(1) !== "{") return undefined;
+    const close = source.indexOf("}", position);
+    const category = source.slice(position + 2, close).join("");
+    if (close < 0 || !CATEGORY.test(category)) return undefined;
+    position = close + 1;
+    const test = new RegExp(`^\\${form}{${category}}$`, "u");
+    return (character) => test.test(character);
   };
-  const quantifier = (): Readonly<{ min: number; max: number }> | undefined => {
-    switch (peek()) {
-      case "*":
-        take();
-        return { min: 0, max: Infinity };
-      case "+":
-        take();
-        return { min: 1, max: Infinity };
-      case "?":
-        take();
-        return { min: 0, max: 1 };
-      case "{": {
-        take();
-        const [low = "", high] = takeThrough("}").slice(0, -1).split(",");
-        const min = Number(low);
-        return {
-          min,
-          max:
-            high === undefined ? min
-            : high === "" ? Infinity
-            : Number(high),
-        };
+  const characterClass = (): Node | undefined => {
+    const negated = accept("^");
+    const members: Accepts[] = [];
+    if (accept("-")) members.push((candidate) => candidate === "-");
+    while (peek() !== "]") {
+      if (peek() === "-" && peek(1) === "]") {
+        position += 1;
+        members.push((candidate) => candidate === "-");
+        continue;
       }
-      case undefined:
-      default:
-        return undefined;
+      const member = classMember();
+      if (member === undefined) return undefined;
+      members.push(member);
     }
+    position += 1;
+    return members.length === 0 ?
+        undefined
+      : {
+          kind: "character",
+          accepts: (candidate) =>
+            members.some((test) => test(candidate)) !== negated,
+        };
   };
+  const classMember = (): Accepts | undefined => {
+    if (peek() === "\\") {
+      position += 1;
+      const category = categoryEscape();
+      if (category !== undefined) return category;
+      position -= 1;
+    }
+    const low = classCharacter();
+    if (low === undefined) return undefined;
+    if (peek() !== "-" || peek(1) === "]")
+      return (candidate) => candidate === low;
+    position += 1;
+    const high = classCharacter();
+    if (high === undefined) return undefined;
+    const [from, to] = [codePoint(low), codePoint(high)];
+    return from > to ? undefined : (
+        (candidate) => {
+          const point = codePoint(candidate);
+          return point >= from && point <= to;
+        }
+      );
+  };
+  const classCharacter = (): string | undefined => {
+    const character = take();
+    if (character === "\\") return singleEscape();
+    return character === undefined || /[-[\]]/u.test(character) ?
+        undefined
+      : character;
+  };
+  const quantified = (item: Node): Node | undefined => {
+    if (accept("*")) return { kind: "repeat", item, min: 0, max: Infinity };
+    if (accept("+")) return { kind: "repeat", item, min: 1, max: Infinity };
+    if (accept("?")) return { kind: "repeat", item, min: 0, max: 1 };
+    if (!accept("{")) return item;
+    const close = source.indexOf("}", position);
+    const bounds = /^(\d+)(?:(,)(\d*))?$/u.exec(
+      source.slice(position, Math.max(close, position)).join(""),
+    );
+    if (bounds === null) return undefined;
+    position = close + 1;
+    const [, low = "", comma, high = ""] = bounds;
+    const min = Number(low);
+    const max =
+      comma === undefined ? min
+      : high === "" ? Infinity
+      : Number(high);
+    return max < min ? undefined : { kind: "repeat", item, min, max };
+  };
+
   const root = alternatives();
-  return unsupported === undefined ? ok(root) : err(unsupported);
+  return position === source.length ? root : undefined;
 }
+
+const codePoint = (character: string): number =>
+  requireDefined(character.codePointAt(0), "A character");
 
 function assemble(root: Node): Result<Matcher, string> {
   const program: Instruction[] = [];
@@ -261,10 +243,7 @@ function assemble(root: Node): Result<Matcher, string> {
   const compile = (node: Node): void => {
     if (size.exceeded) return;
     switch (node.kind) {
-      case "empty":
-        return;
       case "character":
-      case "assert":
         emit(node);
         return;
       case "sequence":
@@ -312,70 +291,48 @@ function assemble(root: Node): Result<Matcher, string> {
         return;
       }
       default:
-        return;
+        assertNever(node);
     }
   };
   compile(root);
   emit({ kind: "match" });
   return size.exceeded ?
       err("The pattern is too large")
-    : ok((text) => run(program, Array.from(text)));
+    : ok((text) => run(program, text));
 }
 
-const isWord = (character: string | undefined): boolean =>
-  character !== undefined && /\w/u.test(character);
-
-function holds(
-  assertion: Assertion,
-  text: ReadonlyArray<string>,
-  position: number,
-): boolean {
-  switch (assertion) {
-    case "start":
-      return position === 0;
-    case "end":
-      return position === text.length;
-    case "boundary":
-    case "not-boundary": {
-      const boundary = isWord(text[position - 1]) !== isWord(text[position]);
-      return boundary === (assertion === "boundary");
-    }
-    default:
-      return false;
-  }
-}
-
-// Every state reachable at a position is tried once, and a new attempt starts
-// at each position, so the first match anywhere ends the walk.
-function run(
-  program: ReadonlyArray<Instruction>,
-  text: ReadonlyArray<string>,
-): boolean {
-  let states: ReadonlyArray<number> = [];
-  for (let position = 0; position <= text.length; position++) {
+// Every state reachable at a position is tried once.
+function run(program: ReadonlyArray<Instruction>, text: string): boolean {
+  const reach = (
+    starts: ReadonlyArray<number>,
+  ): Readonly<{ waiting: ReadonlyArray<number>; matched: boolean }> => {
     const seen = new Set<number>();
     const waiting: number[] = [];
-    const stack = [0, ...states.toReversed()];
+    let matched = false;
+    const stack = [...starts];
     for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
       if (seen.has(at)) continue;
       seen.add(at);
       const instruction = program[at];
-      if (instruction === undefined) continue;
-      if (instruction.kind === "match") return true;
-      if (instruction.kind === "character") waiting.push(at);
-      else if (instruction.kind === "fork") stack.push(...instruction.targets);
-      else if (holds(instruction.assertion, text, position)) stack.push(at + 1);
+      if (instruction?.kind === "character") waiting.push(at);
+      else if (instruction?.kind === "fork") stack.push(...instruction.targets);
+      else matched ||= instruction?.kind === "match";
     }
-    const character = text[position];
-    if (character === undefined) return false;
-    states = waiting.flatMap((at) => {
-      const instruction = program[at];
-      return (
-          instruction?.kind === "character" && instruction.accepts(character)
-        ) ?
-          [at + 1]
-        : [];
-    });
+    return { waiting, matched };
+  };
+  let state = reach([0]);
+  for (const character of text) {
+    if (state.waiting.length === 0) return false;
+    state = reach(
+      state.waiting.flatMap((at) => {
+        const instruction = program[at];
+        return (
+            instruction?.kind === "character" && instruction.accepts(character)
+          ) ?
+            [at + 1]
+          : [];
+      }),
+    );
   }
-  return false;
+  return state.matched;
 }

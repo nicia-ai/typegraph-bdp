@@ -4,125 +4,160 @@ import {
   type Fault,
   HTTP_STATUS,
   type JsonValue,
-  jsonValueSchema,
-  LIMITS,
-  type Metadata,
+  type PageLimit,
   type ResourceId,
 } from "../contracts.ts";
 import {
   type CallRequest,
-  callRequestSchema,
   idempotencyKeySchema,
   type Outcome,
   type Reply,
 } from "../contracts/calls.ts";
 import type { TransferFormat } from "../contracts/model.ts";
-import { isJsonObject, withMember } from "../domain/json.ts";
-import { presentSuccess } from "../domain/presentation.ts";
-import {
-  type CallContract,
-  fingerprintOf,
-  successSchema,
-} from "../engine/call.ts";
+import { isJsonObject } from "../domain/json.ts";
+import { elementOf, presentSuccess } from "../domain/presentation.ts";
+import { isQueryable } from "../domain/query-arguments.ts";
+import { fingerprintOf, successSchema } from "../engine/call.ts";
 import { InterruptedCallError } from "../engine/run-call.ts";
-import { duplicateMember, parseJson, parseJsonWith } from "../parsing.ts";
+import { AppError } from "../errors.ts";
 import { problemOf } from "../problems.ts";
-import { assertNever, err, ok, type Result } from "../result.ts";
+import { assertNever, ok, type Result } from "../result.ts";
 import type { CallEngine, CallResult } from "../store.ts";
-import { linesOf, readText } from "./body.ts";
-import type { Answer, Exchange } from "./exchange.ts";
-import { negotiate, requestFormat } from "./formats.ts";
-import { PAGE_SIZE } from "./page-position.ts";
-import { PAGE_FORMATS, servePage } from "./pages.ts";
-import { invalid, malformed, readPageSize, readQuery } from "./query.ts";
+import { type CallIntake, readGetCall, readPostCall } from "./call-request.ts";
+import type { Answer, Exchange, Intake } from "./exchange.ts";
+import { callDelivery, type PageFormat } from "./formats.ts";
+import { CALL_TITLE, servePage, serveSnapshot } from "./pages.ts";
 import { unsupported } from "./reads.ts";
-import { encodeJson, encodeLines, serveTransient } from "./responses.ts";
+import {
+  encodeJson,
+  encodeLines,
+  serveDocument,
+  serveTransient,
+  wrongMethod,
+} from "./responses.ts";
 
-// `POST /{operation}/-/call`: a Request in, and a Reply, a Markdown success or
+// `/{operation}/-/call`: a Request in, and its settlement, a Markdown success or
 // the items of a successful sequence out.
 
-// Client output preferences travel in `Accept` alone.
-const OUTPUT_MODE = "outputmode";
-
 export async function serveCall(
-  exchange: Exchange,
+  intake: Intake,
   operation: ResourceId,
 ): Promise<Answer> {
-  const { scope, request, url } = exchange;
+  const { scope, request, cause } = intake;
   const engine = scope.store.call;
   if (engine === undefined) return unsupported("call");
-  const query = readQuery(url, [PAGE_SIZE]);
-  if (!query.ok) return query;
-  const size = readPageSize(query.value.pageSize);
-  if (!size.ok) return size;
-  const sent = await readRequest({ request, engine, operation });
-  if (!sent.ok) return sent;
-  const pageSize = size.value;
-  if (pageSize !== undefined)
-    return settling(exchange, () =>
-      servePagedCall(exchange, {
-        engine,
-        operation,
-        request: sent.value,
-        size: pageSize,
-      }),
-    );
-  return settling(exchange, async () => {
-    const called = await engine.call({
-      operation,
-      request: sent.value,
-      negotiate: ([first, ...others]) =>
-        first === undefined ?
-          err({ code: "not-acceptable" })
-        : negotiate(request, [first, ...others]),
-    });
-    return called.ok ? ok(serveReply(exchange, called.value)) : called;
-  });
-}
-
-// A Call that lost its store after dispatch still answers with a Reply, since a
-// bare Problem would say it never ran.
-async function settling(
-  { scope, cause }: Exchange,
-  run: () => Promise<Answer>,
-): Promise<Answer> {
+  const read = await readCall(intake, { engine, operation });
+  if (!read.ok) return read;
+  if (read.value instanceof Response) return ok(read.value);
+  const call = read.value;
   try {
-    return await run();
+    return await runCall(call, { engine, operation });
   } catch (error) {
+    // A Call that lost its store after dispatch is still a settlement, since a
+    // bare Problem would say it never ran.
     if (!(error instanceof InterruptedCallError)) throw error;
     scope.reportFault({ error, cause });
-    return ok(serveJson(error.reply));
+    return ok(serveSettled(request, error.reply));
   }
 }
 
-// Runs once under a key, its own if the caller sent none, so that every page
-// is read from the one reply that key saved.
+// Finds the target, then checks the method it takes, then reads the request.
+async function readCall(
+  intake: Intake,
+  target: Readonly<{ engine: CallEngine; operation: ResourceId }>,
+): Promise<Result<CallIntake | Response, Fault>> {
+  const { method } = intake.request;
+  const { catalog } = intake.scope.store;
+  const { engine, operation: id } = target;
+  const installed = await engine.contract({ operation: id });
+  if (!installed.ok) {
+    if (method !== "POST" || installed.error.code === "method-not-allowed")
+      return installed;
+    // Only a key accepted while the operation was installed still answers.
+    const kept = await readPostCall(intake, {
+      ...target,
+      installed: undefined,
+    });
+    return kept.ok ? kept : installed;
+  }
+  const operation = catalog.operations.get(id);
+  const queryable =
+    operation !== undefined && isQueryable(catalog.schemas, operation);
+  if (method === "POST")
+    return readPostCall(intake, { ...target, installed: installed.value });
+  return method === "GET" && queryable ?
+      readGetCall(intake, { operation, contract: installed.value })
+    : ok(wrongMethod(["OPTIONS", ...(queryable ? ["GET"] : []), "POST"]));
+}
+
+async function runCall(
+  { exchange, request, contract, size }: CallIntake,
+  target: Readonly<{ engine: CallEngine; operation: ResourceId }>,
+): Promise<Answer> {
+  const delivery = callDelivery(exchange.preference, {
+    formats: contract.responseFormats,
+    size,
+  });
+  if (!delivery.ok) return delivery;
+  const { value: wanted } = delivery;
+  if (wanted.kind === "paged")
+    return servePagedCall(exchange, { ...target, ...wanted, request });
+  const called = await target.engine.call({
+    home: exchange.scope.base.href,
+    operation: target.operation,
+    request,
+    format: wanted.format,
+  });
+  return called.ok ?
+      ok(serveReply(exchange, called.value, wanted.format))
+    : called;
+}
+
+// Runs once, and every page is read from the one result: from the reply its key
+// saved, or from memory where the scope saves none.
 async function servePagedCall(
   exchange: Exchange,
   input: Readonly<{
     engine: CallEngine;
     operation: ResourceId;
     request: CallRequest;
-    size: number;
+    size: PageLimit;
+    format: PageFormat;
   }>,
 ): Promise<Answer> {
-  const { engine, operation, size } = input;
-  if (engine.saved === undefined) return unsupported("paged Calls");
+  const { engine, operation, size, format } = input;
   const key =
     input.request.idempotencyKey ??
-    idempotencyKeySchema.parse(`page-${crypto.randomUUID()}`);
-  const request: CallRequest = { ...input.request, idempotencyKey: key };
+    (engine.saved === undefined ?
+      undefined
+    : idempotencyKeySchema.parse(`page-${crypto.randomUUID()}`));
+  const request: CallRequest = {
+    ...input.request,
+    ...(key === undefined ? {} : { idempotencyKey: key }),
+  };
   const called = await engine.call({
+    home: exchange.scope.base.href,
     operation,
     request,
-    negotiate: (formats) =>
-      formats.includes("jsonl") ?
-        negotiate(exchange.request, PAGE_FORMATS)
-      : invalid("pageSize applies only to an operation returning a sequence"),
+    format,
   });
   if (!called.ok) return called;
-  if (called.value.reply.outcome.kind !== "success")
-    return ok(serveReply(exchange, called.value));
+  const { reply, contract } = called.value;
+  if (reply.outcome.kind !== "success")
+    return ok(serveReply(exchange, called.value, format));
+  if (key === undefined)
+    return serveSnapshot(
+      exchange,
+      {
+        title: CALL_TITLE,
+        element: elementOf(
+          exchange.scope.store.catalog,
+          successSchema(contract),
+        ),
+        items: z.array(z.json()).parse(reply.outcome.value),
+      },
+      { size, format },
+    );
   return servePage(exchange, {
     position: {
       read: "call",
@@ -131,83 +166,8 @@ async function servePagedCall(
       offset: 0,
     },
     size,
-    format: called.value.format === "markdown" ? "markdown" : "json",
+    format,
   });
-}
-
-async function readRequest(
-  input: Readonly<{
-    request: Request;
-    engine: CallEngine;
-    operation: ResourceId;
-  }>,
-): Promise<Result<CallRequest, Fault>> {
-  const { request, engine, operation } = input;
-  const media = requestFormat(request, ["json", "jsonl"]);
-  if (!media.ok) return media;
-  const text = await readText(request, LIMITS.requestBodyBytes);
-  if (!text.ok) return text;
-  const lines = media.value === "json" ? ok([text.value]) : linesOf(text.value);
-  if (!lines.ok) return lines;
-  const [first = "", ...items] = lines.value;
-  const parsed = parseRequest(first);
-  if (!parsed.ok) return parsed;
-  const contract = await engine.contract({
-    operation,
-    key: parsed.value.idempotencyKey,
-  });
-  if (!contract.ok) return contract;
-  const accepted = requestFormat(request, contract.value.requestFormats);
-  if (!accepted.ok) return accepted;
-  return accepted.value === "jsonl" ?
-      bindItems({ request: parsed.value, contract: contract.value, items })
-    : parsed;
-}
-
-function parseRequest(text: string): Result<CallRequest, Fault> {
-  const request = parseJsonWith(text, callRequestSchema);
-  if (!request.ok) return malformed(request.error);
-  const repeated = duplicateMember(text);
-  if (repeated !== undefined)
-    return (repeated[0] === "metadata" ? invalid : malformed)(
-      `Repeated member: ${repeated.join(".")}`,
-    );
-  const reserved = Object.keys(request.value.metadata ?? {}).find(
-    (name) => name.toLowerCase() === OUTPUT_MODE,
-  );
-  return reserved === undefined ? request : (
-      invalid(`The metadata name ${reserved} is reserved. Use Accept`)
-    );
-}
-
-// The lines after the first are the items of the one sequence parameter.
-function bindItems(
-  input: Readonly<{
-    request: CallRequest;
-    contract: CallContract;
-    items: ReadonlyArray<string>;
-  }>,
-): Result<CallRequest, Fault> {
-  const { request, contract, items } = input;
-  const { upload } = contract;
-  if (upload === undefined)
-    return malformed("This operation takes no uploaded sequence");
-  if (Object.hasOwn(request.arguments, upload))
-    return malformed(`${upload} is bound by the lines after the first`);
-  const values: JsonValue[] = [];
-  for (const [index, line] of items.entries()) {
-    const value = parseJson(line);
-    if (!value.ok)
-      return malformed(`Line ${index + 2}: ${value.error.message}`);
-    const repeated = duplicateMember(line);
-    if (repeated !== undefined)
-      return malformed(
-        `Line ${index + 2}: repeated member ${repeated.join(".")}`,
-      );
-    values.push(jsonValueSchema.parse(value.value));
-  }
-  const bound: Metadata = withMember(request.arguments, upload, values);
-  return ok({ ...request, arguments: bound });
 }
 
 function statusOf(outcome: Outcome): number {
@@ -224,40 +184,69 @@ function statusOf(outcome: Outcome): number {
   }
 }
 
-const serveJson = (reply: Reply): Response =>
-  serveTransient({
-    format: "json",
-    text: encodeJson(reply),
-    status: statusOf(reply.outcome),
-  });
+const CALL_ID_HEADER = "BDP-Call-Id";
+const CAUSE_HEADER = "BDP-Cause";
 
-// Only a success takes the negotiated format. Every other outcome is an
-// ordinary JSON Reply, sent before anything streams.
+// A settlement as whole JSON. A GET answers with the Outcome alone, and says in
+// headers which run it came from.
+function serveSettled(request: Request, reply: Reply): Response {
+  const { outcome, callId, cause } = reply;
+  if (request.method === "POST")
+    return serveTransient({
+      format: "json",
+      text: encodeJson(reply),
+      status: statusOf(outcome),
+    });
+  const text = encodeJson(outcome);
+  const observed = {
+    [CALL_ID_HEADER]: JSON.stringify(callId),
+    [CAUSE_HEADER]: JSON.stringify(cause),
+  };
+  return outcome.kind === "success" ?
+      serveDocument(request, { format: "json", text, observed })
+    : serveTransient({
+        format: "json",
+        text,
+        status: statusOf(outcome),
+        headers: observed,
+      });
+}
+
+// Only a success takes the negotiated format. Every other outcome is whole
+// JSON, sent before anything streams.
 function serveReply(
-  { scope }: Exchange,
-  { reply, contract, format }: CallResult,
+  { scope, request }: Exchange,
+  { reply, contract }: CallResult,
+  format: TransferFormat,
 ): Response {
   const { outcome } = reply;
-  if (outcome.kind !== "success" || format === "json") return serveJson(reply);
-  if (format === "markdown") {
-    const text = presentSuccess(
-      { catalog: scope.store.catalog, base: scope.base.href },
-      successSchema(contract),
-      outcome.value,
-    );
-    // Model: a value Markdown cannot hold whole is read as JSON.
-    return text === undefined ?
-        serveJson(reply)
-      : serveTransient({ format, text });
+  if (outcome.kind !== "success") return serveSettled(request, reply);
+  const deliver = (text: string): Response =>
+    request.method === "POST" ?
+      serveTransient({ format, text })
+    : serveDocument(request, { format, text });
+  switch (format) {
+    case "json":
+      return serveSettled(request, reply);
+    case "markdown":
+      return deliver(
+        presentSuccess(
+          { catalog: scope.store.catalog, base: scope.base.href },
+          successSchema(contract),
+          outcome.value,
+        ),
+      );
+    case "jsonl":
+    case "sse": {
+      const items = z.array(z.json()).parse(outcome.value);
+      const { text, failed } = streamOf({ reply, items, format });
+      return failed ? serveTransient({ format, text }) : deliver(text);
+    }
+    case "page":
+      throw new AppError("internal", "A page was delivered whole");
+    default:
+      return assertNever(format);
   }
-  return serveTransient({
-    format,
-    text: streamOf({
-      reply,
-      items: z.array(z.json()).parse(outcome.value),
-      format,
-    }),
-  });
 }
 
 const STREAM_ERROR = { $bdp: "urn:bdp:stream:error" } as const;
@@ -273,7 +262,7 @@ function streamOf(
     items: ReadonlyArray<JsonValue>;
     format: Extract<TransferFormat, "jsonl" | "sse">;
   }>,
-): string {
+): Readonly<{ text: string; failed: boolean }> {
   const { reply, items, format } = input;
   const collision = items.findIndex(isStreamError);
   const delivered = collision < 0 ? items : items.slice(0, collision);
@@ -291,19 +280,14 @@ function streamOf(
         },
       }
     );
-  switch (format) {
-    case "jsonl":
-      return encodeLines(
-        failure === undefined ? delivered : [...delivered, failure],
-      );
-    case "sse":
-      return [
+  const text =
+    format === "jsonl" ?
+      encodeLines(failure === undefined ? delivered : [...delivered, failure])
+    : [
         ...delivered.map((item) => `data: ${encodeJson(item)}\n\n`),
         ...(failure === undefined ?
           []
         : [`event: failure\ndata: ${encodeJson(failure)}\n\n`]),
       ].join("");
-    default:
-      return assertNever(format);
-  }
+  return { text, failed: failure !== undefined };
 }

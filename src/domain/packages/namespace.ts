@@ -1,3 +1,4 @@
+import type { BeadSchema } from "../../contracts/model.ts";
 import { ValidationError } from "../../errors.ts";
 import type {
   BoundDistribution,
@@ -28,6 +29,9 @@ export type Namespace = Readonly<{
   imports: ReadonlyMap<string, Namespace>;
   // Every package opened beside this one, itself and later ones included.
   installed: ReadonlyMap<string, Namespace>;
+  // What each named schema of an installation stands for, by `schemaKey`.
+  // Lowering a declaration adds the names it uses.
+  schemas: Map<string, BeadSchema>;
 }>;
 
 export function invalidPackage(name: string, detail: string): ValidationError {
@@ -38,8 +42,9 @@ export function invalidPackage(name: string, detail: string): ValidationError {
 // version and authority it names.
 export function openNamespace(
   distribution: BoundDistribution,
-  installed: ReadonlyMap<string, Namespace>,
+  shared: Pick<Namespace, "installed" | "schemas">,
 ): Namespace {
+  const { installed, schemas } = shared;
   const name = distribution.package;
   const members = new Map<string, Member>();
   const imports = new Map(
@@ -60,6 +65,7 @@ export function openNamespace(
     members,
     imports,
     installed,
+    schemas,
   };
   const add = (path: string, member: Member): void => {
     if (members.has(path))

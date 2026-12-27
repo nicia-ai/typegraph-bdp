@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { HTTP_STATUS } from "../../src/contracts.ts";
+import { HTTP_STATUS, resourceRefSchema } from "../../src/contracts.ts";
 import { AppError } from "../../src/errors.ts";
 import { parseJsonWith } from "../../src/parsing.ts";
 import { serve } from "./http-fixture.ts";
@@ -13,6 +13,29 @@ const FAULT_STATUS = {
   internal: HTTP_STATUS.INTERNAL_SERVER_ERROR,
   upstream: HTTP_STATUS.BAD_GATEWAY,
 } as const;
+
+describe("a reference on the wire", () => {
+  const admits = (ref: object): boolean =>
+    resourceRefSchema.safeParse(ref).success;
+
+  it.each(["a@b", "", "/a", "a/", "a//b", ".", "a/../b", "a/-/b", "-"])(
+    "names no resource %j",
+    (id) => {
+      expect(admits({ id })).toBe(false);
+      expect(admits({ scope: "https://other.example/", id })).toBe(false);
+    },
+  );
+
+  it("holds any other path, any revision and any absolute URI", () => {
+    for (const ref of [
+      { id: "projects/acme/a-b" },
+      { id: "--" },
+      { id: "a", rev: "r@1/-/x" },
+      { scope: "uri", id: "https://site.example/a@b/-/c" },
+    ])
+      expect({ ref, admits: admits(ref) }).toStrictEqual({ ref, admits: true });
+  });
+});
 
 describe("BDP wire number tokens", () => {
   it("preserves the value of accepted decimal wire tokens", () => {

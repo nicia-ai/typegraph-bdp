@@ -30,7 +30,18 @@ const exportCursor = z
     count: z.int().nonnegative(),
   })
   .readonly();
+// A List names the time its computed properties were read at, and the packages
+// that defined them.
+const listCursor = z
+  .strictObject({
+    read: z.literal("list"),
+    cut: position.cut,
+    now: z.iso.datetime(),
+    catalog: z.string(),
+  })
+  .readonly();
 const cursorSchema = z.discriminatedUnion("read", [
+  listCursor,
   revisionsCursor,
   exportCursor,
 ]);

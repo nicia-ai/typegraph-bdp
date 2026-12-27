@@ -69,9 +69,12 @@ function closingProblem(
   const open = openChildrenOf(view, issue.id.id).length;
   return (
     isBlocked ?
-      { code: "validation-failed", detail: "Open issues block this one" }
+      { code: "referential-integrity", detail: "Open issues block this one" }
     : open > 0 ?
-      { code: "validation-failed", detail: `${open} children are still open` }
+      {
+        code: "referential-integrity",
+        detail: `${open} children are still open`,
+      }
     : undefined
   );
 }

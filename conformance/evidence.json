@@ -329,16 +329,6 @@
     "test": "discovery > indexes the installed types and operations as Markdown, JSON or JSON Lines",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
-  "http.links-indexes-in-overview-only": {
-    "file": "test/unit/http.test.ts",
-    "test": "discovery > links the indexes in its overview only for a caller who may read them",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
-  },
-  "http.lists-current-resources-after-id": {
-    "file": "test/unit/http.test.ts",
-    "test": "reading > lists current resources after an ID, as JSON or JSON Lines",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
-  },
   "http.pins-revision-continues-history-through": {
     "file": "test/unit/http.test.ts",
     "test": "reading > pins a revision and continues a history through its link",
@@ -427,11 +417,6 @@
   "http.shows-body-markdown-by-default": {
     "file": "test/unit/http.test.ts",
     "test": "reading > shows a body as Markdown by default and the envelope as JSON",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
-  },
-  "http.splits-path-at-last-fence": {
-    "file": "test/unit/http.test.ts",
-    "test": "routing a request > splits a path at its last fence, so an encoded hyphen stays in the ID",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
   "http.streams-whole-backup-that-imports": {
@@ -532,30 +517,6 @@
   "markdown.escapes-every-ascii-punctuation-character": {
     "file": "test/unit/markdown.test.ts",
     "test": "a reference address > escapes every ASCII punctuation character and collapses line breaks",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
-  "markdown.gives-back-any-value-given": {
-    "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > gives back any value it was given, whatever its names and body",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
-  "markdown.keeps-envelope-around-body": {
-    "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > keeps the envelope of a resource around its extracted body",
     "implementations": [
       "sqlite",
       "pglite",
@@ -673,18 +634,6 @@
       "nicia"
     ]
   },
-  "markdown.refuses-value-that-reads-as-pointer": {
-    "file": "test/unit/markdown.test.ts",
-    "test": "the Markdown view of a body > refuses a value whose own member would read as the pointer",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
   "markdown.renders-links-in-nested-collections": {
     "file": "test/unit/markdown.test.ts",
     "test": "the Markdown view of a body > renders links in nested collections and a link's own record",
@@ -788,11 +737,6 @@
       "graph",
       "nicia"
     ]
-  },
-  "package-installation.follows-declared-ancestry-never-shape": {
-    "file": "test/unit/package-installation.test.ts",
-    "test": "resolving a type name > follows declared ancestry, never the shape of a name",
-    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
   "package-installation.offers-sequence-only-in-formats": {
     "file": "test/unit/package-installation.test.ts",
@@ -1406,9 +1350,9 @@
       "nicia"
     ]
   },
-  "schema-values.agrees-with-json-schema-publishes": {
+  "schema-values.installs-recursive-type-by-name": {
     "file": "test/unit/schema-values.test.ts",
-    "test": "checking a value against an installed type > agrees with the JSON Schema it publishes for a recursive type",
+    "test": "checking a value against an installed type > installs a recursive type as a name for a finite schema",
     "implementations": [
       "sqlite",
       "pglite",
@@ -1625,11 +1569,6 @@
     "test": "TypeGraph {name} BDP storage > keeps every descriptor revision it ever served through a rollback, an upgrade and a removal",
     "implementations": ["sqlite", "pglite", "postgres"]
   },
-  "storage.lists-every-current-resource-once": {
-    "file": "test/unit/storage.test.ts",
-    "test": "TypeGraph {name} BDP storage > lists every current resource once in UTF-8 byte order, whatever the window",
-    "implementations": ["sqlite", "pglite", "postgres"]
-  },
   "storage.refuses-reopen-under-authority-that": {
     "file": "test/unit/storage.test.ts",
     "test": "TypeGraph {name} BDP storage > refuses to reopen under an authority that now defines something else",
@@ -1647,8 +1586,8 @@
   "suite.annotations": {
     "case": "labels and comments on an issue once each, and retires them with it on consent",
     "requires": [
-      "basis:call",
-      "basis:show",
+      "intrinsic:call",
+      "intrinsic:show",
       "operation:core/create",
       "operation:core/delete",
       "operation:annotation/addLabels",
@@ -1658,27 +1597,31 @@
   },
   "suite.call-fault-status": {
     "case": "answers a Call that faulted with its problem status and a Reply",
-    "requires": ["basis:call", "operation:core/create"]
+    "requires": ["intrinsic:call", "operation:core/create"]
   },
   "suite.call-formats": {
     "case": "delivers a success as Markdown, JSON Lines or SSE and refuses another format",
-    "requires": ["basis:call", "operation:core/list"]
+    "requires": ["intrinsic:call", "operation:core/list"]
   },
   "suite.call-input": {
     "case": "refuses a Call request it cannot read before anything runs",
-    "requires": ["basis:call", "operation:core/create"]
+    "requires": ["intrinsic:call", "operation:core/create"]
   },
   "suite.call-pages": {
     "case": "pages the one settled result of a Call without running it again",
-    "requires": ["basis:call", "operation:core/list", "operation:core/create"]
+    "requires": [
+      "intrinsic:call",
+      "operation:core/list",
+      "operation:core/create"
+    ]
   },
   "suite.call-replay": {
     "case": "replays a keyed Call whole and refuses its key for other arguments",
-    "requires": ["basis:call", "operation:core/create"]
+    "requires": ["intrinsic:call", "operation:core/create"]
   },
   "suite.call-reply": {
     "case": "replies to a Call with its outcome and transaction",
-    "requires": ["basis:call", "operation:core/create"],
+    "requires": ["intrinsic:call", "operation:core/create"],
     "limits": ["record-bodies"]
   },
   "suite.capabilities": {
@@ -1687,28 +1630,28 @@
   },
   "suite.changes-sse": {
     "case": "resumes the change log over SSE after the last event ID",
-    "requires": ["basis:changes.sse", "basis:call", "operation:core/create"]
+    "requires": [
+      "intrinsic:changes.sse",
+      "intrinsic:call",
+      "operation:core/create"
+    ]
   },
   "suite.changes-transaction": {
     "case": "logs a Call as one transaction framed by its entry and exit",
-    "requires": ["basis:changes", "basis:call", "operation:core/create"]
+    "requires": ["intrinsic:changes", "intrinsic:call", "operation:core/create"]
   },
   "suite.default-markdown": {
-    "case": "defaults to Markdown without Accept and to JSON for a bare wildcard",
+    "case": "defaults to Markdown wherever it offers it, for a bare wildcard too",
     "requires": [],
     "limits": ["absent-accept"]
   },
   "suite.export": {
     "case": "streams a whole backup and the same records in linked segments",
-    "requires": ["basis:export.continuation", "basis:export.history"]
-  },
-  "suite.export-pages": {
-    "case": "pages every record of a backup, its opening and closing included",
-    "requires": ["basis:export.continuation"]
+    "requires": ["intrinsic:export.continuation", "intrinsic:export.history"]
   },
   "suite.export-snapshot": {
     "case": "exports its current state as one counted file and refuses the controls it does not offer",
-    "requires": ["basis:export"]
+    "requires": ["intrinsic:export"]
   },
   "suite.format-control": {
     "case": "chooses a representation by its format parameter over Accept",
@@ -1718,18 +1661,18 @@
   "suite.group-count": {
     "case": "counts matches by a scalar field, missing and null together",
     "requires": [
-      "basis:call",
+      "intrinsic:call",
       "operation:stdlib/groupCount",
       "operation:core/create"
     ]
   },
   "suite.import": {
     "case": "imports its own backup by conflict policy and refuses a malformed one",
-    "requires": ["basis:import"]
+    "requires": ["intrinsic:import"]
   },
   "suite.import-history": {
     "case": "restores a history file it already holds without writing a revision",
-    "requires": ["basis:import.history"]
+    "requires": ["intrinsic:import.history"]
   },
   "suite.index-pages": {
     "case": "pages its indexes through absolute links, in the format each page was read",
@@ -1738,8 +1681,8 @@
   "suite.issue-workflow": {
     "case": "claims the ready issue for one actor, and frees what it blocks by closing it",
     "requires": [
-      "basis:call",
-      "basis:show",
+      "intrinsic:call",
+      "intrinsic:show",
       "operation:core/create",
       "operation:issue/addDependency",
       "operation:issue/listReadyWork",
@@ -1750,32 +1693,23 @@
   },
   "suite.list-pages": {
     "case": "pages a List up to its limit",
-    "requires": ["basis:list"],
+    "requires": ["intrinsic:list"],
     "limits": ["read-receipts"]
   },
   "suite.list-predicates": {
     "case": "narrows a List by type and body field before it is windowed",
-    "requires": ["basis:list"],
+    "requires": ["intrinsic:list"],
     "limits": ["read-receipts"]
   },
   "suite.list-window": {
-    "case": "lists its resources once each in ID order, a window at a time",
-    "requires": ["basis:list"]
-  },
-  "suite.log-pages": {
-    "case": "pages a resource history and the change log",
-    "requires": [
-      "basis:revisions",
-      "basis:changes",
-      "basis:call",
-      "operation:core/delete"
-    ]
+    "case": "lists its resources once each in ID order, the first so many on request",
+    "requires": ["intrinsic:list"]
   },
   "suite.memory-links": {
     "case": "remembers by key and replaces a memory once",
     "requires": [
-      "basis:call",
-      "basis:show",
+      "intrinsic:call",
+      "intrinsic:show",
       "operation:core/create",
       "operation:memory/remember",
       "operation:memory/supersedeMemory",
@@ -1784,8 +1718,7 @@
   },
   "suite.method-allow": {
     "case": "answers a method its route does not take with the methods it does",
-    "requires": [],
-    "rule": "protocol.lumen.md:238"
+    "requires": []
   },
   "suite.operations-index": {
     "case": "indexes exactly the operations its profile records, as JSON and JSON Lines",
@@ -1794,7 +1727,7 @@
   "suite.preflight": {
     "case": "answers a CORS preflight before authorization",
     "requires": [],
-    "rule": "protocol.lumen.md:441"
+    "rule": "protocol.lumen.md:897"
   },
   "suite.problem-shape": {
     "case": "answers a missing resource with a problem document",
@@ -1803,7 +1736,7 @@
   "suite.query": {
     "case": "queries, counts and refuses a malformed query expression",
     "requires": [
-      "basis:call",
+      "intrinsic:call",
       "operation:stdlib/query",
       "operation:stdlib/count",
       "operation:core/create"
@@ -1815,14 +1748,18 @@
   },
   "suite.revisions": {
     "case": "pages a resource history and pins a read to a revision",
-    "requires": ["basis:revisions", "basis:call", "operation:core/update"]
+    "requires": [
+      "intrinsic:revisions",
+      "intrinsic:call",
+      "operation:core/update"
+    ]
   },
   "suite.root-descriptor": {
-    "case": "serves an anonymous JSON descriptor at the scope URL linking its capabilities and any change log",
+    "case": "serves everyone one JSON descriptor at the scope URL, without links",
     "requires": []
   },
   "suite.root-overview": {
-    "case": "serves a Markdown overview that links its capabilities and indexes",
+    "case": "serves its descriptor as Markdown front matter and nothing it was not told",
     "requires": []
   },
   "suite.service-metadata": {
@@ -1836,10 +1773,10 @@
   "suite.tombstone": {
     "case": "previews a delete, then retires the resource to a tombstone outside the live list",
     "requires": [
-      "basis:call",
+      "intrinsic:call",
       "operation:core/delete",
-      "basis:revisions",
-      "basis:list"
+      "intrinsic:revisions",
+      "intrinsic:list"
     ]
   },
   "suite.types-index": {
@@ -1850,7 +1787,7 @@
     "case": "refuses a revision guard before dispatch at an unversioned scope",
     "requires": [
       "scope.revisionModel=unversioned",
-      "basis:call",
+      "intrinsic:call",
       "operation:core/update"
     ],
     "limits": ["record-bodies"]
@@ -1862,7 +1799,7 @@
   "suite.update-guard": {
     "case": "guards an update by revision and merges an edit",
     "requires": [
-      "basis:call",
+      "intrinsic:call",
       "operation:core/update",
       "scope.revisionModel=versioned"
     ]
@@ -1884,21 +1821,29 @@
   },
   "suite.call-arguments": {
     "case": "refuses arguments no parameter names and provenance only the service may state",
-    "requires": ["basis:call", "operation:core/list", "operation:stdlib/query"]
+    "requires": [
+      "intrinsic:call",
+      "operation:core/list",
+      "operation:stdlib/query"
+    ]
   },
   "suite.list-bounds": {
     "case": "sorts before it cuts a list and refuses a limit past the one it publishes",
-    "requires": ["basis:call", "operation:core/list", "operation:core/create"]
+    "requires": [
+      "intrinsic:call",
+      "operation:core/list",
+      "operation:core/create"
+    ]
   },
   "suite.operation-descriptors": {
     "case": "serves each installed operation at its own ID as its index lists it",
-    "requires": ["basis:operations"]
+    "requires": ["intrinsic:operations"]
   },
   "suite.query-bounds": {
     "case": "answers a composed query without writing and names why it refuses one",
     "requires": [
-      "basis:call",
-      "basis:export",
+      "intrinsic:call",
+      "intrinsic:export",
       "operation:stdlib/query",
       "operation:stdlib/search",
       "operation:stdlib/graph",
@@ -1908,7 +1853,7 @@
   "suite.search-hits": {
     "case": "ranks search hits and cuts them at the caller's limit",
     "requires": [
-      "basis:call",
+      "intrinsic:call",
       "operation:stdlib/search",
       "operation:core/create"
     ]
@@ -1916,24 +1861,33 @@
   "suite.write-refusals": {
     "case": "refuses a write whose guard fails or whose target is not this scope's own",
     "requires": [
-      "basis:call",
+      "intrinsic:call",
       "operation:core/update",
       "operation:core/delete"
     ],
     "limits": ["record-bodies"]
   },
   "suite.bound-operations": {
-    "case": "refuses a Call of an operation bound to its own route",
-    "requires": ["basis:call"]
+    "case": "takes no method at the Call of an operation bound to its own route",
+    "requires": ["intrinsic:call"]
+  },
+  "suite.empty-allow": {
+    "case": "names no method for an address whose Call takes none",
+    "requires": ["intrinsic:call"],
+    "limits": ["empty-headers"]
   },
   "suite.round-trip": {
     "case": "returns a nested body exactly as it was created, under an ID it chose",
-    "requires": ["basis:call", "operation:core/create"],
+    "requires": ["intrinsic:call", "operation:core/create"],
     "limits": ["record-bodies"]
+  },
+  "suite.import-annotations": {
+    "case": "imports a file alike with and without annotations on its framing",
+    "requires": ["intrinsic:import", "intrinsic:export"]
   },
   "suite.import-refusals": {
     "case": "refuses an import file whose framing or media type is wrong",
-    "requires": ["basis:import", "basis:export"]
+    "requires": ["intrinsic:import", "intrinsic:export"]
   },
   "graph-scope.offers-safe-operations-alone": {
     "file": "test/unit/graph-scope.test.ts",
@@ -1968,11 +1922,6 @@
   "graph-scope.walks-cycle": {
     "file": "test/unit/graph-scope-writes.test.ts",
     "test": "a writable graph scope on SQLite > walks edges both ways through a cycle, reading each node once",
-    "implementations": ["graph"]
-  },
-  "graph-scope.refuses-unsaved-key": {
-    "file": "test/unit/graph-scope-writes.test.ts",
-    "test": "what a graph scope offers > refuses a key and a paged Call when the graph keeps no replies",
     "implementations": ["graph"]
   },
   "graph-scope.derives-authority": {
@@ -2063,5 +2012,632 @@
     "file": "test/unit/restore.test.ts",
     "test": "restoring current state in {name} > refuses a file that holds one identity twice, whatever the policy",
     "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "suite.version": {
+    "case": "serves the contract a request names and refuses any other",
+    "requires": []
+  },
+  "suite.request-metadata": {
+    "case": "reads service metadata from one JSON header and refuses it malformed",
+    "requires": []
+  },
+  "suite.target-paths": {
+    "case": "reads a target one raw segment at a time and refuses what no ID holds",
+    "requires": []
+  },
+  "suite.get-call": {
+    "case": "answers a safe Call by GET with its Outcome, and no other Call",
+    "requires": [
+      "intrinsic:call",
+      "operation:core/create",
+      "operation:core/list",
+      "operation:stdlib/count"
+    ],
+    "limits": ["record-bodies"]
+  },
+  "suite.list-values": {
+    "case": "compares a List predicate with a JSON scalar or bare text, exactly",
+    "requires": ["intrinsic:list", "intrinsic:call", "operation:core/create"],
+    "limits": ["record-bodies"]
+  },
+  "suite.local-scope": {
+    "case": "reads a reference that spells out the scope's own URL as one to this scope",
+    "requires": ["intrinsic:call", "operation:core/show"]
+  },
+  "suite.changes-epoch": {
+    "case": "names the epoch of its change log and refuses a checkpoint from another",
+    "requires": ["intrinsic:changes"]
+  },
+  "suite.import-segments": {
+    "case": "takes a backup in segments, each once however often it is sent",
+    "requires": ["intrinsic:import.segmented", "intrinsic:export"]
+  },
+  "suite.caching": {
+    "case": "says what may be kept, and refuses to validate a stream",
+    "requires": ["intrinsic:export"]
+  },
+  "http.describes-itself-alike-to-every": {
+    "file": "test/unit/http.test.ts",
+    "test": "discovery > describes itself alike to every caller, and links nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.lists-first-so-many": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > lists the first so many current resources, or all, in each format",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.reads-whole-path-ahead-of-fence": {
+    "file": "test/unit/http.test.ts",
+    "test": "routing a request > reads the whole path ahead of the fence as one ID",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "markdown.gives-back-any-resource-given": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > gives back any resource it was given, whatever its names and body",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.keeps-envelope-under-control-mapping": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > puts a resource's body members on top and its envelope under the control mapping",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "markdown.tells-body-left-out": {
+    "file": "test/unit/markdown.test.ts",
+    "test": "the Markdown view of a body > tells a body left out from one that is no record",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.follows-ancestry-and-ad-hoc-path": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "resolving a type name > follows declared ancestry, and only the path of an ad hoc name",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "storage.lists-every-current-resource-once": {
+    "file": "test/unit/storage.test.ts",
+    "test": "TypeGraph {name} BDP storage > lists every current resource once in UTF-8 byte order, or the first of them",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "graph-scope.refuses-unsaved-key": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > refuses a key when the graph keeps no replies, and pages a safe Call from memory",
+    "implementations": ["graph"]
+  },
+  "core-writes.keeps-ad-hoc-name": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > keeps the name without an authority, and arbitrary keys below the top",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.adopts-ad-hoc-by-name": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > is adopted by an installed type only by name, whole or not at all",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-ad-hoc-fence": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > refuses a key that is a fence and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-ad-hoc-revision": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > refuses a key that names a revision and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-ad-hoc-separator": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > refuses a key with a separator and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-ad-hoc-empty": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > refuses an empty key and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.refuses-ad-hoc-array": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a write of an ad hoc type > refuses an array and keeps nothing",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-number": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for a number spelled apart or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-set": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for a set in another order or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-other-set": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for another set or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-array": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for an array in another order or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-open": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for open JSON in another order or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-scope": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for a null scope or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-pin": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for a pin or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "computed.creator-one": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > names the creator from one principal",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.creator-twice": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > names the creator from one principal asserted twice",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.creator-two": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > names the creator from no pick of two principals",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "computed.creator-evidence": {
+    "file": "test/unit/computed-properties.test.ts",
+    "test": "computed properties in {name} > names the creator only from evidence",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "package-installation.union-ref-link": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a union of a reference and a link",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-link-ref": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a union of a link and a reference",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-nested": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a union of a nested reference and link",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-families": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a union of links of two families",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-any": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a union of a reference and any value",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-tagged": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > accepts a union of alternatives a required tag tells apart",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-same": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > accepts a union of one link twice",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.union-record": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > accepts a union of a reference and a link held as a record",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.digests-one-installation": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > gives one installation one digest, and any change another",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.refuses-unimplemented-operation": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses an operation nothing implements",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "changes-stream.ends-short-when-log-replaced": {
+    "file": "test/unit/changes-stream.test.ts",
+    "test": "the change log over a stubbed store > ends the body short when the log is replaced under it",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "http.expands-references": {
+    "file": "test/unit/http.test.ts",
+    "test": "reading > expands the references a selection names, one hop and in place",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.json-equality": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches JSON equality",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.order-across-kinds": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches no order across kinds",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.missing-inequality": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches no missing value by inequality, and one of another kind",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.through-scalar": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches nothing through a scalar",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.present-null": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches presence of null",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.text-in-object": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches no text in an object",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.substring": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches a substring",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.regex": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches a regex over the whole text",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.regex-part": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches no part of a text by a regex",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.glob": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches a whole-text glob",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.exact-type": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches an exact type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.ad-hoc-type": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches an ad hoc type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.code-point-order": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > matches string order by code point",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.refuses-open-glob": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "a filter > refuses a glob that ends in a backslash before reading anything",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.path-empty": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "reads no condition or sort key over the path []",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.path-unknown": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "reads no condition or sort key over the path [\"title\"]",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-language.path-case": {
+    "file": "test/unit/query-language.test.ts",
+    "test": "reads no condition or sort key over the path [\"Body\",\"n\"]",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "pattern.agrees-with-native-engine": {
+    "file": "test/unit/pattern.test.ts",
+    "test": "linear-time patterns > agrees with the native engine on generated patterns",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "pattern.anchors-are-literal": {
+    "file": "test/unit/pattern.test.ts",
+    "test": "linear-time patterns > matches the whole text of ^cat$ against \"^cat$\"",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "pattern.one-scalar": {
+    "file": "test/unit/pattern.test.ts",
+    "test": "linear-time patterns > globs ? against 😀",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "query-arguments.decodes-once": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > reads ?target=x%2F%252D%40r+1%2B%40a%252B&label=x%40r+1%2B&tag=a+b&tag=a%2Bb&tag=a%20b",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.applies-default": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > reads ?target=issues%2F17",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.refuses-empty-revision": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > refuses ?target=a@",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.refuses-remote-prefix": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > refuses ?target=%2F%2Fremote%2Fa",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.refuses-fence": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > refuses ?target=a%2F-",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.keeps-sensitive-out": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > keeps a sensitive argument out of every URL and takes it in a POST",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.reflects-marker": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > reflects the marker, and refuses one that is no Boolean",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.no-get-for-guarded": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > has no GET for guarded, and says so",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.no-get-for-shaped": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > has no GET for shaped, and says so",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.no-get-for-unsafe": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > has no GET for unsafe, and says so",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "wire-regressions.reference-with-at": {
+    "file": "test/unit/wire-regressions.test.ts",
+    "test": "a reference on the wire > names no resource \"a@b\"",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "wire-regressions.reference-with-fence": {
+    "file": "test/unit/wire-regressions.test.ts",
+    "test": "a reference on the wire > names no resource \"a/-/b\"",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "wire-regressions.reference-elsewhere": {
+    "file": "test/unit/wire-regressions.test.ts",
+    "test": "a reference on the wire > holds any other path, any revision and any absolute URI",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "import-transfer.trace": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "ImportTransfer {name} HTTP conformance > matches an upload with retries and restarts",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "import-transfer.concurrent-first": {
+    "file": "test/unit/tla-conformance.test.ts",
+    "test": "ImportTransfer {name} HTTP conformance > gives two identical first requests one reply",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "import-segments.expires-all": {
+    "file": "test/unit/import-segments.test.ts",
+    "test": "an upload to {name} > expires with every other of its age, however many there are",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "import-segments.bounds-one-request": {
+    "file": "test/unit/import-segments.test.ts",
+    "test": "the records one request may hold > bounds a whole file and a segment, but not the file its segments make",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "suite.invoke-itself": {
+    "case": "forwards nothing through the Call of Invoke itself",
+    "requires": [
+      "intrinsic:call",
+      "operation:core/invoke",
+      "operation:core/create"
+    ],
+    "limits": ["record-bodies"]
+  },
+  "package-installation.binds-core-routes-by-authority": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > binds Core's own routes by authority, so a namesake stays callable",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "suite.unpaged-collections": {
+    "case": "refuses a page of the reads that continue by their own position",
+    "requires": ["intrinsic:revisions", "intrinsic:changes", "intrinsic:export"]
+  },
+  "graph-scope.refuses-alias": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > refuses a Core Alias, which it has no way to keep",
+    "implementations": ["graph"]
+  },
+  "core-writes.reads-own-scope-as-local": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a managed relationship > stores a reference that spells out this scope as one that does not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "core-writes.equal-alternative-set": {
+    "file": "test/unit/core-writes.test.ts",
+    "test": "a state equal under its schema > holds for a set in one alternative or not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.keeps-unknown-annotations": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > serves annotations it does not know as they were written",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.serves-declared-effects": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > serves the effects an operation declares, and none it does not",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.safe-not-idempotent": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a safe operation that is not idempotent",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.cli-paths": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses CLI paths only the service computes",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.cli-hints": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses CLI hints that are no mapping",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.misplaced-policy": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a relationship policy on a bead type",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "package-installation.misplaced-registration": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a write registered on a property",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "schema-values.set-any-order": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "a value written as one alternative of a union > equals the same set in any order, however deep the alternative",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "schema-values.own-scope-one-spelling": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "a value written as one alternative of a union > spells every reference to its own scope one way, and no other",
+    "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   }
 }

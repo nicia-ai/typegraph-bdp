@@ -4,6 +4,7 @@ import { asNodeId } from "@nicia-ai/typegraph";
 import { z } from "zod";
 
 import { type Fault, type Resource, resourceSchema } from "../../contracts.ts";
+import { epochSchema } from "../../contracts/transfer.ts";
 import { toJson } from "../../domain/json.ts";
 import type { Descriptor } from "../../domain/packages/descriptors.ts";
 import type { Installation } from "../../engine/installation.ts";
@@ -56,6 +57,7 @@ export async function openScope(
       {
         key: randomUUID(),
         scope: randomUUID(),
+        epoch: epochSchema.parse(randomUUID()),
         ordinal: 0,
         catalog: catalog.digest,
         definitions: JSON.stringify(installed),

@@ -1,19 +1,21 @@
 import { z } from "zod";
 
-const pageMaximum = 200;
 // Identifier and type lengths count UTF-16 code units. Storage indexes an id by
 // its UTF-8 bytes in hex, at most 6 characters a code unit, which keeps every
 // index entry under PostgreSQL's 2704-byte B-tree limit.
 export const LIMITS = {
-  pageDefault: pageMaximum,
-  pageMaximum,
+  pageMaximum: 200,
   requestBodyBytes: 1024 * 1024,
   importBodyBytes: 32 * 1024 * 1024,
+  // One record with its escapes. A Durable Object row holds 2 MB in all.
+  recordBytes: 1_900_000,
   jsonDepth: 128,
   idLength: 256,
   typeLength: 256,
   revisionLength: 256,
   resultMaximum: 1000,
+  importRecords: 100_000,
+  importTransferBytes: 128 * 1024 * 1024,
   graphDepthMaximum: 32,
   graphNodesMaximum: 1000,
   graphEdgesMaximum: 5000,
@@ -22,6 +24,7 @@ export const LIMITS = {
 export const HTTP_STATUS = {
   OK: 200,
   CREATED: 201,
+  ACCEPTED: 202,
   NO_CONTENT: 204,
   NOT_MODIFIED: 304,
   BAD_REQUEST: 400,
@@ -35,6 +38,7 @@ export const HTTP_STATUS = {
   PRECONDITION_FAILED: 412,
   CONTENT_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
+  UNPROCESSABLE_CONTENT: 422,
   TOO_MANY_REQUESTS: 429,
   INTERNAL_SERVER_ERROR: 500,
   NOT_IMPLEMENTED: 501,
@@ -42,9 +46,8 @@ export const HTTP_STATUS = {
   SERVICE_UNAVAILABLE: 503,
 } as const;
 
-// The BDP release this provider implements.
 // The wire contract a scope serves, which clients select by exact match.
-export const PROTOCOL_VERSION = "0.2.3-rc.7.0";
+export const PROTOCOL_VERSION = "0.2.3-rc.8.1.1";
 // The version of the Set 1 packages that contract installs.
 export const SET1_VERSION = "0.2.3";
 
@@ -84,24 +87,23 @@ export const absoluteUriSchema = z
   .refine((value) => URL.canParse(value), "Expected an absolute URI");
 export const timestampSchema = z.iso.datetime({ offset: true });
 
+// One decoded segment of an ID, and one declared property name. `@` is kept for
+// pins, `-` for the service's own routes.
+const NAME_SEGMENT = /^(?:[^./@-]|[^./@][^/@]|[.][^./@]|[^/@]{3,})$/su;
+export const isNameSegment = (text: string): boolean =>
+  text.isWellFormed() && NAME_SEGMENT.test(text);
+
+export const nameSegmentSchema = z
+  .string()
+  .refine(isNameSegment, "Expected a name segment");
+
+const isResourcePath = (text: string): boolean =>
+  text.split("/").every(isNameSegment);
 export const resourceIdSchema = z
   .string()
   .min(1)
   .max(LIMITS.idLength)
-  .refine(
-    (value) =>
-      value.isWellFormed() &&
-      value
-        .split("/")
-        .every(
-          (segment) =>
-            segment !== "" &&
-            segment !== "." &&
-            segment !== ".." &&
-            !/[\\\p{Cc}]/u.test(segment),
-        ),
-    "Expected a resource identifier",
-  )
+  .refine(isResourcePath, "Expected a resource identifier")
   .brand<"ResourceId">();
 export type ResourceId = z.infer<typeof resourceIdSchema>;
 
@@ -121,10 +123,6 @@ export const pageLimitSchema = z
   .max(LIMITS.pageMaximum)
   .brand<"PageLimit">();
 export type PageLimit = z.infer<typeof pageLimitSchema>;
-export const defaultPageLimit: PageLimit = pageLimitSchema.parse(
-  LIMITS.pageDefault,
-);
-
 // An absent or null scope names the current store. Under "uri" the id is
 // itself an absolute URI.
 const scopeSchema = z.union([absoluteUriSchema, z.literal("uri"), z.null()]);
@@ -135,8 +133,11 @@ export const resourceRefSchema = z
     rev: tokenSchema.optional(),
   })
   .refine(
-    (ref) => ref.scope !== "uri" || absoluteUriSchema.safeParse(ref.id).success,
-    { path: ["id"], error: "A URI-scoped id must be an absolute URI" },
+    ({ scope, id }) =>
+      scope === "uri" ?
+        absoluteUriSchema.safeParse(id).success
+      : isResourcePath(id),
+    { path: ["id"], error: "Expected an ID its scope can hold" },
   )
   .readonly();
 export type ResourceRef = z.infer<typeof resourceRefSchema>;
@@ -162,12 +163,23 @@ export type CallerProvenance = z.infer<typeof callerProvenanceSchema>;
 
 const INCEPTIONS = ["create", "import", "revive", "unknown"] as const;
 export type Inception = (typeof INCEPTIONS)[number];
-const provenanceSchema = z
+// What the write that began this period of existence recorded about itself.
+const creationSchema = z
+  .strictObject({
+    principals: z.array(principalSchema).readonly(),
+    committedAt: timestampSchema.optional(),
+    message: z.string().optional(),
+    metadata: metadataSchema.optional(),
+  })
+  .readonly();
+export type CreationEvidence = z.infer<typeof creationSchema>;
+export const provenanceSchema = z
   .strictObject({
     principals: z.array(principalSchema).readonly(),
     inception: z.enum(INCEPTIONS),
     committedAt: timestampSchema,
     previousRevision: tokenSchema.optional(),
+    creation: creationSchema.optional(),
     message: z.string().optional(),
     metadata: metadataSchema.optional(),
   })
@@ -195,6 +207,12 @@ const resourceObject = z.strictObject({
   current: z.boolean().optional(),
   transaction: tokenSchema.optional(),
 });
+
+// What a resource's envelope can hold, which is where every field path starts.
+export const RESOURCE_FIELDS: ReadonlySet<string> = new Set([
+  ...Object.keys(resourceObject.shape),
+  "retired",
+]);
 
 const liveResourceSchema = resourceObject
   .extend({ retired: z.literal(false).optional() })
@@ -276,7 +294,10 @@ const FAULT_CODES = [
   "capability-not-supported",
   "temporarily-unavailable",
   "not-acceptable",
+  "unsupported-version",
+  "method-not-allowed",
   "committed-result-unavailable",
+  "outcome-unknown",
   "upstream-failure",
 ] as const;
 
@@ -294,6 +315,8 @@ export const faultSchema = z
     code: z.enum(FAULT_CODES),
     detail: z.string().optional(),
     stdlibReason: z.enum(STDLIB_REASONS).optional(),
+    // The one-based position of the import record at fault.
+    offendingRecord: z.int().positive().optional(),
   })
   .readonly();
 export type Fault = z.infer<typeof faultSchema>;

@@ -166,8 +166,10 @@ function emitBuiltIn(
       return REFERENCE;
     case "array":
     case "sequence":
-    case "stream":
       return { type: "array", items: element() };
+    // A stream may never end, so no JSON value is the whole of one.
+    case "stream":
+      return { not: {}, "x-bdp-stream": true };
     case "set":
       return { type: "array", items: element(), uniqueItems: true };
     default:

@@ -1,7 +1,7 @@
 import type { Fault } from "../contracts.ts";
+import { malformed } from "../domain/fault.ts";
 import { AppError } from "../errors.ts";
 import { err, ok, type Result } from "../result.ts";
-import { malformed } from "./query.ts";
 
 // Request bodies are read here and nowhere else, so every body the handler
 // reads, on any runtime, is held to a limit.
@@ -52,14 +52,4 @@ export async function readText(
     await reader.cancel().catch(() => undefined);
     return malformed("The request body is not complete UTF-8");
   }
-}
-
-// The records of a JSON Lines body. Every one of them ends in a line feed.
-export function linesOf(text: string): Result<ReadonlyArray<string>, Fault> {
-  if (text === "") return ok([]);
-  if (!text.endsWith("\n"))
-    return malformed("The last line does not end in a line feed");
-  const lines = text.slice(0, -1).split("\n");
-  const blank = lines.findIndex((line) => line.trim() === "");
-  return blank < 0 ? ok(lines) : malformed(`Line ${blank + 1} is blank`);
 }

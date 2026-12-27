@@ -16,13 +16,12 @@ import { bodyOf, jsonRequest, linesOf, nextOf } from "./http-fixture.ts";
 import type { StorageEngine } from "./storage-engines.ts";
 import { expectExtends } from "./tla-model.ts";
 
-const ids = ["a", "b", "c"] as const;
-type TraceId = (typeof ids)[number];
+type TraceId = "a" | "b" | "c";
 type Body = 0 | 1 | 2;
 type Row = Readonly<{ kind: string; id: string; body: Body; at: number }>;
 
-// `resume` continues the last window any read left open, at that window's own
-// cursor whatever read asks.
+// `resume` continues with the cursor the last part any read left open gave,
+// whatever read asks. `follow` follows its link, when it was one.
 export type PageRead =
   | Readonly<{
       kind: "revisions";
@@ -36,20 +35,21 @@ export type PageRead =
       limit: number;
       resume?: boolean;
     }>
-  | Readonly<{ kind: "list"; after?: TraceId; limit: number }>
+  | Readonly<{ kind: "list"; limit: number }>
+  | Readonly<{ kind: "follow" }>
   | Readonly<{ kind: "changes"; after: number; limit: number }>;
 export type PageCommand =
   PageRead | Readonly<{ kind: "write"; id: TraceId; body: Body }>;
 
 const baseUrl = "https://pagination.example.test/scope/";
 const traceType = "pagination-trace";
-const bodySchema = z.union([z.literal(1), z.literal(2)]);
+const bodySchema = z.object({ state: z.union([z.literal(1), z.literal(2)]) });
 const blankRequest = { read: "", of: "", limit: 0, resume: false, after: 0 };
 const blankReply = { code: "", items: [], next: false, cut: 0, count: 0 };
 
 function bodyIn(resource: Resource): Body {
   expect(resource.type).toBe(traceType);
-  return isLive(resource) ? bodySchema.parse(resource.body) : 0;
+  return isLive(resource) ? bodySchema.parse(resource.body).state : 0;
 }
 
 function rowOf(event: ChangeEvent): Row {
@@ -76,47 +76,65 @@ function rowOf(event: ChangeEvent): Row {
 
 type PageRequest = Readonly<{
   action: string;
-  params: unknown[];
-  request: typeof blankRequest;
+  params?: unknown[];
+  request: Readonly<typeof blankRequest>;
   path: string;
 }>;
 
+// What the last part of any read left to continue with.
+type Continuation =
+  | Readonly<{ kind: "cursor"; after: string }>
+  | Readonly<{ kind: "link"; url: string; limit: number }>;
+
 function pageRequest(
   command: PageRead,
-  cursor: string | undefined,
-): PageRequest {
+  held: Readonly<{ last: Continuation | undefined; epoch: string }>,
+): PageRequest | undefined {
+  const { last, epoch } = held;
+  if (command.kind === "follow")
+    return last?.kind === "link" ?
+        {
+          action: "Follow",
+          request: {
+            ...blankRequest,
+            read: "list",
+            limit: last.limit,
+            resume: true,
+          },
+          path: last.url,
+        }
+      : undefined;
   const { kind: read, limit } = command;
-  const query = new URLSearchParams({ limit: String(limit) });
-  const address = (path: string) => `${path}?${query.toString()}`;
   const request = { ...blankRequest, read, limit };
+  const address = (path: string, query: Readonly<Record<string, string>>) =>
+    `${path}?${new URLSearchParams(query).toString()}`;
   switch (command.kind) {
-    case "list": {
-      const after =
-        command.after === undefined ? 0 : ids.indexOf(command.after) + 1;
-      if (command.after !== undefined) query.set("after", command.after);
+    case "list":
       return {
         action: "List",
-        params: [after, limit],
-        request: { ...request, after },
-        path: address("-/list"),
+        params: [limit],
+        request,
+        path: address("-/list", {
+          "bdp-page-size": String(limit),
+          "bdp-format": "page",
+        }),
       };
-    }
     case "changes": {
       const { after } = command;
-      query.set("after", String(after));
       return {
         action: "Changes",
         params: [after, limit],
         request: { ...request, after },
-        path: address("-/changes"),
+        path: address("-/changes", {
+          epoch,
+          after: String(after),
+          limit: String(limit),
+        }),
       };
     }
     case "revisions":
     case "export": {
       const { resume = false } = command;
-      if (resume) query.set("after", cursor ?? "missing-cursor");
-      if (command.kind === "export" && command.file === "history")
-        query.set("history", "true");
       const of = command.kind === "export" ? command.file : command.id;
       return {
         action: command.kind === "export" ? "Export" : "Revisions",
@@ -124,6 +142,13 @@ function pageRequest(
         request: { ...request, of, resume },
         path: address(
           command.kind === "export" ? "-/export" : `${of}/-/revisions`,
+          {
+            limit: String(limit),
+            ...(resume ?
+              { after: last?.kind === "cursor" ? last.after : "missing-cursor" }
+            : {}),
+            ...(of === "history" ? { history: "true" } : {}),
+          },
         ),
       };
     }
@@ -131,6 +156,11 @@ function pageRequest(
       return assertNever(command);
   }
 }
+
+const pageSchema = z.strictObject({
+  items: z.array(resourceSchema),
+  next: z.string().optional(),
+});
 
 const fileLine = z.union([exportBeginSchema, exportEndSchema, resourceSchema]);
 
@@ -169,7 +199,11 @@ export async function tracePages(
   const send = (path: string, init?: RequestInit) =>
     handle(new Request(new URL(path, baseUrl), init));
   let events: ReadonlyArray<ChangeEvent> = [];
-  let cursor: string | undefined;
+  let last: Continuation | undefined;
+  const epoch = requireDefined(
+    (await send("-/changes")).headers.get("bdp-change-epoch") ?? undefined,
+    "The log names no epoch",
+  );
   const trace: Observation[] = [{ state: { log: [], reply: blankReply } }];
 
   function rowFor(resource: Resource): Row {
@@ -199,7 +233,7 @@ export async function tracePages(
           : {
               target: { id },
               type: traceType,
-              body: { kind: "replace", value: body },
+              body: { kind: "replace", value: { state: body } },
               upsert: true,
             },
       }),
@@ -216,7 +250,7 @@ export async function tracePages(
     events = log;
   }
 
-  async function read(command: PageRead, path: string): Promise<object> {
+  async function read({ request, path }: PageRequest): Promise<object> {
     const response = await send(path);
     if (!response.ok) {
       const { code, status } = await bodyOf(response, problemSchema);
@@ -224,34 +258,42 @@ export async function tracePages(
       expect(response.headers.has("link")).toBe(false);
       return { ...blankReply, code };
     }
+    const reply = { ...blankReply, code: "ok" };
+    if (request.read === "changes") {
+      const items = await linesOf(response, changeEventSchema);
+      for (const item of items) expect(item).toEqual(events[item.ordinal - 1]);
+      return { ...reply, items: items.map(rowOf) };
+    }
+    if (request.read === "list") {
+      const { items, next: url } = await bodyOf(response, pageSchema);
+      if (url !== undefined) last = { kind: "link", url, limit: request.limit };
+      return {
+        ...reply,
+        next: url !== undefined,
+        items: items.map(rowFor),
+      };
+    }
     const next = nextOf(response);
     if (next !== undefined)
-      cursor = new URL(next).searchParams.get("after") ?? undefined;
-    const reply = { ...blankReply, code: "ok", next: next !== undefined };
-    switch (command.kind) {
-      case "list": {
-        const items = await bodyOf(response, z.array(resourceSchema));
-        // Installed descriptors follow every trace ID and fill the window.
-        const held = items.filter(({ type }) => type === traceType);
-        return { ...reply, items: held.map(rowFor) };
-      }
-      case "changes": {
-        const items = await linesOf(response, changeEventSchema);
-        for (const event of items)
-          expect(event).toEqual(events[event.ordinal - 1]);
-        return { ...reply, items: items.map(rowOf) };
-      }
-      case "revisions": {
-        const items = await bodyOf(response, z.array(resourceSchema));
-        return { ...reply, items: items.map(rowFor) };
-      }
-      case "export": {
-        const { records, cut, count } = await readSegment(response);
-        return { ...reply, items: records.map(rowFor), cut, count };
-      }
-      default:
-        return assertNever(command);
+      last = {
+        kind: "cursor",
+        after: requireDefined(
+          new URL(next).searchParams.get("after") ?? undefined,
+          "The link holds no cursor",
+        ),
+      };
+    if (request.read === "revisions") {
+      const items = await bodyOf(response, z.array(resourceSchema));
+      return { ...reply, next: next !== undefined, items: items.map(rowFor) };
     }
+    const { records, cut, count } = await readSegment(response);
+    return {
+      ...reply,
+      next: next !== undefined,
+      items: records.map(rowFor),
+      cut,
+      count,
+    };
   }
 
   try {
@@ -265,12 +307,10 @@ export async function tracePages(
         });
         continue;
       }
-      const { path, request, action, params } = pageRequest(command, cursor);
-      trace.push({
-        action,
-        params,
-        state: { request, reply: await read(command, path) },
-      });
+      const asked = pageRequest(command, { last, epoch });
+      if (asked === undefined) continue;
+      const { request, path: _path, ...step } = asked;
+      trace.push({ ...step, state: { request, reply: await read(asked) } });
     }
     return trace;
   } finally {

@@ -6,7 +6,7 @@ like any other scope. To run a single scope, use the [standalone Worker](../READ
 instead.
 
 `src/control-plane/` holds the control plane, and it is the only code that uses Hono. Stores are served by the same
-`openBdpHandler` as every other scope.
+`createBdpHandler` as every other scope.
 
 ## Routes
 
@@ -48,7 +48,7 @@ Use the endpoint as the scope URL in every BDP request. A store keeps its endpoi
 
 ```bash
 curl --fail-with-body -H "Authorization: Bearer $token" "${endpoint}sys/packages/core/create/-/call" \
-  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
+  --json '{"arguments":{"type":"note","body":{"title":"First note"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 curl --fail-with-body -i -H "Authorization: Bearer $token" "${endpoint}demo-1"
 ```
 
@@ -80,7 +80,7 @@ id=$(jq -r .id <<<"$created")
 endpoint=$(jq -r .endpoint <<<"$created")
 token=$(jq -r .token <<<"$created")
 curl --fail-with-body -H "Authorization: Bearer $token" "${endpoint}sys/packages/core/create/-/call" \
-  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
+  --json '{"arguments":{"type":"note","body":{"title":"First note"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 BDP_PROBE_TOKEN=$token node scripts/probe-bdp-core.mjs "$endpoint" demo-1
 ```
 
@@ -95,9 +95,9 @@ pnpm exec wrangler secret put BDP_TOKEN -c wrangler.control-plane.jsonc
 pnpm deploy:control-plane
 ```
 
-The RC7 release is not written to read stores the earlier draft release wrote, and no migration is provided. Delete
-every existing store through the control plane after deploying it, then create new ones; deletion works whether or not
-a store can open. The playground's stores are disposable.
+A release that moves to another BDP contract does not read stores an earlier one wrote, and no migration is provided.
+RC8.1.1 is such a release. Delete every existing store through the control plane after deploying it, then create new
+ones; deletion works whether or not a store can open. The playground's stores are disposable.
 
 The control plane routes a store's requests to its object before authorizing them, because only the object knows
 the store's authentication. A request for a store ID that does not exist therefore reaches an empty object, which

@@ -16,7 +16,7 @@ import {
 } from "../../domain/json.ts";
 import type { Catalog } from "../../domain/packages/catalog.ts";
 import { RELATIONSHIP_TAG } from "../../domain/packages/extension.ts";
-import { typeKey } from "../../domain/packages/relationships.ts";
+import { typeKey } from "../../domain/packages/schemas.ts";
 import { type Occurrence, occurrencesOf } from "../../domain/references.ts";
 import { requireDefined } from "../../result.ts";
 import { DEPENDENCY, ISSUE } from "./types.ts";

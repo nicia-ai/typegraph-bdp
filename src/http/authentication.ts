@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { assertNever } from "../result.ts";
-import { authorizeBearerDigest, bearerDigestSchema } from "./bearer.ts";
+import { authorizeBearer, bearerDigestSchema } from "./bearer.ts";
 import type { BdpHandlerOptions } from "./handler.ts";
 
 // How a deployed scope admits requests. Each mode is handled by an exhaustive
@@ -30,7 +30,7 @@ export function authorizationFor(
     case "unauthenticated":
       return {};
     case "bearer-token":
-      return { authorize: authorizeBearerDigest(access.tokenDigest) };
+      return { authorize: authorizeBearer(access.tokenDigest) };
     default:
       return assertNever(access);
   }

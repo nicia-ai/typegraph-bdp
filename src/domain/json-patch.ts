@@ -1,5 +1,6 @@
 import type { Fault, JsonPatch, JsonValue } from "../contracts.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
+import { refuse } from "./fault.ts";
 import {
   arrayIndex,
   childOf,
@@ -12,9 +13,6 @@ import {
 } from "./json.ts";
 
 // RFC 6902 over one value, all operations or none.
-
-const refuse = (detail: string): Result<never, Fault> =>
-  err({ code: "validation-failed", detail });
 
 type Edit =
   | Readonly<{ kind: "add" | "replace"; value: JsonValue }>
@@ -29,16 +27,19 @@ function editChild(
       key === "-" && edit.kind === "add" ? target.length : arrayIndex(key);
     const end = edit.kind === "add" ? target.length : target.length - 1;
     if (index === undefined || index > end)
-      return refuse("Array index is out of bounds");
+      return refuse("validation-failed", "Array index is out of bounds");
     const copy = [...target];
     if (edit.kind === "remove") copy.splice(index, 1);
     else copy.splice(index, edit.kind === "add" ? 0 : 1, edit.value);
     return ok(copy);
   }
   if (!isJsonObject(target))
-    return refuse("Patch parent must be an object or array");
+    return refuse(
+      "validation-failed",
+      "Patch parent must be an object or array",
+    );
   if (edit.kind !== "add" && !Object.hasOwn(target, key))
-    return refuse("Patch target does not exist");
+    return refuse("validation-failed", "Patch target does not exist");
   if (edit.kind === "remove")
     return ok(
       Object.fromEntries(
@@ -59,11 +60,12 @@ function editAt(
   const [key, ...rest] = path;
   if (key === undefined)
     return edit.kind === "remove" ?
-        refuse("A patch cannot remove the whole value")
+        refuse("validation-failed", "A patch cannot remove the whole value")
       : ok(edit.value);
   if (rest.length === 0) return editChild({ target, key, edit });
   const nested = childOf(target, key);
-  if (nested === undefined) return refuse("Patch parent does not exist");
+  if (nested === undefined)
+    return refuse("validation-failed", "Patch parent does not exist");
   const result = editAt({ target: nested, path: rest, edit });
   return result.ok ?
       editChild({ target, key, edit: { kind: "replace", value: result.value } })
@@ -98,12 +100,17 @@ function applyOperation(
     case "move": {
       const from = decodePointer(operation.from);
       const original = valueAt(target, from);
-      if (original === undefined) return refuse("Patch source does not exist");
+      if (original === undefined)
+        return refuse("validation-failed", "Patch source does not exist");
       const add: Edit = { kind: "add", value: original };
       if (operation.op === "copy") return editAt({ target, path, edit: add });
       const isPrefix = from.every((segment, index) => segment === path[index]);
       if (isPrefix && from.length === path.length) return ok(target);
-      if (isPrefix) return refuse("Cannot move a value into its descendant");
+      if (isPrefix)
+        return refuse(
+          "validation-failed",
+          "Cannot move a value into its descendant",
+        );
       const removed = editAt({ target, path: from, edit: { kind: "remove" } });
       return removed.ok ?
           editAt({ target: removed.value, path, edit: add })

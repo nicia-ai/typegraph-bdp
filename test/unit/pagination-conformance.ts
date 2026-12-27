@@ -19,10 +19,10 @@ import {
 
 const model = tlaModel("Pagination", { MaxWrites: 14, MaxLimit: 9 });
 
-// The trace calls update and delete over HTTP, and continues each window at the
-// cursor in its `next` link.
+// The trace calls update and delete over HTTP, and continues each read with
+// what its last part gave it.
 const storeActions = {
-  list: ["List"],
+  list: ["List", "Follow"],
   revisions: ["Revisions"],
   export: ["Export"],
   changes: ["Changes"],
@@ -59,8 +59,13 @@ const mutations = [
   },
   {
     name: "Continuation",
-    before: "offset == IF resume THEN cursor.offset ELSE 0\n           rows",
-    after: "offset == 0\n           rows",
+    before: "offset == IF resume THEN cursor.offset ELSE 0\n       IN",
+    after: "offset == 0\n       IN",
+  },
+  {
+    name: "Continuation",
+    before: 'Serve(cursor.read, "", cursor.limit, cursor.cut, cursor.offset)',
+    after: 'Serve(cursor.read, "", cursor.limit, Len(log), cursor.offset)',
   },
   {
     name: "Continuation",
@@ -74,7 +79,7 @@ const mutations = [
   },
   {
     name: "Framing",
-    before: 'IF read = "export" /\\ ~resume THEN cut ELSE 0',
+    before: 'IF read = "export" /\\ ~request\'.resume THEN cut ELSE 0',
     after: 'IF read = "export" THEN cut ELSE 0',
   },
   {
@@ -83,20 +88,30 @@ const mutations = [
     after: "IsHead(row, cut)",
   },
   {
-    name: "LiveWalk",
-    before: "SubSeq(Ids, place + 1, Len(Ids))",
-    after: "SubSeq(Ids, 1, Len(Ids))",
+    name: "Walk",
+    before: "ForId(id, cut) # <<>> /\\ Latest(id, cut).body # 0)",
+    after: "ForId(id, cut) # <<>>)",
   },
   {
-    name: "LiveWalk",
-    before: "SubSeq(log, first + 1, Min(first + limit, Len(log)))",
-    after: "SubSeq(log, first + 1, Len(log))",
+    name: "Walk",
+    before: "SelectSeq(Ids, LAMBDA id",
+    after: 'SelectSeq(<<"c", "a", "b">>, LAMBDA id',
+  },
+  {
+    name: "Walk",
+    before: "SubSeq(log, after + 1, Min(after + limit, Len(log)))",
+    after: "SubSeq(log, 1, Min(limit, Len(log)))",
+  },
+  {
+    name: "Walk",
+    before: "IF limit = 0 \\/ after > Len(log) THEN",
+    after: "IF limit = 0 THEN",
   },
 ] as const satisfies ReadonlyArray<Mutation>;
 
 describeModelChecks({
   model,
-  distinct: 1843,
+  distinct: 2227,
   actionMaps: [storeActions],
   mutations,
 });
@@ -129,11 +144,16 @@ const interleaved = [
   { kind: "revisions", id: "a", limit: 1, resume: true },
   { kind: "revisions", id: "b", limit: 2, resume: true },
   { kind: "list", limit: 1 },
-  { kind: "list", after: "a", limit: 5 },
   { kind: "write", id: "c", body: 0 },
-  { kind: "list", after: "b", limit: 5 },
-  { kind: "list", after: "c", limit: 0 },
-  { kind: "changes", after: 20, limit: 5 },
+  { kind: "follow" },
+  { kind: "follow" },
+  { kind: "list", limit: 1 },
+  { kind: "revisions", id: "b", limit: 1, resume: true },
+  { kind: "list", limit: 0 },
+  { kind: "changes", after: 3, limit: 9 },
+  { kind: "write", id: "c", body: 2 },
+  { kind: "follow" },
+  { kind: "changes", after: 24, limit: 5 },
   { kind: "changes", after: 40, limit: 5 },
   { kind: "changes", after: 2, limit: 0 },
   { kind: "export", file: "current", limit: 5 },
@@ -156,10 +176,8 @@ const read: fc.Arbitrary<PageRead> = fc.oneof(
     limit,
     resume,
   }),
-  fc.record(
-    { kind: fc.constant("list" as const), after: id, limit },
-    { requiredKeys: ["kind", "limit"] },
-  ),
+  fc.record({ kind: fc.constant("list" as const), limit }),
+  fc.record({ kind: fc.constant("follow" as const) }),
   fc.record({
     kind: fc.constant("changes" as const),
     after: fc.integer({ min: 0, max: 30 }),

@@ -6,7 +6,11 @@ import { z } from "zod";
 import { openNiciaStore } from "./adapters/nicia.ts";
 import { openSqliteReplies } from "./adapters/nicia/sqlite-replies.ts";
 import { errorMessage, guardLocal, ValidationError } from "./errors.ts";
-import { authorizeBearer, bearerTokenSchema } from "./http/bearer.ts";
+import {
+  authorizeBearer,
+  bearerTokenSchema,
+  digestBearer,
+} from "./http/bearer.ts";
 import { scopeUrlSchema } from "./http/discovery.ts";
 import { createBdpHandler } from "./http/handler.ts";
 import { createNodeServer } from "./node-server.ts";
@@ -229,7 +233,9 @@ async function serve(
     store: provider.store,
     baseUrl,
     ...(about === undefined ? {} : { about }),
-    ...(token === undefined ? {} : { authorize: authorizeBearer(token) }),
+    ...(token === undefined ?
+      {}
+    : { authorize: authorizeBearer(digestBearer(token)) }),
   });
   const server = createNodeServer({ baseUrl: baseUrl.href, handle });
   server.once("listening", () => {

@@ -4,7 +4,7 @@ import type {
   LiveResource,
   Metadata,
 } from "../../contracts.ts";
-import type { TypeRef } from "../../contracts/model.ts";
+import type { DeclaredType } from "../../contracts/model.ts";
 import type { Result } from "../../result.ts";
 import type { ComputedView } from "../computed.ts";
 
@@ -12,12 +12,13 @@ import type { ComputedView } from "../computed.ts";
 // the distribution by whoever hosts it.
 
 // Derives one property of a resource from the store as it now stands. It gets
-// the stored state of the revision being served, which a pin may hold back. A
-// fault refuses the read, so a value that cannot be derived is never omitted.
+// the stored state of the revision being served, which a pin may hold back.
+// Nothing leaves an optional property out, for a resource that has none. A fault
+// refuses the read, so a value that cannot be derived is never just missing.
 export type ComputeProperty = (
   resource: LiveResource,
   view: ComputedView,
-) => Result<JsonValue, Fault>;
+) => Result<JsonValue | undefined, Fault>;
 
 // The computed properties a bead type declares, by its member name and theirs.
 // A refinement inherits them unless it supplies its own.
@@ -63,4 +64,4 @@ export type PackageExtension = Readonly<{
   relationshipTags?: RelationshipTags;
 }>;
 
-export type ResolvedTags = ReadonlyMap<string, TypeRef>;
+export type ResolvedTags = ReadonlyMap<string, DeclaredType>;

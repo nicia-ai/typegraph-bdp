@@ -7,6 +7,7 @@ import {
   localNameSchema,
   type Metadata,
   metadataSchema,
+  nameSegmentSchema,
 } from "../../contracts.ts";
 import { err, ok, type Result } from "../../result.ts";
 import {
@@ -69,6 +70,10 @@ export type Declaration = Readonly<{
   additionalProperties?: Declaration | undefined;
   refines?: string | undefined;
   abstract?: boolean | undefined;
+  // Whether a reference must name a resource of its type argument.
+  enforce?: boolean | undefined;
+  // A JSON Schema where no native spelling keeps the constraint.
+  jsonSchema?: JsonValue | undefined;
   title?: string | undefined;
   body?: string | undefined;
   show?: ReadonlyArray<string> | undefined;
@@ -95,14 +100,19 @@ const declarationSchema: z.ZodType<Declaration> = z.lazy(() =>
       const: jsonValueSchema.optional(),
       anyOf: z.array(declarationSchema).readonly().optional(),
       arms: z.record(z.string(), declarationSchema).readonly().optional(),
-      properties: z.record(z.string(), declarationSchema).readonly().optional(),
+      properties: z
+        .record(nameSegmentSchema, declarationSchema)
+        .readonly()
+        .optional(),
       additionalProperties: declarationSchema.optional(),
       refines: z.string().optional(),
       abstract: z.boolean().optional(),
-      title: localNameSchema.optional(),
-      body: localNameSchema.optional(),
-      show: z.array(localNameSchema).readonly().optional(),
-      list: z.array(localNameSchema).readonly().optional(),
+      enforce: z.boolean().optional(),
+      jsonSchema: z.union([z.boolean(), metadataSchema]).optional(),
+      title: nameSegmentSchema.optional(),
+      body: nameSegmentSchema.optional(),
+      show: z.array(nameSegmentSchema).readonly().optional(),
+      list: z.array(nameSegmentSchema).readonly().optional(),
       optional: z.boolean().optional(),
       default: jsonValueSchema.optional(),
       access: z.enum(["computed", "readonly"]).optional(),
@@ -161,7 +171,6 @@ const operationDeclarationSchema = z
       .optional(),
     creates: z.boolean().optional(),
     limits: declarationSchema.optional(),
-    pure: z.boolean().optional(),
     safe: z.boolean().optional(),
     idempotent: z.boolean().optional(),
     atomic: z.boolean().optional(),

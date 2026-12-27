@@ -6,7 +6,6 @@ import {
   type LiveResource,
   type Resource,
 } from "../../contracts.ts";
-import { compareCodePoints } from "../../domain/compare.ts";
 import { toJsonObject } from "../../domain/json.ts";
 import { isUpstreamFault, UpstreamError } from "../../errors.ts";
 import { err, ok, type Result } from "../../result.ts";
@@ -27,13 +26,15 @@ import {
   pointEnvelope,
   queryEnvelope,
   type ReadContext,
-  RECORD_ID_PREFIX,
   writeEnvelope,
 } from "./wire.ts";
 
 // Brain records as resources, read and written one at a time.
 
-const QUERY_PAGE = 100;
+// The most a page holds when each record comes with its text.
+const QUERY_PAGE = 25;
+// A whole read costs a request a page, and all of it is held in memory.
+const RECORDS_MAXIMUM = 2000;
 const REVIEW_REQUIRED = "review_required";
 // The conflicts that say the record is not in the state it was read in. Nicia
 // may give none for a stale token.
@@ -61,9 +62,10 @@ export class RecordMovedError extends UpstreamError {
 
 export type Records = Readonly<{
   find: (id: string) => Promise<Served | undefined>;
-  after: (
-    input: Readonly<{ after: string; limit: number }>,
-  ) => Promise<ReadonlyArray<LiveResource>>;
+  // The first `limit` in ID order, or all of them.
+  first: (
+    limit?: number,
+  ) => Promise<Result<ReadonlyArray<LiveResource>, Fault>>;
 }>;
 
 function servedRecord(
@@ -102,20 +104,17 @@ export function recordsOf({ send }: BrainClient): Records {
         );
       return servedRecord(record, context);
     },
-    async after({ after, limit }) {
+    async first(limit = Number.POSITIVE_INFINITY) {
       const found: LiveResource[] = [];
-      // A query resumes after a record ID, which `after` need not be. Its
-      // longest prefix that is one comes no later, and what lies between is
-      // dropped here.
-      let from = RECORD_ID_PREFIX.exec(after)?.[0];
-      for (;;) {
+      for (let cursor: string | undefined; ;) {
         const response = await send({
           method: "POST",
           path: "/query",
           body: {
-            include: ["body"],
-            limit: Math.min(QUERY_PAGE, limit),
-            ...(from === undefined ? {} : { after: from }),
+            documents: false,
+            includeBody: true,
+            limit: Math.min(QUERY_PAGE, limit - found.length),
+            ...(cursor === undefined ? {} : { cursor }),
           },
         });
         if (response.status !== HTTP_STATUS.OK)
@@ -123,18 +122,17 @@ export function recordsOf({ send }: BrainClient): Records {
         const { records, nextCursor, ...context } = (
           await read(response, queryEnvelope, "Query")
         ).data;
-        for (const record of records) {
-          if (from !== undefined && compareCodePoints(record.id, from) <= 0)
-            throw new UpstreamError(
-              SERVICE,
-              "Query response was not in record ID order.",
-            );
-          from = record.id;
-          if (compareCodePoints(record.id, after) <= 0) continue;
+        for (const record of records)
           found.push(servedRecord(record, context).resource);
-          if (found.length === limit) return found;
-        }
-        if (nextCursor === undefined || records.length === 0) return found;
+        if (nextCursor === undefined || found.length >= limit) return ok(found);
+        if (nextCursor === cursor)
+          throw new UpstreamError(SERVICE, "Query answered one page twice.");
+        if (found.length >= RECORDS_MAXIMUM)
+          return err({
+            code: "limit-exceeded",
+            detail: `This Brain holds more than ${RECORDS_MAXIMUM} records. Ask for the first with limit`,
+          });
+        cursor = nextCursor;
       }
     },
   };

@@ -1,7 +1,7 @@
 import { type Fault, LIMITS, type Resource } from "../../contracts.ts";
 import type { ImportReport } from "../../contracts/transfer.ts";
 import { planImport } from "../../engine/import.ts";
-import type { Installation } from "../../engine/installation.ts";
+import { type Installation, servedAt } from "../../engine/installation.ts";
 import { type CallHooks, withDescriptors } from "../../engine/run-call.ts";
 import { openWorkspace } from "../../engine/workspace.ts";
 import { AppError } from "../../errors.ts";
@@ -79,7 +79,12 @@ export async function openExport(
   }
   return ok({
     ...(cursor === undefined ?
-      { opening: { cursor: String(cut), changeOrdinal: cut } }
+      {
+        opening: {
+          cursor: String(cut),
+          changes: { epoch: state.epoch, ordinal: cut },
+        },
+      }
     : {}),
     records: records(),
     closing: () => {
@@ -115,7 +120,8 @@ export async function runImport(
     request: ImportRequest;
   }>,
 ): Promise<Result<ImportReport, Fault>> {
-  const { installation, request, hooks } = input;
+  const { request, hooks } = input;
+  const installation = servedAt(input.installation, request.home);
   const { clock, mint, beforeCommit } = hooks;
   const { catalog } = installation;
   const state = checkCatalog(await scopeState(tx), installation);

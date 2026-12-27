@@ -2,7 +2,7 @@
   {
     "package": "model",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
+    "authority": "urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:model",
     "beadSchemas": {
       "LocalName": {
         "$metadata": {
@@ -11,9 +11,27 @@
         "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
         "type": "string"
       },
-      "TypeRef": {
+      "NameSegment": {
+        "$metadata": {
+          "jsonschema": {
+            "pattern": "^([^./@-]|[^./@][^/@]|[.][^./@]|[^/@]{3,})$"
+          }
+        },
+        "pattern": "^([^./@-]|[^./@][^/@]|[.][^./@]|[^/@]{3,})$",
+        "type": "string"
+      },
+      "MemberId": {
         "properties": {
-          "authority": { "type": "Authority", "optional": true },
+          "authority": { "type": "Authority" },
+          "memberName": { "type": "PathString" }
+        }
+      },
+      "TypeTest": {
+        "properties": {
+          "authority": {
+            "anyOf": [{ "type": "Authority" }, { "type": "null" }],
+            "optional": true
+          },
           "type": { "type": "PathString" }
         }
       },
@@ -57,9 +75,10 @@
                 "type": "array",
                 "items": {
                   "properties": {
-                    "name": { "type": "string" },
+                    "name": { "type": "NameSegment" },
                     "type": { "type": "BeadSchema" },
                     "required": { "type": "bool" },
+                    "default": { "type": "any", "optional": true },
                     "access": {
                       "anyOf": [
                         { "const": "computed" },
@@ -73,16 +92,16 @@
                 }
               },
               "open": { "type": "bool" },
-              "title": { "type": "LocalName", "optional": true },
-              "body": { "type": "LocalName", "optional": true },
+              "title": { "type": "NameSegment", "optional": true },
+              "body": { "type": "NameSegment", "optional": true },
               "show": {
                 "type": "array",
-                "items": { "type": "LocalName" },
+                "items": { "type": "NameSegment" },
                 "optional": true
               },
               "list": {
                 "type": "array",
-                "items": { "type": "LocalName" },
+                "items": { "type": "NameSegment" },
                 "optional": true
               }
             }
@@ -130,12 +149,23 @@
               }
             }
           },
+          "type-ref": {
+            "properties": {
+              "id": { "type": "MemberId" },
+              "arguments": {
+                "type": "array",
+                "items": { "type": "BeadSchema" },
+                "optional": true
+              }
+            }
+          },
+          "rep": { "properties": { "body": { "type": "BeadSchema" } } },
           "ref": {
-            "properties": { "to": { "type": "TypeRef", "optional": true } }
+            "properties": { "to": { "type": "MemberId", "optional": true } }
           },
           "link": {
             "properties": {
-              "relationship": { "type": "TypeRef" },
+              "relationship": { "type": "MemberId" },
               "compact": { "type": "bool" }
             }
           },
@@ -232,7 +262,8 @@
           { "const": "json" },
           { "const": "jsonl" },
           { "const": "sse" },
-          { "const": "markdown" }
+          { "const": "markdown" },
+          { "const": "page" }
         ]
       },
       "LocalNode": {
@@ -251,7 +282,7 @@
           },
           "isType": {
             "properties": {
-              "type": { "type": "TypeRef" },
+              "type": { "type": "TypeTest" },
               "match": { "anyOf": [{ "const": "exact" }, { "const": "is-a" }] }
             }
           },
@@ -309,22 +340,31 @@
     },
     "beadTypes": {
       "Bead": { "properties": {} },
-      "BeadType": {
+      "Type": {
         "refines": "PackageMember",
         "properties": {
-          "refines": { "type": "TypeRef", "optional": true },
-          "abstract": { "type": "bool", "optional": true },
-          "bodySchema": { "type": "BeadSchema" },
-          "supertypes": {
-            "type": "array",
-            "items": { "type": "TypeRef" },
-            "access": "computed"
-          }
+          "refines": { "type": "BeadSchema", "optional": true },
+          "bodySchema": { "type": "BeadSchema" }
         }
       },
+      "GraphType": {
+        "refines": "Type",
+        "properties": {
+          "abstract": { "type": "bool", "optional": true },
+          "supertypes": {
+            "type": "array",
+            "items": { "type": "MemberId" },
+            "access": "computed"
+          }
+        },
+        "abstract": true
+      },
+      "BeadType": { "refines": "GraphType", "properties": {} },
+      "RelationshipType": { "refines": "GraphType", "properties": {} },
       "PackageMember": {
         "refines": "Bead",
         "properties": {
+          "definition": { "type": "ResourceRef", "optional": true },
           "packageAuthority": { "type": "Authority", "optional": true },
           "memberName": { "type": "PathString" },
           "about": { "type": "Markdown", "optional": true }
@@ -342,16 +382,23 @@
             ],
             "optional": true
           },
-          "pure": { "type": "bool", "optional": true },
           "safe": { "type": "bool", "optional": true },
           "idempotent": { "type": "bool", "optional": true },
           "idempotency": { "type": "bool", "optional": true },
           "atomic": { "type": "bool", "optional": true }
         }
       },
+      "PackageDefinition": {
+        "refines": "Bead",
+        "properties": {
+          "packageAuthority": { "type": "Authority" },
+          "document": { "type": "Markdown" }
+        }
+      },
       "Package": {
         "refines": "Bead",
         "properties": {
+          "definition": { "type": "ResourceRef" },
           "name": { "type": "LocalName" },
           "version": { "type": "SemVer" },
           "packageAuthority": { "type": "Authority" },
@@ -372,10 +419,10 @@
   {
     "package": "core",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core",
+    "authority": "urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:core",
     "imports": {
       "model": {
-        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
+        "authority": "urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:model",
         "version": "0.2.3"
       }
     },
@@ -478,7 +525,7 @@
           },
           "is-type": {
             "properties": {
-              "type": { "type": "model.TypeRef" },
+              "type": { "type": "model.TypeTest" },
               "match": {
                 "anyOf": [{ "const": "exact" }, { "const": "is-a" }],
                 "optional": true,
@@ -578,12 +625,14 @@
       },
       "DeleteLimits": {
         "properties": {
+          "ifAffected": { "type": "bool", "optional": true },
           "ifRevision": { "type": "bool", "optional": true },
           "precondition": { "type": "bool", "optional": true }
         }
       },
       "DeleteResult": {
         "properties": {
+          "affectedToken": { "type": "string", "optional": true },
           "affected": {
             "type": "array",
             "items": { "type": "ref", "arguments": [{ "type": "any" }] }
@@ -658,6 +707,15 @@
           },
           "committedAt": { "type": "Timestamp" },
           "previousRevision": { "type": "model.Rev", "optional": true },
+          "creation": { "type": "CreationEvidence", "optional": true },
+          "message": { "type": "string", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true }
+        }
+      },
+      "CreationEvidence": {
+        "properties": {
+          "principals": { "type": "array", "items": { "type": "Principal" } },
+          "committedAt": { "type": "Timestamp", "optional": true },
           "message": { "type": "string", "optional": true },
           "metadata": { "type": "model.Metadata", "optional": true }
         }
@@ -697,7 +755,14 @@
             ]
           },
           "detail": { "type": "string", "optional": true },
-          "instance": { "type": "model.AbsoluteUri", "optional": true }
+          "instance": { "type": "model.AbsoluteUri", "optional": true },
+          "partialReport": { "type": "ImportReport", "optional": true },
+          "offendingRecord": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          }
         },
         "additionalProperties": { "type": "any" }
       },
@@ -722,8 +787,11 @@
           { "const": "capability-not-supported" },
           { "const": "temporarily-unavailable" },
           { "const": "not-acceptable" },
+          { "const": "unsupported-version" },
           { "const": "committed-result-unavailable" },
-          { "const": "upstream-failure" }
+          { "const": "upstream-failure" },
+          { "const": "outcome-unknown" },
+          { "const": "method-not-allowed" }
         ]
       },
       "ServiceDescriptor": {
@@ -738,8 +806,7 @@
           },
           "scope": { "type": "model.BdpScope", "optional": true },
           "authentication": { "type": "Authentication", "optional": true },
-          "metadata": { "type": "model.Metadata", "optional": true },
-          "links": { "type": "ServiceLinks" }
+          "metadata": { "type": "model.Metadata", "optional": true }
         }
       },
       "Authentication": {
@@ -799,15 +866,13 @@
           "spec": { "type": "AbsoluteHttpUrl" }
         }
       },
-      "ServiceLinks": {
-        "properties": {
-          "serviceMeta": { "type": "AbsoluteHttpUrl" },
-          "serviceDoc": { "type": "AbsoluteHttpUrl", "optional": true },
-          "changes": { "type": "AbsoluteHttpUrl", "optional": true }
-        }
-      },
       "Cursor": { "type": "string" },
       "Ordinal": { "type": "model.integer" },
+      "Epoch": {
+        "$metadata": { "jsonschema": { "pattern": "^[A-Za-z0-9_-]{1,128}$" } },
+        "pattern": "^[A-Za-z0-9_-]{1,128}$",
+        "type": "string"
+      },
       "ChangeEvent": {
         "anyOf": [
           { "type": "Created" },
@@ -819,6 +884,7 @@
       },
       "ChangeEnvelope": {
         "properties": {
+          "epoch": { "type": "Epoch" },
           "ordinal": { "type": "Ordinal" },
           "at": { "type": "Timestamp" },
           "cause": { "type": "Cause", "optional": true },
@@ -856,6 +922,7 @@
           },
           "patch": {
             "properties": {
+              "base": { "type": "model.Rev" },
               "patch": { "type": "JsonPatch" },
               "provenance": { "type": "Provenance" }
             }
@@ -882,6 +949,7 @@
       "JsonPatch": { "type": "array", "items": { "type": "JsonPatchOp" } },
       "Request": {
         "properties": {
+          "outputFormat": { "type": "model.TransferFormat", "optional": true },
           "arguments": {
             "properties": {},
             "additionalProperties": { "type": "any" }
@@ -975,6 +1043,7 @@
       "CallEnter": {
         "refines": "ChangeEnvelope",
         "properties": {
+          "outputFormat": { "type": "model.TransferFormat" },
           "operation": {
             "type": "ref",
             "arguments": [{ "type": "model.Operation" }]
@@ -984,6 +1053,7 @@
       "CallLeave": {
         "refines": "ChangeEnvelope",
         "properties": {
+          "outputFormat": { "type": "model.TransferFormat" },
           "streamed": { "type": "bool", "optional": true },
           "outcome": {
             "type": "Outcome",
@@ -997,7 +1067,9 @@
           "scope": { "type": "AbsoluteHttpUrl" },
           "cursor": { "type": "Cursor" },
           "history": { "type": "bool", "optional": true },
-          "changeOrdinal": { "type": "Ordinal", "optional": true }
+          "changeEpoch": { "type": "Epoch", "optional": true },
+          "changeOrdinal": { "type": "Ordinal", "optional": true },
+          "metadata": { "type": "model.Metadata", "optional": true }
         }
       },
       "ExportRecord": {
@@ -1010,7 +1082,8 @@
       "ExportEnd": {
         "properties": {
           "kind": { "const": "export-end" },
-          "count": { "type": "model.integer" }
+          "count": { "type": "model.integer" },
+          "metadata": { "type": "model.Metadata", "optional": true }
         }
       },
       "ImportPolicy": {
@@ -1030,6 +1103,22 @@
           },
           "revision": { "type": "model.Rev", "optional": true },
           "reason": { "type": "string" }
+        }
+      },
+      "ImportProgress": {
+        "properties": {
+          "receivedThrough": {
+            "type": "model.integer",
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          },
+          "acceptedThrough": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          },
+          "next": { "type": "model.AbsoluteUri" }
         }
       },
       "ImportReport": {
@@ -1070,13 +1159,19 @@
             "$metadata": { "jsonschema": { "minimum": 0 } },
             "minimum": 0
           },
-          "acceptedThrough": { "type": "Ordinal", "optional": true }
+          "acceptedThrough": {
+            "type": "Ordinal",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 0 } },
+            "minimum": 0
+          }
         }
       },
       "Capabilities": {
         "properties": {
           "scope": { "type": "ScopeCapabilities" },
-          "basis": { "type": "BasisCapabilities" },
+          "intrinsics": { "type": "IntrinsicCapabilities" },
+          "pages": { "type": "PageCapabilities", "optional": true },
           "requestMetadata": {
             "type": "array",
             "items": { "type": "model.ParameterDeclaration" },
@@ -1097,6 +1192,8 @@
           },
           "revisionModel": { "type": "RevisionModel" },
           "idModel": { "type": "IdModel" },
+          "provenance": { "type": "bool" },
+          "adHoc": { "type": "bool", "optional": true },
           "aliases": { "type": "AliasCaps", "optional": true }
         }
       },
@@ -1105,9 +1202,25 @@
           "maxLimit": { "type": "model.integer", "optional": true }
         }
       },
-      "BasisCapabilities": {
+      "PageCapabilities": {
         "properties": {
-          "show": { "properties": {} },
+          "maxPageSize": {
+            "type": "model.integer",
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          },
+          "minLifetimeSeconds": {
+            "type": "model.integer",
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          }
+        }
+      },
+      "IntrinsicCapabilities": {
+        "properties": {
+          "show": {
+            "properties": { "expand": { "type": "bool", "optional": true } }
+          },
           "list": { "type": "ReadLimits" },
           "revisions": { "type": "ReadLimits", "optional": true },
           "changes": {
@@ -1129,7 +1242,29 @@
           "import": {
             "properties": {
               "history": { "type": "bool" },
-              "atomic": { "type": "bool", "optional": true }
+              "atomic": { "type": "bool", "optional": true },
+              "maxRecords": {
+                "type": "model.integer",
+                "optional": true,
+                "$metadata": { "jsonschema": { "minimum": 1 } },
+                "minimum": 1
+              },
+              "maxBytes": {
+                "type": "model.integer",
+                "optional": true,
+                "$metadata": { "jsonschema": { "minimum": 1 } },
+                "minimum": 1
+              },
+              "segmented": {
+                "properties": {
+                  "minLifetimeSeconds": {
+                    "type": "model.integer",
+                    "$metadata": { "jsonschema": { "minimum": 1 } },
+                    "minimum": 1
+                  }
+                },
+                "optional": true
+              }
             },
             "optional": true
           },
@@ -1140,7 +1275,11 @@
     "operations": {
       "show": {
         "parameters": {
-          "target": { "type": "ref", "arguments": [{ "type": "any" }] },
+          "target": {
+            "type": "ref",
+            "arguments": [{ "type": "any" }],
+            "$metadata": { "extern.cli": { "flag": "target", "positional": 0 } }
+          },
           "select": {
             "type": "selector",
             "optional": true,
@@ -1164,6 +1303,15 @@
             "type": "selector",
             "optional": true,
             "$metadata": { "extern.cli": { "flag": "select" } }
+          },
+          "includeSystem": {
+            "type": "bool",
+            "optional": true,
+            "default": false,
+            "$metadata": {
+              "description": "Include visible system resources alongside ordinary resources.",
+              "extern.cli": { "flag": "include-system" }
+            }
           }
         },
         "success": {
@@ -1173,6 +1321,60 @@
         "safe": true,
         "idempotent": true,
         "limits": { "type": "ListLimits" }
+      },
+      "types": {
+        "parameters": {},
+        "success": {
+          "type": "sequence",
+          "items": {
+            "type": "rep",
+            "arguments": [{ "type": "model.GraphType" }]
+          }
+        },
+        "safe": true,
+        "idempotent": true
+      },
+      "operations": {
+        "parameters": {},
+        "success": {
+          "type": "sequence",
+          "items": {
+            "type": "rep",
+            "arguments": [{ "type": "model.Operation" }]
+          }
+        },
+        "safe": true,
+        "idempotent": true
+      },
+      "revisions": {
+        "parameters": {
+          "target": { "type": "unpinned", "arguments": [{ "type": "any" }] },
+          "after": { "type": "Cursor", "optional": true },
+          "limit": { "type": "model.integer", "optional": true }
+        },
+        "success": { "type": "sequence", "items": { "type": "Resource" } },
+        "safe": true,
+        "idempotent": true
+      },
+      "changes": {
+        "parameters": {
+          "epoch": { "type": "Epoch", "optional": true },
+          "after": { "type": "Ordinal", "optional": true },
+          "limit": { "type": "model.integer", "optional": true }
+        },
+        "success": { "type": "stream", "items": { "type": "ChangeEvent" } },
+        "safe": true,
+        "idempotent": true
+      },
+      "invoke": {
+        "parameters": {
+          "target": {
+            "type": "unpinned",
+            "arguments": [{ "type": "model.Operation" }]
+          },
+          "request": { "type": "Request" }
+        },
+        "success": { "type": "Reply" }
       },
       "export": {
         "parameters": { "history": { "type": "bool", "optional": true } },
@@ -1206,7 +1408,11 @@
       },
       "update": {
         "parameters": {
-          "target": { "type": "unpinned", "arguments": [{ "type": "any" }] },
+          "target": {
+            "type": "unpinned",
+            "arguments": [{ "type": "any" }],
+            "$metadata": { "extern.cli": { "flag": "target", "positional": 0 } }
+          },
           "type": {
             "anyOf": [{ "type": "model.PathString" }, { "type": "null" }],
             "optional": true
@@ -1239,7 +1445,11 @@
       },
       "delete": {
         "parameters": {
-          "target": { "type": "unpinned", "arguments": [{ "type": "any" }] },
+          "target": {
+            "type": "unpinned",
+            "arguments": [{ "type": "any" }],
+            "$metadata": { "extern.cli": { "flag": "target", "positional": 0 } }
+          },
           "ifRevision": {
             "type": "model.Rev",
             "optional": true,
@@ -1247,7 +1457,12 @@
           },
           "precondition": { "type": "Filter", "optional": true },
           "cascade": { "type": "bool", "optional": true },
-          "dryRun": { "type": "bool", "optional": true }
+          "ifAffected": { "type": "string", "optional": true },
+          "dryRun": {
+            "type": "bool",
+            "optional": true,
+            "$metadata": { "extern.cli": { "default": true } }
+          }
         },
         "success": { "type": "DeleteResult" },
         "limits": { "type": "DeleteLimits" }
@@ -1257,14 +1472,14 @@
   {
     "package": "stdlib",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:stdlib",
+    "authority": "urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:stdlib",
     "imports": {
       "model": {
-        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model",
+        "authority": "urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:model",
         "version": "0.2.3"
       },
       "core": {
-        "authority": "urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:core",
+        "authority": "urn:bdp:rc7:d28d8d43034e0661cd027cb6e4766da89c0d23d4a86029f7464e1760e6e4a47c:core",
         "version": "0.2.3"
       }
     },

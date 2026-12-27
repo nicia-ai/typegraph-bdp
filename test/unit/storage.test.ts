@@ -6,7 +6,6 @@ import {
   singleWriterTransactions,
 } from "../../src/adapters/typegraph.ts";
 import {
-  LIMITS,
   type PageCursor,
   pageCursorSchema,
   revisionSchema,
@@ -51,27 +50,23 @@ const note = (id: string, body: unknown) => ({
   requestedId: { kind: "exact", value: id },
 });
 
-// Every ID a live walk delivers, read in windows of `limit`.
-async function listed(
+const listed = async (
   store: Required<Pick<BdpStore, "list">>,
-  limit: number,
-): Promise<ReadonlyArray<string>> {
-  const ids: string[] = [];
-  for (;;) {
-    const items = await store.list({
-      after: ids.at(-1) ?? "",
-      limit: limitOf(limit),
-    });
-    ids.push(...items.map((item) => item.id.id));
-    if (items.length === 0) return ids;
-  }
-}
+  limit?: number,
+): Promise<ReadonlyArray<string>> =>
+  success(
+    await store.list({
+      includeSystem: true,
+      ...(limit === undefined ? {} : { limit }),
+    }),
+  ).items.map(({ id }) => id.id);
 
 describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
-  it("lists every current resource once in UTF-8 byte order, whatever the window", async () => {
+  it("lists every current resource once in UTF-8 byte order, or the first of them", async () => {
     const ids = ["b", "\uE000", "\u{10000}", "a", "t~", "sy"];
     await withStore(engine.open(), async (store) => {
-      for (const id of ids) valueOf(await core(store, "create", note(id, id)));
+      for (const id of ids)
+        valueOf(await core(store, "create", note(id, { id })));
       valueOf(await core(store, "create", note("gone", {})));
       valueOf(await core(store, "delete", { target: { id: "gone" } }));
       const inventory = [
@@ -81,8 +76,11 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
         Buffer.compare(Buffer.from(left), Buffer.from(right)),
       );
       expect(inventory.slice(-2)).toStrictEqual(["\uE000", "\u{10000}"]);
-      for (const limit of [1, 7, LIMITS.pageMaximum])
-        expect(await listed(store, limit)).toStrictEqual(inventory);
+      expect(await listed(store)).toStrictEqual(inventory);
+      for (const limit of [1, 7, inventory.length + 1])
+        expect(await listed(store, limit)).toStrictEqual(
+          inventory.slice(0, limit),
+        );
     });
   });
 

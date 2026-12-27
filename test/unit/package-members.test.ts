@@ -4,11 +4,16 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { type JsonValue, metadataSchema } from "../../src/contracts.ts";
-import { beadSchemaSchema, typeRefSchema } from "../../src/contracts/model.ts";
+import {
+  beadSchemaSchema,
+  type MemberId,
+  memberIdSchema,
+  typeOfMember,
+} from "../../src/contracts/model.ts";
 import { compareCodeUnits } from "../../src/domain/compare.ts";
 import { isJsonObject, toJson } from "../../src/domain/json.ts";
 import { MODEL } from "../../src/domain/packages/authorities.ts";
-import { typeKey } from "../../src/domain/packages/relationships.ts";
+import { normalForm, typeKey } from "../../src/domain/packages/schemas.ts";
 import { install, VERSIONED_OFFER } from "../../src/engine/installation.ts";
 import { BUILT_IN_PACKAGES } from "../../src/packages/index.ts";
 import { parseJsonWith } from "../../src/parsing.ts";
@@ -33,9 +38,9 @@ const relationshipsSchema = z.record(
     z.string(),
     z.object({
       abstract: z.boolean().optional(),
-      refines: typeRefSchema,
+      refines: memberIdSchema,
       properties: z.array(metadataSchema),
-      metadata: metadataSchema,
+      metadata: metadataSchema.default({}),
     }),
   ),
 );
@@ -61,8 +66,11 @@ const { catalog } = install({
 });
 const packages = BUILT_IN_PACKAGES.map(({ distribution }) => distribution);
 
+const DEFINITIONS = "sys/definitions/";
 const nameOf = ({ id, body }: Descriptor): string =>
-  z.string().catch(id.id).parse(body["memberName"]);
+  id.id.startsWith(DEFINITIONS) ?
+    DEFINITIONS
+  : z.string().catch(id.id).parse(body["memberName"]);
 
 const oursOf = (authority: string): ReadonlyArray<Descriptor> =>
   catalog.descriptors
@@ -129,6 +137,12 @@ const withBounds = rewriting((property) => {
 });
 
 // Upstream describes parameters but not the members of a result.
+// Which definition a member belongs to stands in its package authority.
+const DEFINITION = "definition";
+const withoutDefinition = rewriting((value) => {
+  const { [DEFINITION]: definition, ...rest } = value;
+  return isJsonObject(definition) && "id" in definition ? rest : value;
+});
 const withoutProse = rewriting(({ about: _about, ...value }) => value);
 
 // Both carry a filter as JSON Schema: upstream whole, this service only its
@@ -143,13 +157,49 @@ const withFilter = rewriting((value) => {
     : value;
 });
 
+// Upstream writes a scalar or an open record in a stored body in place of the
+// type that names it. Model keeps the name, which reads the same.
+const BODY_SCHEMA = "bodySchema";
+const withEffectiveNames = (body: Descriptor["body"]): Descriptor["body"] =>
+  body[BODY_SCHEMA] === undefined ?
+    body
+  : {
+      ...body,
+      [BODY_SCHEMA]: requireDefined(
+        toJson(
+          normalForm(
+            catalog.schemas,
+            beadSchemaSchema.parse(body[BODY_SCHEMA]),
+          ),
+        ),
+        "a schema is JSON",
+      ),
+    };
+
+// Upstream elaborates the shorthand of a definition that this service keeps as
+// it was published, so only what each one says it defines is compared.
+const DOCUMENT_HEADER = /^---\npackage: .*\nversion: .*\nauthority: .*\n/u;
+const headerOf = (document: JsonValue | undefined): string =>
+  requireDefined(
+    DOCUMENT_HEADER.exec(z.string().parse(document))?.[0],
+    "a definition names its package",
+  );
+
 function comparable(descriptor: Descriptor): JsonValue {
-  const { type, authority, body, metadata } = descriptor;
+  const { type, authority, metadata } = descriptor;
+  const body = withEffectiveNames(descriptor.body);
   if (type === "Package")
     return toComparable({
       type,
       authority,
       body: membersByName({ ...body }),
+      metadata,
+    });
+  if (type === "PackageDefinition")
+    return toComparable({
+      type,
+      authority,
+      body: { ...body, document: headerOf(body["document"]) },
       metadata,
     });
   const signature = body["signature"];
@@ -177,7 +227,9 @@ function comparable(descriptor: Descriptor): JsonValue {
   });
 }
 const toComparable = (value: unknown): JsonValue =>
-  withFilter(requireDefined(toJson(value), "a descriptor is JSON"));
+  withFilter(
+    withoutDefinition(requireDefined(toJson(value), "a descriptor is JSON")),
+  );
 
 type Body = z.infer<typeof bodySchema>;
 const bodySchema = z.looseObject({ properties: z.array(metadataSchema) });
@@ -190,8 +242,12 @@ function effective(
   types: ReadonlyMap<string, Descriptor>,
 ): Body {
   const own = bodySchema.parse(descriptor.body["bodySchema"]);
-  const refines = typeRefSchema.optional().parse(descriptor.body["refines"]);
-  const parent = refines === undefined ? undefined : types.get(refines.type);
+  const refines = z
+    .object({ id: memberIdSchema })
+    .optional()
+    .parse(descriptor.body["refines"]);
+  const parent =
+    refines === undefined ? undefined : types.get(refines.id.memberName);
   if (parent === undefined) return own;
   const inherited = effective(parent, types);
   return {
@@ -246,17 +302,22 @@ describe("the installed relationships", () => {
   const cases = packages.flatMap(({ package: name, authority }) =>
     Object.entries(upstream[name] ?? {}).map(
       ([member, declared]) =>
-        [`${name}.${member}`, authority, member, declared] as const,
+        [
+          `${name}.${member}`,
+          requireDefined(authority, name),
+          member,
+          declared,
+        ] as const,
     ),
   );
-  const installed = (type: z.infer<typeof typeRefSchema>) =>
-    catalog.relationships.get(typeKey(type));
+  const installed = (id: MemberId) =>
+    catalog.relationships.get(typeKey(typeOfMember(id)));
 
   it("are exactly those upstream lists", () => {
     const authorities = new Set(packages.map(({ authority }) => authority));
     expect(
       [...catalog.relationships.values()]
-        .filter(({ type }) => authorities.has(type.authority ?? ""))
+        .filter(({ type }) => authorities.has(type.authority))
         .map(({ type }) => typeKey(type))
         .toSorted(compareCodeUnits),
     ).toEqual(
@@ -267,11 +328,16 @@ describe("the installed relationships", () => {
   });
 
   it.each(cases)("install %s", (_name, authority, type, declared) => {
-    const relationship = requireDefined(installed({ authority, type }), type);
+    const relationship = requireDefined(
+      installed({ authority, memberName: type }),
+      type,
+    );
     const parent = installed(declared.refines);
     expect(relationship.abstract).toBe(declared.abstract ?? false);
     expect(relationship.families[1]).toEqual(
-      declared.refines.authority === MODEL ? undefined : declared.refines,
+      declared.refines.authority === MODEL ?
+        undefined
+      : typeOfMember(declared.refines),
     );
     const inherited = parent?.policy ?? {
       unique: false,
@@ -290,22 +356,24 @@ describe("the installed relationships", () => {
       reflexive: flags["extern.bdp.reflexive"],
       acyclic: flags["extern.bdp.acyclic"],
     });
-    const own = declared.properties.map(
-      ({ type: schema, about: _about, ...property }) => ({
-        ...property,
-        type: beadSchemaSchema.parse(schema),
-      }),
-    );
-    expect(
-      relationship.schema.properties.map(
-        ({ about: _about, ...property }) => property,
+    const effectiveOf = (properties: ReadonlyArray<unknown>) =>
+      normalForm(
+        catalog.schemas,
+        beadSchemaSchema.parse(
+          withoutProse(
+            requireDefined(
+              toJson({ kind: "record", open: false, properties }),
+              "a record is JSON",
+            ),
+          ),
+        ),
+      );
+    expect(effectiveOf(relationship.schema.properties)).toEqual(
+      effectiveOf(
+        declared.properties.length === 0 && parent !== undefined ?
+          parent.schema.properties
+        : declared.properties,
       ),
-    ).toEqual(
-      own.length === 0 && parent !== undefined ?
-        parent.schema.properties.map(
-          ({ about: _about, ...property }) => property,
-        )
-      : own,
     );
   });
 });

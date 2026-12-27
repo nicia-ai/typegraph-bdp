@@ -3,6 +3,8 @@ import {
   isLive,
   type LiveResource,
   type ResourceId,
+  resourceIdSchema,
+  type ResourceRef,
 } from "../contracts.ts";
 import {
   type CallRequest,
@@ -27,7 +29,7 @@ import {
   type PreparedCall,
 } from "./call.ts";
 import type { Settlement } from "./implementation.ts";
-import type { Installation } from "./installation.ts";
+import { type Installation, servedAt } from "./installation.ts";
 import {
   openWorkspace,
   type ScopeModel,
@@ -66,7 +68,6 @@ type Correlation = Readonly<{
   cause: string;
   callId: string;
   causedBy?: string | undefined;
-  calledBy?: string | undefined;
 }>;
 
 // An unsafe Call that ran, for a scope that records its Calls.
@@ -75,8 +76,8 @@ export type SettledCall = Readonly<{
   at: string;
   correlation: Correlation;
   outcome: Outcome;
-  // A streamed success leaves its items out of the record.
-  streamed: boolean;
+  // The format negotiated for a success. Any other outcome is sent as JSON.
+  outputFormat: TransferFormat;
   commit?: Readonly<{
     transaction: string;
     changes: ReadonlyArray<StagedChange>;
@@ -91,7 +92,8 @@ export type CallTransaction = Readonly<{
   replays?: ReplayLog;
   // Whether an ID nothing is installed under was once an operation's.
   wasInstalled?: (id: ResourceId) => Promise<boolean>;
-  // Refuses an unsafe Call this scope cannot take now.
+  // Refuses a Call that will write, if only its saved reply, where this scope
+  // cannot take one now.
   admit?: () => Promise<Result<unknown, Fault>>;
   record?: (call: SettledCall) => Promise<void>;
 }>;
@@ -153,9 +155,9 @@ export function callEngineOf(scope: CallScope): CallEngine {
   return {
     contract: ({ operation, key }) =>
       read(async (tx) => {
-        const known = await keyed(tx, key);
-        if (!known.ok) return known;
-        if (known.value !== undefined) return ok(known.value.contract);
+        const known =
+          key === undefined ? undefined : await tx.replays?.saved(key);
+        if (known !== undefined) return ok(known.contract);
         const resolved = await resolveOperation(tx, installation, operation);
         return resolved.ok ? ok(contractOf(resolved.value)) : resolved;
       }),
@@ -166,49 +168,49 @@ export function callEngineOf(scope: CallScope): CallEngine {
   };
 }
 
-// The Call a key was accepted with. A scope that saves no reply refuses the key
-// rather than run without the protection it asks for.
-async function keyed(
-  { replays }: CallTransaction,
-  key: string | undefined,
-): Promise<Result<SavedCall | undefined, Fault>> {
-  if (key === undefined) return ok(undefined);
-  return replays === undefined ?
-      err({
-        code: "capability-not-supported",
-        detail: "This scope saves no replies, so it honors no idempotency key",
-      })
-    : ok(await replays.saved(key));
-}
-
 // The operation a path names, or why it cannot be called.
 async function resolveOperation(
   tx: CallTransaction,
-  { catalog, descriptors }: Installation,
+  installation: Installation,
   id: ResourceId,
 ): Promise<Result<InstalledOperation, Fault>> {
-  const operation = catalog.operations.get(id);
+  const operation = installation.catalog.operations.get(id);
   if (operation !== undefined)
     return operation.binding === "call" ?
         ok(operation)
       : err({
-          code: "capability-not-supported",
+          code: "method-not-allowed",
           detail: `${id} is bound to its own route and cannot be called`,
         });
-  const head = await tx.reader.head(id);
-  const removed =
-    head === undefined ?
-      !descriptors.some((item) => item.id.id === id) &&
-      (await tx.wasInstalled?.(id)) === true
-    : !isLive(head);
-  return err({ code: removed ? "resource-erased" : "resource-not-found" });
+  return err(
+    (await absence(tx, installation, id)) ?? {
+      code: "method-not-allowed",
+      detail: `${id} is not an operation`,
+    },
+  );
+}
+
+// Why an identity names nothing current, or nothing where it does.
+async function absence(
+  tx: CallTransaction,
+  installation: Installation,
+  id: ResourceId,
+): Promise<Fault | undefined> {
+  const head = await withDescriptors(tx.reader, installation).head(id);
+  if (head !== undefined && isLive(head)) return undefined;
+  return {
+    code:
+      head !== undefined || (await tx.wasInstalled?.(id)) === true ?
+        "resource-erased"
+      : "resource-not-found",
+  };
 }
 
 // The reply an earlier Call earned, for a reader still paging through it.
 async function savedReply(
   { replays }: CallTransaction,
   { key, fingerprint }: Readonly<{ key: string; fingerprint: string }>,
-): Promise<Result<Omit<CallResult, "format">, Fault>> {
+): Promise<Result<CallResult, Fault>> {
   const saved = await replays?.saved(key);
   if (saved?.fingerprint !== fingerprint)
     return err({ code: "cursor-expired" });
@@ -230,7 +232,8 @@ async function runCall(
   scope: CallScope,
   input: CallInput,
 ): Promise<Result<CallResult, Fault>> {
-  const { installation, hooks, transact } = scope;
+  const { hooks, transact } = scope;
+  const installation = servedAt(scope.installation, input.home);
   const progress = { dispatched: false };
   try {
     const { result, unsaved } = await transact(
@@ -275,19 +278,19 @@ async function runCall(
   }
 }
 
+const UNOFFERED = err<Fault>({ code: "not-acceptable" });
+
 // What a key already bound answers: its saved reply, or why this request
 // cannot have it.
 async function answerSaved(
   tx: CallTransaction,
-  input: Pick<CallInput, "negotiate"> &
+  input: Pick<CallInput, "format"> &
     Readonly<{ key: string | undefined; fingerprint: string }>,
 ): Promise<Result<CallResult, Fault> | undefined> {
-  const known = await keyed(tx, input.key);
-  if (!known.ok) return known;
-  const { value: saved } = known;
+  const saved =
+    input.key === undefined ? undefined : await tx.replays?.saved(input.key);
   if (saved === undefined) return undefined;
-  const format = input.negotiate(saved.contract.responseFormats);
-  if (!format.ok) return format;
+  if (!saved.contract.responseFormats.includes(input.format)) return UNOFFERED;
   if (saved.fingerprint !== input.fingerprint)
     return err({
       code: "invalid-parameter",
@@ -295,9 +298,22 @@ async function answerSaved(
     });
   const reply = await saved.reply();
   return reply.ok ?
-      ok({ reply: reply.value, contract: saved.contract, format: format.value })
+      ok({ reply: reply.value, contract: saved.contract })
     : reply;
 }
+
+// A synchronous parent shares its cause with the Call it makes, and nothing a
+// caller can send here proves that one did.
+const UNPROVEN_CALLER = err<Fault>({
+  code: "invalid-parameter",
+  detail: "calledBy cannot be verified here. Use causedBy for detached work",
+});
+
+// Refused rather than run without the protection the key asks for.
+const UNKEPT_KEY = err<Fault>({
+  code: "capability-not-supported",
+  detail: "This scope saves no replies, so it honors no idempotency key",
+});
 
 async function attemptCall(
   tx: CallTransaction,
@@ -308,27 +324,34 @@ async function attemptCall(
       dispatching: () => void;
     }>,
 ): Promise<Attempt> {
-  const { installation, hooks, request, negotiate } = input;
+  const { installation, hooks, request, format } = input;
   const settled = (result: Result<CallResult, Fault>): Attempt => ({
     undo: false,
     result,
   });
   const fingerprint = fingerprintOf(input);
   const { idempotencyKey: key } = request;
-  const known = await answerSaved(tx, { negotiate, key, fingerprint });
+  const known = await answerSaved(tx, { format, key, fingerprint });
   if (known !== undefined) return settled(known);
   const operation = await resolveOperation(tx, installation, input.operation);
   if (!operation.ok) return settled(operation);
   const contract = contractOf(operation.value);
-  const format = negotiate(contract.responseFormats);
-  if (!format.ok) return settled(format);
+  if (!contract.responseFormats.includes(format)) return settled(UNOFFERED);
+  if (key !== undefined && tx.replays === undefined) return settled(UNKEPT_KEY);
+  if (request.calledBy !== undefined) return settled(UNPROVEN_CALLER);
   const prepared = prepareCall({
     installation,
     operation: operation.value,
     arguments: request.arguments,
   });
   if (!prepared.ok) return settled(prepared);
-  if (operation.value.body.safe !== true) {
+  const { target } = prepared.value;
+  const missing =
+    target === undefined ? undefined : (
+      await targetFault(tx, installation, target)
+    );
+  if (missing !== undefined) return settled(err(missing));
+  if (!isReadOnly(installation, input)) {
     const admitted = await tx.admit?.();
     if (admitted?.ok === false) return settled(admitted);
   }
@@ -336,10 +359,9 @@ async function attemptCall(
   const reply = await dispatch(tx, {
     ...input,
     prepared: prepared.value,
-    format: format.value,
   });
   const undo = tx.model.store !== undefined && reply.outcome.kind !== "success";
-  const result = ok({ reply, contract, format: format.value });
+  const result = ok({ reply, contract });
   const saving =
     key === undefined ? undefined : (
       { key, fingerprint, contract, reply, now: hooks.clock().getTime() }
@@ -353,6 +375,26 @@ async function attemptCall(
   if (saving !== undefined) await tx.replays?.save(saving);
   if (!isReadOnly(installation, input)) hooks.beforeCommit?.();
   return settled(result);
+}
+
+// Why a Call cannot find the one resource it reads, told as a direct read of it
+// would tell it.
+async function targetFault(
+  tx: CallTransaction,
+  installation: Installation,
+  { id, rev }: ResourceRef,
+): Promise<Fault | undefined> {
+  if (rev === undefined)
+    return absence(tx, installation, resourceIdSchema.parse(id));
+  if (tx.model.revisionModel === "unversioned")
+    return {
+      code: "invalid-parameter",
+      detail: "This scope keeps no revisions to read",
+    };
+  const reader = withDescriptors(tx.reader, installation);
+  return (await reader.revision?.(id, rev)) === undefined ?
+      { code: "resource-not-found" }
+    : undefined;
 }
 
 async function dispatch(
@@ -395,13 +437,9 @@ async function dispatch(
         ...(request.causedBy === undefined ?
           {}
         : { causedBy: request.causedBy }),
-        ...(request.calledBy === undefined ?
-          {}
-        : { calledBy: request.calledBy }),
       },
       outcome,
-      streamed:
-        outcome.kind === "success" && (format === "jsonl" || format === "sse"),
+      outputFormat: format,
       ...(transaction === undefined ?
         {}
       : { commit: { transaction, changes } }),
@@ -445,6 +483,9 @@ export function withDescriptors(
     ...reader,
     head: async (id) =>
       descriptors.find((item) => item.id.id === id) ?? (await reader.head(id)),
+    revision: async (id, rev) =>
+      descriptors.find((item) => item.id.id === id && item.id.rev === rev) ??
+      (await reader.revision?.(id, rev)),
     referrers: async (id) => [
       ...(await reader.referrers(id)),
       ...(isReservedId(id) ? ownersOf(id) : []),

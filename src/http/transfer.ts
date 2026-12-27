@@ -1,25 +1,40 @@
-import { LIMITS } from "../contracts.ts";
+import { createHash } from "node:crypto";
+
+import {
+  type Fault,
+  HTTP_STATUS,
+  LIMITS,
+  PROTOCOL_VERSION,
+} from "../contracts.ts";
+import { idempotencyKeySchema } from "../contracts/calls.ts";
 import {
   type ExportBegin,
   type ExportEnd,
   importPolicySchema,
 } from "../contracts/transfer.ts";
 import { readBackup } from "../domain/backup.ts";
-import { parseJson } from "../parsing.ts";
-import { ok, requireDefined } from "../result.ts";
-import type { ExportSegment } from "../store.ts";
-import { linesOf, readText } from "./body.ts";
-import type { Answer, Exchange } from "./exchange.ts";
+import { invalid } from "../domain/fault.ts";
+import { canonicalJson } from "../domain/json.ts";
+import { ok, requireDefined, type Result } from "../result.ts";
+import type { ExportSegment, ImportSegment } from "../store.ts";
+import { readText } from "./body.ts";
+import { type Answer, callerOf, type Exchange } from "./exchange.ts";
 import { negotiate, requestFormat } from "./formats.ts";
-import { invalid, malformed, readFlag, readLimit, readQuery } from "./query.ts";
+import {
+  IMPORT_KEY_HEADER,
+  readMetadata,
+  refuseImportKey,
+} from "./metadata.ts";
+import { readFlag, readPositive, readQuery } from "./query.ts";
 import { nextLink, readCursor, unsupported } from "./reads.ts";
 import {
   encodeJson,
   encodeLines,
+  refuseConditional,
   serveStream,
   serveTransient,
 } from "./responses.ts";
-import { scopeActionUrl } from "./route.ts";
+import { continuationUrl, scopeActionUrl } from "./route.ts";
 
 // Backup and restore as one JSON Lines file.
 
@@ -27,19 +42,19 @@ import { scopeActionUrl } from "./route.ts";
 const SEGMENT_MAXIMUM = LIMITS.resultMaximum;
 
 export async function serveExport(exchange: Exchange): Promise<Answer> {
-  const { scope, request, url, cause } = exchange;
+  const { scope, request, query, cause } = exchange;
   const { store, base } = scope;
   if (store.export === undefined) return unsupported("export");
-  const query = readQuery(url, ["history", "limit", "after"]);
-  if (!query.ok) return query;
-  const history = readFlag("history", query.value.history);
+  const named = readQuery(query, ["history", "limit", "after"]);
+  if (!named.ok) return named;
+  const history = readFlag("history", named.value.history);
   if (!history.ok) return history;
-  const limit = readLimit(query.value.limit);
+  const limit = readPositive("limit", named.value.limit);
   if (!limit.ok) return limit;
-  const after = readCursor(query.value.after);
+  const after = readCursor(named.value.after);
   if (!after.ok) return after;
-  const format = negotiate(request, ["jsonl"]);
-  if (!format.ok) return format;
+  const unconditional = refuseConditional(request);
+  if (!unconditional.ok) return unconditional;
   const opened = await store.export({
     history: history.value,
     ...(limit.value === undefined ?
@@ -70,9 +85,8 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
         {
           text: lines.join(""),
           headers: {
-            link: nextLink(scopeActionUrl(base, "export"), {
-              history: query.value.history,
-              limit: query.value.limit,
+            link: nextLink(exchange, {
+              address: scopeActionUrl(base, "export"),
               after: closing.next,
             }),
           },
@@ -82,7 +96,7 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
   );
 }
 
-export const openingOf = (
+const openingOf = (
   { opening }: ExportSegment,
   base: URL,
   history: boolean,
@@ -93,11 +107,17 @@ export const openingOf = (
       {
         kind: "export-begin",
         scope: base.href,
-        ...opening,
+        cursor: opening.cursor,
+        ...(opening.changes === undefined ?
+          {}
+        : {
+            changeEpoch: opening.changes.epoch,
+            changeOrdinal: opening.changes.ordinal,
+          }),
         ...(history ? { history } : {}),
       },
     ];
-export const endOf = (count: number): ExportEnd => ({
+const endOf = (count: number): ExportEnd => ({
   kind: "export-end",
   count,
 });
@@ -120,38 +140,96 @@ async function* wholeFile(
 }
 
 export async function serveImport(exchange: Exchange): Promise<Answer> {
-  const { scope, request, url } = exchange;
-  const { store } = scope;
+  const { scope, request, query } = exchange;
+  const { store, base } = scope;
   if (store.import === undefined) return unsupported("import");
-  const media = requestFormat(request, ["jsonl"]);
+  const media = readable(exchange);
   if (!media.ok) return media;
-  const query = readQuery(url, ["dryRun", "conflict"]);
-  if (!query.ok) return query;
-  const dryRun = readFlag("dryRun", query.value.dryRun);
+  const named = readQuery(query, ["dryRun", "conflict", "segmented"]);
+  if (!named.ok) return named;
+  const dryRun = readFlag("dryRun", named.value.dryRun);
   if (!dryRun.ok) return dryRun;
-  const policy = importPolicySchema.safeParse(query.value.conflict ?? "fail");
+  const segmented = readFlag("segmented", named.value.segmented);
+  if (!segmented.ok) return segmented;
+  const policy = importPolicySchema.safeParse(named.value.conflict ?? "fail");
   if (!policy.success) return invalid("conflict must be fail, skip or replace");
-  const format = negotiate(request, ["json"]);
-  if (!format.ok) return format;
+  const options = { dryRun: dryRun.value, conflict: policy.data };
+  if (segmented.value) {
+    if (store.importSegment === undefined)
+      return unsupported("segmented import");
+    const key = idempotencyKeySchema.safeParse(
+      request.headers.get(IMPORT_KEY_HEADER),
+    );
+    return key.success ?
+        takeSegment(exchange, { kind: "first", key: key.data, options })
+      : invalid(`A segmented import starts with one ${IMPORT_KEY_HEADER}`);
+  }
+  const unsegmented = refuseImportKey(request);
+  if (!unsegmented.ok) return unsegmented;
   const text = await readText(request, LIMITS.importBodyBytes);
   if (!text.ok) return text;
-  const lines = linesOf(text.value);
-  if (!lines.ok) return lines;
-  const values: unknown[] = [];
-  for (const [index, line] of lines.value.entries()) {
-    const value = parseJson(line);
-    if (!value.ok)
-      return malformed(`Line ${index + 1}: ${value.error.message}`);
-    values.push(value.value);
-  }
-  const backup = readBackup(values);
-  if (!backup.ok) return malformed(backup.error);
+  const backup = readBackup(text.value, "whole");
+  if (!backup.ok) return backup;
   const report = await store.import({
     ...backup.value,
-    dryRun: dryRun.value,
-    conflict: policy.data,
+    ...options,
+    home: base.href,
   });
   return report.ok ?
       ok(serveTransient({ format: "json", text: encodeJson(report.value) }))
     : report;
+}
+
+// `POST /-/imports/{token}`: the next lines of a file already begun.
+export function continueImport(
+  exchange: Exchange,
+  step: string,
+): Promise<Answer> | Answer {
+  const media = readable(exchange);
+  if (!media.ok) return media;
+  const none = readQuery(exchange.query, []);
+  return none.ok ? takeSegment(exchange, { kind: "next", step }) : none;
+}
+
+function readable({ request, preference }: Exchange): Result<unknown, Fault> {
+  const media = requestFormat(request, ["jsonl"]);
+  return media.ok ? negotiate(preference, { formats: ["json"] }) : media;
+}
+
+async function takeSegment(
+  exchange: Exchange,
+  at: ImportSegment["at"],
+): Promise<Answer> {
+  const { scope, request } = exchange;
+  const { store, base } = scope;
+  if (store.importSegment === undefined) return unsupported("segmented import");
+  const metadata = readMetadata(request);
+  if (!metadata.ok) return metadata;
+  const text = await readText(request, LIMITS.importBodyBytes);
+  if (!text.ok) return text;
+  const caller = callerOf(exchange);
+  const taken = await store.importSegment({
+    at,
+    home: base.href,
+    text: text.value,
+    context: createHash("sha256")
+      .update(
+        canonicalJson([PROTOCOL_VERSION, caller ?? null, metadata.value ?? {}]),
+      )
+      .digest("base64url"),
+  });
+  if (!taken.ok) return taken;
+  const reply = taken.value;
+  return ok(
+    reply.kind === "report" ?
+      serveTransient({ format: "json", text: encodeJson(reply.report) })
+    : serveTransient({
+        format: "json",
+        status: HTTP_STATUS.ACCEPTED,
+        text: encodeJson({
+          receivedThrough: reply.receivedThrough,
+          next: continuationUrl(base, "imports", reply.next).href,
+        }),
+      }),
+  );
 }

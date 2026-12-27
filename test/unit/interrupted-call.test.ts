@@ -8,7 +8,9 @@ import {
   bodyOf,
   callPath,
   expectProblem,
+  JSON_TYPE,
   jsonRequest,
+  PAGE_TYPE,
   serve,
 } from "./http-fixture.ts";
 import { withStore } from "./storage-engines.ts";
@@ -25,7 +27,7 @@ const creating = jsonRequest({
 });
 
 describe("a Call whose store fails after dispatch", () => {
-  it.each(["", "?pageSize=1"])(
+  it.each(["", "?bdp-page-size=1"])(
     "answers with a fault Reply and reports the cause (%s)",
     async (query) => {
       const lost = new UpstreamError("PostgreSQL", "connection reset");
@@ -63,7 +65,13 @@ describe("a Call whose store fails after dispatch", () => {
         const member = query === "" ? "create" : "list";
         const reply = await send(
           `${callPath(member)}${query}`,
-          query === "" ? creating : jsonRequest({ arguments: {} }),
+          query === "" ? creating : (
+            {
+              method: "POST",
+              headers: { "content-type": JSON_TYPE, accept: PAGE_TYPE },
+              body: JSON.stringify({ arguments: {} }),
+            }
+          ),
         );
         expect(reply.status).toBe(502);
         expect(await bodyOf(reply, replySchema)).toMatchObject({

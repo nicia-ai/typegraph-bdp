@@ -68,7 +68,8 @@ export function mintBearer(): MintedBearer {
 // Admits a request whose `Authorization: Bearer <token>` hashes to the
 // expected digest. Comparing digests keeps the comparison constant-time
 // whatever length the caller sends.
-function authorizeDigest(expected: Buffer): Authorize {
+export function authorizeBearer(digest: BearerDigest): Authorize {
+  const expected = Buffer.from(digest, "hex");
   return (request) => {
     const bearer = /^Bearer (\S+)$/iu.exec(
       request.headers.get("authorization") ?? "",
@@ -79,12 +80,4 @@ function authorizeDigest(expected: Buffer): Authorize {
     response.headers.set("www-authenticate", "Bearer");
     return response;
   };
-}
-
-export function authorizeBearer(token: BearerToken): Authorize {
-  return authorizeDigest(digestOf(token));
-}
-
-export function authorizeBearerDigest(digest: BearerDigest): Authorize {
-  return authorizeDigest(Buffer.from(digest, "hex"));
 }

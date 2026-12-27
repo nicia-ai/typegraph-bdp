@@ -1,8 +1,15 @@
-import { type Fault, isLive, LIMITS, type LiveResource } from "../contracts.ts";
+import {
+  type Fault,
+  isLive,
+  LIMITS,
+  type LiveResource,
+  type ResourceRef,
+} from "../contracts.ts";
 import type { TypeRef } from "../contracts/model.ts";
-import { CORE, coreMember } from "../domain/packages/authorities.ts";
-import { isSubtype } from "../domain/packages/catalog.ts";
-import { typeKey } from "../domain/packages/relationships.ts";
+import { canonicalJson, toJson } from "../domain/json.ts";
+import { CORE, isAlias } from "../domain/packages/authorities.ts";
+import { isSubtype } from "../domain/packages/descriptors.ts";
+import { typeKey } from "../domain/packages/schemas.ts";
 import {
   installedTypeOf,
   localTarget,
@@ -17,22 +24,19 @@ import type { Workspace } from "./workspace.ts";
 
 export type GraphProblem = Readonly<{ id: string; fault: Fault }>;
 
-const typeRefOf = ({ type, authority }: LiveResource): TypeRef => ({
-  type,
-  ...(authority === undefined ? {} : { authority }),
-});
-
-const isAlias = ({ type, authority }: TypeRef): boolean =>
-  authority === CORE && type === coreMember.alias;
-
+// A faithful restore keeps every reference as it was, so it assigns none.
 export async function graphProblem(
   workspace: Workspace,
+  assignments: "checked" | "preserved" = "checked",
 ): Promise<GraphProblem | undefined> {
   for (const { resource } of workspace.staged()) {
     const { id } = resource.id;
     const found =
       (isLive(resource) ?
         ((await ownerProblem(workspace, resource)) ??
+        (assignments === "checked" ?
+          await assignmentProblem(workspace, resource)
+        : undefined) ??
         (await invariantProblem(workspace, resource)))
       : undefined) ?? (await targetProblem(workspace, id));
     if (found !== undefined) return found;
@@ -53,6 +57,60 @@ async function ownerProblem(
     if (fault !== undefined) return { id, fault };
   }
   return undefined;
+}
+
+// A new ordinary reference that names the type it wants must find it, and a new
+// alias must name something. One the resource already held under the same demand
+// is not asked again.
+async function assignmentProblem(
+  workspace: Workspace,
+  owner: LiveResource,
+): Promise<GraphProblem | undefined> {
+  const { catalog } = workspace;
+  const { id } = owner.id;
+  const keyOf = ({ path, target, to }: Occurrence): string =>
+    canonicalJson(
+      toJson([path, localTarget(target), target.scope, target.rev, to]) ?? null,
+    );
+  const before = await workspace.prior(id);
+  const held = new Set(
+    before === undefined || !isLive(before) ?
+      []
+    : occurrencesOf(catalog, before).map(keyOf),
+  );
+  for (const occurrence of occurrencesOf(catalog, owner)) {
+    const { target, to, pointer } = occurrence;
+    const naming = isAlias(owner);
+    if ((to === undefined && !naming) || held.has(keyOf(occurrence))) continue;
+    const named = await referenced(workspace, target);
+    if (
+      named === undefined ||
+      (to !== undefined &&
+        !isSubtype({ types: catalog.types, type: named, ancestor: to }))
+    )
+      return {
+        id,
+        fault: {
+          code: "referential-integrity",
+          detail: `body${pointer} does not name a ${to?.type ?? "resource"}`,
+        },
+      };
+  }
+  return undefined;
+}
+
+// The live resource a reference finds here, at its pin where it has one.
+async function referenced(
+  workspace: Workspace,
+  target: ResourceRef,
+): Promise<LiveResource | undefined> {
+  const id = localTarget(target);
+  if (id === undefined) return undefined;
+  const found =
+    target.rev === undefined ?
+      await workspace.head(id)
+    : await workspace.revision(id, target.rev);
+  return found !== undefined && isLive(found) ? found : undefined;
 }
 
 async function invariantProblem(
@@ -76,46 +134,37 @@ const refuse = (pointer: string, detail: string): Fault => ({
 async function endpointFault(
   workspace: Workspace,
   owner: LiveResource,
-  { pointer, target, relationship, to }: Occurrence,
+  { pointer, target, relationship }: Occurrence,
 ): Promise<Fault | undefined> {
   const { catalog } = workspace;
   const { types } = catalog;
   const id = localTarget(target);
-  if (isAlias(typeRefOf(owner))) {
+  if (isAlias(owner)) {
     if (id === undefined)
       return refuse(pointer, "an alias names a resource of its own scope");
-    const named = await workspace.head(id);
-    return (
-        id === owner.id.id ||
-          (named !== undefined && isLive(named) && isAlias(typeRefOf(named)))
-      ) ?
+    const named = await referenced(workspace, target);
+    return id === owner.id.id || (named !== undefined && isAlias(named)) ?
         refuse(pointer, "an alias cannot name another alias")
       : undefined;
   }
-  if (relationship?.abstract === true)
+  if (relationship === undefined) return undefined;
+  if (relationship.abstract)
     return refuse(pointer, `${relationship.type.type} is abstract`);
-  const wanted = relationship?.target ?? to;
-  if (wanted === undefined) return undefined;
-  if (
-    relationship !== undefined &&
-    (id === undefined || target.rev !== undefined)
-  )
+  if (id === undefined || target.rev !== undefined)
     return refuse(
       pointer,
       "a managed target is an unpinned reference within this scope",
     );
-  const found = id === undefined ? undefined : await workspace.head(id);
+  const found = await workspace.head(id);
   if (found === undefined || !isLive(found))
-    // An ordinary reference may dangle whatever type it asks for.
-    return relationship === undefined ? undefined : (
-        {
-          code: "referential-integrity",
-          detail: `body${pointer} names no live resource`,
-        }
-      );
-  return isSubtype({ types, type: typeRefOf(found), ancestor: wanted }) ?
-      undefined
-    : refuse(pointer, `the target must be a ${wanted.type}`);
+    return {
+      code: "referential-integrity",
+      detail: `body${pointer} names no live resource`,
+    };
+  const ancestor = relationship.target;
+  return isSubtype({ types, type: found, ancestor }) ? undefined : (
+      refuse(pointer, `the target must be a ${ancestor.type}`)
+    );
 }
 
 // Each family a link belongs to applies its own policy to it and to every

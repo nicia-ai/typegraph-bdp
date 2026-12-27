@@ -1,6 +1,7 @@
 import {
   type Fault,
   isLive,
+  isNameSegment,
   type JsonValue,
   LIMITS,
   liveBodySchema,
@@ -20,7 +21,11 @@ import {
 } from "../contracts/calls.ts";
 import type { BeadSchema } from "../contracts/model.ts";
 import { applyEdit, type Author } from "../domain/edits.ts";
+import { invalid, refuse } from "../domain/fault.ts";
 import { isJsonObject, toJsonObject } from "../domain/json.ts";
+import { isAlias } from "../domain/packages/authorities.ts";
+import type { Catalog } from "../domain/packages/catalog.ts";
+import { withDefaults } from "../domain/packages/defaults.ts";
 import type { WriteAction } from "../domain/packages/descriptors.ts";
 import {
   type Definition,
@@ -32,9 +37,9 @@ import {
 import { valueProblem } from "../domain/packages/value.ts";
 import {
   assignedMember,
-  type LinkSchemas,
+  transitionProblem,
 } from "../domain/protected-members.ts";
-import { relationshipSchemas } from "../domain/references.ts";
+import { localized } from "../domain/references.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { planTransition } from "../domain/resource-lifecycle.ts";
 import { NESTING_DEPTH_ERROR, nestsTooDeep, parseWith } from "../parsing.ts";
@@ -70,21 +75,11 @@ type Writing = Readonly<{
   recorded?: Metadata | undefined;
 }>;
 
-export const refuse = (
-  code: Fault["code"],
-  detail: string,
-): Result<never, Fault> => err({ code, detail });
-
 const OPEN: BeadSchema = { kind: "any" };
 const METADATA: BeadSchema = { kind: "record", properties: [], open: true };
 
 const schemaOf = (definition: Definition): BeadSchema =>
   definition.kind === "installed" ? definition.type.schema : OPEN;
-
-const linksOf =
-  (workspace: Workspace): LinkSchemas =>
-  ({ relationship }) =>
-    relationshipSchemas(workspace.catalog)(relationship);
 
 // What a write replies with. State that cannot be shown is refused for whatever
 // the graph check finds in it, as the commit would be.
@@ -106,28 +101,36 @@ async function stageAndPresent(
   return kept.ok ? present(workspace, kept.value) : kept;
 }
 
-export const invalid = (detail: string): Result<never, Fault> =>
-  refuse("invalid-parameter", detail);
-
 export function checkWritable(id: string): Result<string, Fault> {
   return isReservedId(id) ?
       invalid(`${id} is reserved for the service`)
     : ok(id);
 }
 
-function checkCreatable(
-  definition: ResolvedDefinition,
+// The type a written name means, where a resource here can newly take it.
+function newDefinition(
+  { catalog, model }: Workspace,
+  written: Readonly<{ type: string; authority?: string | null | undefined }>,
 ): Result<ResolvedDefinition, Fault> {
-  if (definition.kind !== "installed") return ok(definition);
-  const { abstract, serviceOwned, type } = definition.type;
+  const resolved = resolveWrittenType(catalog, written);
+  if (!resolved.ok) return resolved;
+  if (resolved.value.kind !== "installed")
+    return model.adHoc ? resolved : (
+        refuse(
+          "capability-not-supported",
+          "This scope takes only resources of its installed types",
+        )
+      );
+  const { abstract, serviceOwned, type } = resolved.value.type;
   if (serviceOwned)
     return refuse(
       "validation-failed",
       `Only the service creates a ${type.type}`,
     );
-  return abstract ?
-      refuse("validation-failed", `${type.type} is abstract`)
-    : ok(definition);
+  if (abstract) return refuse("validation-failed", `${type.type} is abstract`);
+  return isAlias(type) && !model.aliases ?
+      refuse("capability-not-supported", "This scope keeps no aliases")
+    : resolved;
 }
 
 export async function planCreate(
@@ -136,9 +139,7 @@ export async function planCreate(
 ): Promise<Result<PlannedWrite, Fault>> {
   const parsed = parseWith(createArgumentsSchema, args);
   if (!parsed.ok) return invalid(parsed.error);
-  const resolved = resolveWrittenType(workspace.catalog, parsed.value);
-  if (!resolved.ok) return resolved;
-  const definition = checkCreatable(resolved.value);
+  const definition = newDefinition(workspace, parsed.value);
   if (!definition.ok) return definition;
   const id = allocateId(workspace, {
     requested: parsed.value.requestedId,
@@ -149,44 +150,50 @@ export async function planCreate(
     kind: "create",
   });
   if (!transition.ok) return transition;
-  const checked = checkAssigned(workspace, {
-    definition: definition.value,
+  return planCreation(workspace, {
+    id: id.value,
+    args,
     body: parsed.value.body,
-  });
-  if (!checked.ok) return checked;
-  return ok({
-    action: "create",
     definition: definition.value,
-    arguments: args,
-    body: withDefaults(definition.value, parsed.value.body),
-    proceed: (final) =>
-      createResource(workspace, {
-        id: id.value,
-        args: final,
-        retired: undefined,
-      }),
+    retired: undefined,
   });
 }
 
-function checkAssigned(
+// A creation as its caller wrote it, for an identity nothing holds or one that
+// an upsert brings back.
+function planCreation(
   workspace: Workspace,
-  input: Readonly<{ definition: Definition; body: JsonValue | undefined }>,
-): Result<undefined, Fault> {
-  const { definition, body } = input;
+  input: Readonly<{
+    id: string;
+    args: Metadata;
+    body: JsonValue | undefined;
+    definition: ResolvedDefinition;
+    retired: Resource | undefined;
+  }>,
+): Result<PlannedWrite, Fault> {
+  const { id, args, body, definition, retired } = input;
   const assigned =
     body === undefined ? undefined : (
       assignedMember({
         schema: schemaOf(definition),
-        links: linksOf(workspace),
+        schemas: workspace.catalog.schemas,
         value: body,
       })
     );
-  return assigned === undefined ?
-      ok(undefined)
-    : refuse(
-        "validation-failed",
-        `body${assigned} is written only by the service`,
-      );
+  if (assigned !== undefined)
+    return refuse(
+      "validation-failed",
+      `body${assigned} is written only by the service`,
+    );
+  const starting = startingBody(workspace, definition, body);
+  if (!starting.ok) return starting;
+  return ok({
+    action: "create",
+    definition,
+    arguments: args,
+    body: starting.value,
+    proceed: (final) => createResource(workspace, { id, args: final, retired }),
+  });
 }
 
 // The exact requested identity, or a fresh one beneath the requested prefix or
@@ -224,13 +231,13 @@ async function createResource(
   const parsed = parseWith(createArgumentsSchema, input.args);
   if (!parsed.ok) return invalid(parsed.error);
   const { body, metadata } = parsed.value;
-  const resolved = resolveWrittenType(workspace.catalog, parsed.value);
-  if (!resolved.ok) return resolved;
-  const definition = checkCreatable(resolved.value);
+  const definition = newDefinition(workspace, parsed.value);
   if (!definition.ok) return definition;
+  const starting = startingBody(workspace, definition.value, body);
+  if (!starting.ok) return starting;
   const state = completeState(workspace, {
     definition: definition.value,
-    body: withDefaults(definition.value, body),
+    body: starting.value,
     metadata,
   });
   if (!state.ok) return state;
@@ -242,15 +249,19 @@ async function createResource(
 
 // Declared creation defaults fill only the members the caller left out. An
 // installed type's body is a record, so an omitted one starts empty.
-function withDefaults(
+function startingBody(
+  { catalog }: Workspace,
   definition: ResolvedDefinition,
   body: JsonValue | undefined,
-): JsonValue | undefined {
-  if (definition.kind !== "installed") return body;
-  const base = body ?? {};
-  return isJsonObject(base) ?
-      { ...Object.fromEntries(definition.type.defaults), ...base }
-    : base;
+): Result<JsonValue | undefined, Fault> {
+  if (definition.kind !== "installed") return ok(body);
+  const { schema } = definition.type;
+  const filled = withDefaults(
+    catalog.schemas,
+    schema,
+    localized(catalog, schema, body ?? {}),
+  );
+  return filled.ok ? filled : refuse("validation-failed", filled.error);
 }
 
 export function completeState(
@@ -270,22 +281,29 @@ export function completeState(
       valueProblem({
         schema: definition.type.schema,
         value: body.data,
-        relationships: relationshipSchemas(workspace.catalog),
+        schemas: workspace.catalog.schemas,
         at: "body",
       })
-    : undefined;
+    : adHocProblem(body.data);
   if (problem !== undefined) return refuse("validation-failed", problem);
   // A patch can nest a value deeper than any request could, and what is
   // stored must stay parseable.
   if (nestsTooDeep(JSON.stringify({ stored: { body: body.data, metadata } })))
     return refuse("validation-failed", NESTING_DEPTH_ERROR);
-  const { type, authority } = typeOf(definition);
   return ok({
-    type,
-    ...(authority === undefined ? {} : { authority }),
+    ...typeOf(definition),
     body: body.data,
     ...(metadata === undefined ? {} : { metadata }),
   });
+}
+
+// A body nobody declared is still a record whose keys can be addressed.
+function adHocProblem(body: JsonValue): string | undefined {
+  if (!isJsonObject(body)) return "body must be an object";
+  const invalidName = Object.keys(body).find((name) => !isNameSegment(name));
+  return invalidName === undefined ? undefined : (
+      `body holds ${JSON.stringify(invalidName)}, which no property can be named`
+    );
 }
 
 export async function planUpdate(
@@ -366,31 +384,21 @@ function planUpsert(
   if (!body.ok) return body;
   const metadata = freshValue(update.metadata);
   if (!metadata.ok) return metadata;
-  const args = toJsonObject({
-    type: update.type,
-    authority: update.authority,
-    body: body.value,
-    metadata: metadata.value,
-    requestedId: { kind: "exact", value: id },
-  });
-  const resolved = resolveWrittenType(workspace.catalog, {
-    type: update.type,
-    authority: update.authority,
-  });
-  if (!resolved.ok) return resolved;
-  const definition = checkCreatable(resolved.value);
+  const { type, authority } = update;
+  const definition = newDefinition(workspace, { type, authority });
   if (!definition.ok) return definition;
-  const checked = checkAssigned(workspace, {
+  return planCreation(workspace, {
+    id,
+    retired,
     definition: definition.value,
     body: body.value,
-  });
-  if (!checked.ok) return checked;
-  return ok({
-    action: "create",
-    definition: definition.value,
-    arguments: args,
-    body: withDefaults(definition.value, body.value),
-    proceed: (final) => createResource(workspace, { id, args: final, retired }),
+    args: toJsonObject({
+      type,
+      authority,
+      body: body.value,
+      metadata: metadata.value,
+      requestedId: { kind: "exact", value: id },
+    }),
   });
 }
 
@@ -412,24 +420,25 @@ function writtenDefinition(
 ): Result<ResolvedDefinition, Fault> {
   const { current, update } = input;
   const { type = current.type, authority } = update;
+  const stored = definitionOf(workspace.catalog, current);
+  if (stored.kind === "missing")
+    return refuse(
+      "validation-failed",
+      `${current.type} is no longer installed, so the resource can only be deleted`,
+    );
   if (type === null)
     return refuse("validation-failed", "A live resource needs a type");
-  if (type === current.type && authority === undefined) {
-    const kept = definitionOf(workspace.catalog, {
-      type,
-      ...(current.authority === undefined ?
-        {}
-      : { authority: current.authority }),
-    });
-    return kept.kind === "missing" ?
-        refuse(
-          "validation-failed",
-          `${type} is no longer installed, so the resource can only be deleted or retyped`,
-        )
-      : ok(kept);
-  }
-  const resolved = resolveWrittenType(workspace.catalog, { type, authority });
-  return resolved.ok ? checkCreatable(resolved.value) : resolved;
+  if (type === current.type && authority === undefined) return ok(stored);
+  return newDefinition(workspace, { type, authority });
+}
+
+// A value compared with a stored one is spelled as that one is. What a patch
+// writes has no declared type until it is in place.
+function localEdit(catalog: Catalog, schema: BeadSchema, edit: Edit): Edit {
+  if (edit.kind === "jsonpatch") return edit;
+  const value = localized(catalog, schema, edit.value);
+  if (edit.kind === "replace") return { ...edit, value };
+  return isJsonObject(value) ? { ...edit, value } : edit;
 }
 
 function editedState(
@@ -445,33 +454,47 @@ function editedState(
   Fault
 > {
   const { update, current, definition, author } = input;
-  const links = linksOf(workspace);
+  const { catalog } = workspace;
+  const { schemas } = catalog;
+  const schema = schemaOf(definition);
+  const retyped =
+    author === "owner" ? undefined : (
+      transitionProblem({
+        from: schemaOf(definitionOf(catalog, current)),
+        to: schema,
+        schemas,
+        stored: current.body,
+      })
+    );
+  if (retyped !== undefined)
+    return refuse("validation-failed", `body${retyped}`);
   const body =
     update.body === undefined ?
       ok(current.body)
     : applyEdit({
-        edit: update.body,
+        edit: localEdit(catalog, schema, update.body),
         current: current.body,
         absentMerges: false,
-        schema: schemaOf(definition),
-        links,
+        schema,
+        schemas,
         author,
       });
   if (!body.ok) return body;
+  const edited = localized(catalog, schema, body.value);
   if (update.metadata === undefined)
-    return ok({ body: body.value, metadata: current.metadata });
+    return ok({ body: edited, metadata: current.metadata });
   const metadata = applyEdit({
     edit: update.metadata,
     current: current.metadata,
     absentMerges: true,
     schema: METADATA,
-    links,
+    schemas,
     author,
   });
   if (!metadata.ok) return metadata;
   const record = metadataSchema.safeParse(metadata.value);
   return record.success ?
-      ok({ body: body.value, metadata: record.data })
+      ok({ body: edited, metadata: record.data })
     : refuse("validation-failed", "Metadata must be an object");
 }
 
@@ -504,7 +527,8 @@ async function updateResource(
     ...edited.value,
   });
   if (!state.ok) return state;
-  if (stateKey(state.value) === stateKey(current))
+  const { catalog } = workspace;
+  if (stateKey(catalog, state.value) === stateKey(catalog, current))
     return present(workspace, current);
   return stageAndPresent(
     workspace,

@@ -31,7 +31,7 @@ type LocalNode<E> is union {
   literal { value: any }
   field { path: [string] }
   has { path: [string] }
-  isType { type: TypeRef, match: "exact" | "is-a" }
+  isType { type: TypeTest, match: "exact" | "is-a" }
   compare { op: "eq" | "ne" | "lt" | "le" | "gt" | "ge", left: E, right: E }
   all { of: [E] }
   any { of: [E] }
@@ -75,13 +75,53 @@ type GraphExpression is LocalNode<GraphExpression> | Traversal<GraphExpression>
 
 #### [expression-check] Check before evaluating
 
-Check every branch, including unreachable branches, against the root
-body schema. Reject an unknown node, invalid path, incompatible operands
-or a nonboolean predicate root. A path through an optional property is
-legal. A type guard may narrow the input to later conjuncts. Resolve type
-tests against declared ancestry. Equality uses JSON value equality.
+Check every branch, including unreachable branches. Reject unknown nodes,
+malformed paths, statically incompatible operands and nonboolean predicate
+roots. Check declared fields against the root schema. Optional fields are
+legal. A type guard may narrow the input to later conjuncts. Bind type
+tests by [Model type lookup](model.lumen.md#type-lookup-resolve-shorthand-once).
+For declared types, `isType` with `match: "exact"` excludes descendants.
+Use [ad hoc matching](model.lumen.md#ad-hoc-type-test-bind-the-operand-once-before-scanning)
+for unqualified ad hoc identities. For present operands
+apply [shared value equality](values.lumen.md#value-equality-compare-values-in-their-declared-context)
+in the declared context.
 Ordering accepts numbers with numbers or strings with strings in Unicode
 scalar order. Never coerce values to the host's truth or numeric conventions.
+
+#### [expression-type-evidence] Require proof for offline type tests
+
+An offline evaluator MUST use verified binding and ancestry evidence
+for the applicable scope and read point. Supply it in evaluation context.
+A portable expression need not carry an installation snapshot. Check and
+bind every branch before evaluation, even one that will short-circuit.
+A partial visible inventory cannot prove that shorthand is unambiguous.
+
+For a reached declared type test, verify the subject identity. Exact
+matching needs no parent walk. For `is-a`, prove a match by identity or
+verified ancestry. A negative result requires evidence excluding the
+requested type, such as a complete chain ending at a known root. Refuse
+evaluation on missing, stale or conflicting evidence needed for the
+decision. This refusal is not a Boolean and propagates through `not`
+and guards. Do not demand runtime ancestry for a skipped branch.
+
+For example, a verified Bug → Ticket chain proves that Bug is a Ticket.
+A missing parent record does not prove that Bug is unrelated to Ticket.
+With Ticket already bound, `any` starting with literal true can skip
+that walk. An ambiguous Ticket binding still fails before evaluation.
+
+#### [dynamic-field-test] Evaluate unknown fields as JSON
+
+Apply these field rules also to Core conditions and Stdlib predicates.
+An ad hoc body, an `any` value or an unconstrained extra property of an
+open record admits dynamic paths. Defer only checks that depend on the
+value. A property step through a non-object or an absent key yields
+absence. Read each key literally, including dots and numeric strings.
+
+Compare present dynamic values by JSON equality. A string and a number differ.
+Ordering across incompatible kinds returns false. Preserve numeric
+distinctions or refuse the request before returning results. For example,
+`9007199254740993` must not match its predecessor after rounding.
+Runtime mismatch never excuses a malformed expression.
 
 #### [expression-presence] Preserve missing values
 
@@ -102,7 +142,16 @@ lowerings rather than replacing a condition with a weaker one.
 
 #### [expression-traversal] Change the current bead for one step
 
-Resolve the declared reference path before evaluating. Outgoing traversal starts
+An ad hoc body contributes no outgoing edges. Neither an ID-shaped
+object nor a string that looks like a URL declares a reference. A visible
+incoming edge still belongs to its declared source if its target constraints
+permit that endpoint. Resolve the declared reference path before evaluating.
+For an [ordinary reference](model.lumen.md#relationship-occurrence-traverse-stored-references-once)
+with an explicit target constraint, test the endpoint at its stored
+pin, or at the current head for an unpinned reference. A missing,
+retired or type-incompatible endpoint contributes no match in either
+direction. Never retry a missing pin at the head.
+Outgoing traversal starts
 at the source and incoming traversal at the target. Check `where` against
 the far endpoint type. A traversal holds if at least one visible edge
 reaches a visible bead that satisfies the predicate, which defaults to

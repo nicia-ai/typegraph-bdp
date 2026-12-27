@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
-import { defaultPageLimit } from "../../src/contracts.ts";
+import { LIMITS } from "../../src/contracts.ts";
 import {
   type ChangeEvent,
   changeEventSchema,
+  epochSchema,
 } from "../../src/contracts/transfer.ts";
 import { AppError } from "../../src/errors.ts";
 import type { ChangeLog } from "../../src/store.ts";
@@ -22,9 +23,12 @@ beforeAll(async () => {
 });
 afterAll(() => store.close());
 
+const PAGE = LIMITS.pageMaximum;
+const EPOCH = epochSchema.parse("epoch-1");
 const eventAt = (ordinal: number): ChangeEvent =>
   changeEventSchema.parse({
     kind: "created",
+    epoch: EPOCH,
     ordinal,
     at: "2026-12-20T00:00:00Z",
     transaction: `tx-${String(ordinal)}`,
@@ -44,7 +48,11 @@ function growingLog(length: number) {
       ({ ordinal }) => ordinal > after && ordinal <= head,
     );
     log.push(eventAt(log.length + 1));
-    return Promise.resolve({ items: items.slice(0, limit), head });
+    return Promise.resolve({
+      epoch: EPOCH,
+      items: items.slice(0, limit),
+      head,
+    });
   });
   const changes: ChangeLog = { read, next: () => Promise.resolve() };
   return { read, ...serve({ store: { ...store, changes } }) };
@@ -58,25 +66,25 @@ const range = (from: number, to: number) =>
 
 describe("the change log over a stubbed store", () => {
   it("reads in page-sized batches through the head its first batch observed", async () => {
-    const length = 2 * defaultPageLimit + 3;
+    const length = 2 * PAGE + 3;
     const { read, send } = growingLog(length);
-    expect(await ordinalsOf(await send("-/changes?after=1"))).toStrictEqual(
-      range(2, length),
-    );
+    expect(
+      await ordinalsOf(await send(`-/changes?epoch=${EPOCH}&after=1`)),
+    ).toStrictEqual(range(2, length));
     expect(read.mock.calls.map(([request]) => request)).toStrictEqual([
-      { after: 1, limit: defaultPageLimit },
-      { after: defaultPageLimit + 1, limit: defaultPageLimit, through: length },
+      { after: 1, limit: PAGE },
+      { after: PAGE + 1, limit: PAGE, through: length },
       {
-        after: 2 * defaultPageLimit + 1,
-        limit: defaultPageLimit,
+        after: 2 * PAGE + 1,
+        limit: PAGE,
         through: length,
       },
     ]);
   });
 
   it("stops after the requested number of events, across batches", async () => {
-    const { read, send } = growingLog(2 * defaultPageLimit);
-    const limit = defaultPageLimit + 2;
+    const { read, send } = growingLog(2 * PAGE);
+    const limit = PAGE + 2;
     expect(
       await ordinalsOf(await send(`-/changes?limit=${String(limit)}`)),
     ).toStrictEqual(range(1, limit));
@@ -84,15 +92,16 @@ describe("the change log over a stubbed store", () => {
   });
 
   it("answers a first batch that fails as a fault, and aborts the body when a later one fails", async () => {
-    const { read, send, faults } = growingLog(defaultPageLimit + 1);
+    const { read, send, faults } = growingLog(PAGE + 1);
     const failure = new AppError("internal", "The log went away");
     read.mockRejectedValueOnce(failure);
     const refused = await send("-/changes");
     expect(refused.status).toBe(500);
     read
       .mockResolvedValueOnce({
-        items: range(1, defaultPageLimit).map(eventAt),
-        head: defaultPageLimit + 1,
+        epoch: EPOCH,
+        items: range(1, PAGE).map(eventAt),
+        head: PAGE + 1,
       })
       .mockRejectedValueOnce(failure);
     const response = await send("-/changes");
@@ -100,6 +109,23 @@ describe("the change log over a stubbed store", () => {
     await expect(response.text()).rejects.toThrow("The log went away");
     expect(faults.map(({ error }) => error)).toStrictEqual([failure, failure]);
     expect(new Set(faults.map(({ cause }) => cause)).size).toBe(2);
+  });
+
+  it("ends the body short when the log is replaced under it", async () => {
+    const { read, send, faults } = growingLog(PAGE + 1);
+    read
+      .mockResolvedValueOnce({
+        epoch: EPOCH,
+        items: range(1, PAGE).map(eventAt),
+        head: PAGE + 1,
+      })
+      .mockResolvedValueOnce({
+        epoch: epochSchema.parse("epoch-2"),
+        items: [eventAt(PAGE + 1)],
+        head: PAGE + 1,
+      });
+    await expect((await send("-/changes")).text()).rejects.toThrow(/replaced/u);
+    expect(faults).toHaveLength(1);
   });
 
   it("refuses a resumption it cannot read before starting the stream", async () => {

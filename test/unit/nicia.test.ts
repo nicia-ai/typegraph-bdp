@@ -33,10 +33,12 @@ describe("the Nicia Brain adapter", () => {
         storageClasses: ["durable"],
         revisionModel: "unversioned",
         idModel: "reusable",
+        adHoc: false,
+        provenance: false,
       },
-      basis: {
-        show: {},
-        list: { maxLimit: 200 },
+      intrinsics: {
+        show: { expand: true },
+        list: {},
         types: {},
         operations: {},
         call: {},

@@ -58,12 +58,10 @@ const writeBody = z.strictObject({
   links: metadataSchema.optional(),
 });
 const queryBody = z.strictObject({
-  include: z.tuple([z.literal("body")]),
-  after: z
-    .string()
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)
-    .optional(),
-  limit: z.int().min(1).max(100),
+  documents: z.literal(false),
+  includeBody: z.literal(true),
+  cursor: z.string().optional(),
+  limit: z.int().min(1).max(25),
 });
 
 const answer = (data: unknown): Response => Response.json({ data });
@@ -239,9 +237,9 @@ export function fakeBrain(
     const { method, path } = seen;
     if (path === "") return identityReply();
     if (path === "/query") {
-      const { after = "", limit } = queryBody.parse(seen.body);
+      const { cursor = "", limit } = queryBody.parse(seen.body);
       const rest = [...records]
-        .filter(([id]) => compareCodePoints(id, after) > 0)
+        .filter(([id]) => compareCodePoints(id, cursor) > 0)
         .toSorted(([left], [right]) => compareCodePoints(left, right));
       const page = rest.slice(0, limit);
       return answer({

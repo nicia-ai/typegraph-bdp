@@ -12,7 +12,7 @@ import {
 } from "./core-calls.ts";
 import { trackerPackage } from "./host-package.ts";
 import {
-  fullPage,
+  everyResource,
   storageEngines,
   success,
   withStore,
@@ -112,7 +112,14 @@ describe.each(storageEngines)("importing into $name", (engine) => {
       const expected = {
         imported: 3,
         skipped: 0,
-        conflicts: [],
+        // What a replacement overwrites is still reported.
+        conflicts: [
+          {
+            ordinal: 2,
+            id: { id: "other" },
+            reason: "The identity holds different state here",
+          },
+        ],
         created: 1,
         updated: 1,
         unchanged: 1,
@@ -235,11 +242,9 @@ describe.each(storageEngines)("importing into $name", (engine) => {
         { history: true, conflict: "skip" },
       );
       expect(report).toMatchObject({ imported: 1, skipped: 2 });
-      expect(
-        (await store.list({ after: "", limit: fullPage.limit })).map(
-          ({ id }) => id.id,
-        )[0],
-      ).toBe("c");
+      expect((await everyResource(store)).map(({ id }) => id.id)).toStrictEqual(
+        ["c"],
+      );
       expect(
         problemCode(await core(store, "delete", { target: { id: "b" } })),
       ).toBe("resource-not-found");

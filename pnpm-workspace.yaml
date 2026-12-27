@@ -3,5 +3,3 @@ allowBuilds:
   esbuild: true
   better-sqlite3: true
   workerd: true
-minimumReleaseAgeExclude:
-  - everystate@0.4.11

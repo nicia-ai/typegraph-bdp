@@ -1,4 +1,5 @@
 import type { HostPackage } from "../../engine/implementation.ts";
+import documents from "../documents.json" with { type: "json" };
 import { issueComputed } from "./computed.ts";
 import {
   addDependency,
@@ -33,6 +34,7 @@ import { issueRules, issueWrites } from "./writes.ts";
 export const issuePackage: HostPackage = {
   ...issueRules,
   distribution: ISSUE_PACKAGE,
+  document: documents.issue,
   operations: {
     listReadyWork,
     countReadyWork,

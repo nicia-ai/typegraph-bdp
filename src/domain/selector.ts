@@ -1,25 +1,14 @@
-import type { JsonValue, Metadata, Resource } from "../contracts.ts";
-import {
-  decodePointer,
-  entry,
-  isJsonArray,
-  isJsonObject,
-  toJson,
-} from "./json.ts";
+import type { JsonValue, Metadata, Selector } from "../contracts.ts";
+import { decodePointer, entry, isJsonArray, isJsonObject } from "./json.ts";
 
-// The include/omit part of a BDP selector. Pointers are RFC 6901 JSON Pointers.
-export type ResourceProjection = Readonly<{
-  include?: ReadonlyArray<string> | undefined;
-  omit?: ReadonlyArray<string> | undefined;
-}>;
-
-// A partial representation: the projected members plus the never-dropped `id` and `type`.
-export type ProjectedResource = Metadata;
+// The include and omit parts of a BDP selector, applied to one representation.
+// Both name locations of the original: a list closes up once, at the end.
 
 const WHOLE = "whole";
 type Selection = typeof WHOLE | Map<string, Selection>;
+type Marks = Selection | undefined;
 
-const KEPT_MEMBERS = new Set(["id", "type"]);
+const KEPT_MEMBERS: ReadonlySet<string> = new Set(["id", "type"]);
 
 function select(pointers: ReadonlyArray<string>): Selection {
   const root = new Map<string, Selection>();
@@ -38,69 +27,52 @@ function select(pointers: ReadonlyArray<string>): Selection {
   return root;
 }
 
+const childMarks = (marks: Marks, key: string): Marks =>
+  marks === WHOLE || marks === undefined ? marks : marks.get(key);
+
 function entriesOf(value: JsonValue): ReadonlyArray<[string, JsonValue]> {
   if (isJsonArray(value))
     return value.map((item, index) => [String(index), item]);
   return isJsonObject(value) ? Object.entries(value) : [];
 }
 
-function rebuild(
-  source: JsonValue,
-  entries: ReadonlyArray<[string, JsonValue]>,
-): JsonValue {
-  return isJsonArray(source) ?
-      entries.map(([, item]) => item)
-    : Object.fromEntries(entries);
-}
-
-// Included array elements keep their relative order and close up the gaps left by excluded ones.
-function include(
-  source: JsonValue,
-  selection: Selection,
+// What is left of a value. One selected in its own right survives the loss of
+// everything inside it, and one only on the way to a selection does not.
+function remaining(
+  value: JsonValue,
+  marks: Readonly<{ included: Marks; omitted: Marks }>,
 ): JsonValue | undefined {
-  if (selection === WHOLE) return source;
-  const kept = entriesOf(source).flatMap(([key, item]) => {
-    const inner = selection.get(key);
-    if (inner === undefined) return [];
-    const picked = include(item, inner);
-    return picked === undefined ? [] : [entry(key, picked)];
+  const { included, omitted } = marks;
+  if (included === undefined || omitted === WHOLE) return undefined;
+  if (typeof value !== "object" || value === null)
+    return included === WHOLE ? value : undefined;
+  const kept = entriesOf(value).flatMap(([key, item]) => {
+    const rest = remaining(item, {
+      included: childMarks(included, key),
+      omitted: childMarks(omitted, key),
+    });
+    return rest === undefined ? [] : [entry(key, rest)];
   });
-  return kept.length === 0 ? undefined : rebuild(source, kept);
+  if (kept.length === 0 && included !== WHOLE) return undefined;
+  return isJsonArray(value) ?
+      kept.map(([, item]) => item)
+    : Object.fromEntries(kept);
 }
 
-// Omitted array indexes name elements of the original array, not of a partly omitted one.
-function omit(source: JsonValue, selection: Selection): JsonValue | undefined {
-  if (selection === WHOLE) return undefined;
-  const kept = entriesOf(source).flatMap(([key, item]) => {
-    const inner = selection.get(key);
-    if (inner === undefined) return [entry(key, item)];
-    const remaining = omit(item, inner);
-    return remaining === undefined ? [] : [entry(key, remaining)];
-  });
-  return rebuild(source, kept);
-}
-
-// Applies `include` first and then `omit`. `id` and `type` are never dropped.
 export function projectResource(
-  resource: Resource,
-  projection: ResourceProjection,
-): ProjectedResource {
-  const document = toJson(resource);
-  if (document === undefined || !isJsonObject(document)) return {};
-  const included =
-    projection.include === undefined ?
-      document
-    : (include(document, select(projection.include)) ?? {});
-  const projected =
-    projection.omit === undefined ?
-      included
-    : (omit(included, select(projection.omit)) ?? {});
-  const members = isJsonObject(projected) ? projected : {};
+  representation: Metadata,
+  { include, omit }: Pick<Selector, "include" | "omit">,
+): Metadata {
+  if (include === undefined && omit === undefined) return representation;
+  const rest = remaining(representation, {
+    included: include === undefined ? WHOLE : select(include),
+    omitted: omit === undefined ? undefined : select(omit),
+  });
+  const members = isJsonObject(rest) ? rest : {};
   return Object.fromEntries(
-    Object.entries(document).flatMap(([key, value]) => {
-      if (KEPT_MEMBERS.has(key)) return [[key, value]];
-      const member = members[key];
-      return member === undefined ? [] : [[key, member]];
+    Object.entries(representation).flatMap(([key, value]) => {
+      const member = KEPT_MEMBERS.has(key) ? value : members[key];
+      return member === undefined ? [] : [entry(key, member)];
     }),
   );
 }

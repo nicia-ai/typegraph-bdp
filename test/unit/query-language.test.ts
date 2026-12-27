@@ -3,18 +3,22 @@ import { describe, expect, it } from "vitest";
 
 import {
   isLive,
+  isNameSegment,
+  type JsonValue,
   type LiveResource,
   resourceSchema,
 } from "../../src/contracts.ts";
-import type {
-  Condition,
-  QueryExpr,
-  SortKey,
+import {
+  type Condition,
+  filterSchema,
+  type QueryExpr,
+  type SortKey,
+  sortKeySchema,
 } from "../../src/contracts/conditions.ts";
 import { candidateTypes } from "../../src/domain/candidates.ts";
 import { compareCodePoints } from "../../src/domain/compare.ts";
 import { MODEL } from "../../src/domain/packages/authorities.ts";
-import { typeKey } from "../../src/domain/packages/relationships.ts";
+import { typeKey } from "../../src/domain/packages/schemas.ts";
 import { compileFilter, compileQuery } from "../../src/domain/predicate.ts";
 import { declaredPaths } from "../../src/domain/references.ts";
 import { rank } from "../../src/domain/search.ts";
@@ -23,7 +27,13 @@ import { neighborsIn, referenceGraph } from "../../src/domain/traversal.ts";
 import { walkGraph } from "../../src/engine/walk.ts";
 import { AppError } from "../../src/errors.ts";
 import { requireDefined } from "../../src/result.ts";
-import { acmeAuthority, catalogOf, trackerPackage } from "./host-package.ts";
+import {
+  acmeAuthority,
+  acmePackage,
+  catalogOf,
+  SET1_IMPORTS,
+  trackerPackage,
+} from "./host-package.ts";
 import { propertyRuns } from "./property-budget.ts";
 import { success } from "./storage-engines.ts";
 
@@ -58,6 +68,74 @@ const matching = (where: ReadonlyArray<Condition>) => {
   const test = success(compileFilter(catalog, where));
   return ids(resources.filter(test));
 };
+
+describe("a filter over declared values", () => {
+  const HOME = "https://home.example/";
+  const holder = {
+    ...catalogOf(
+      acmePackage({
+        definition: {
+          imports: SET1_IMPORTS,
+          beadTypes: {
+            Holder: {
+              properties: {
+                tags: { type: "set", items: { type: "string" } },
+                near: { type: "core.ref", arguments: [{ type: "any" }] },
+                many: {
+                  type: "array",
+                  items: { type: "core.ref", arguments: [{ type: "any" }] },
+                },
+                open: { type: "any" },
+              },
+            },
+          },
+        },
+      }),
+    ),
+    home: HOME,
+  };
+  const reference = { id: "x" };
+  const held = live(
+    "h",
+    {
+      tags: ["a", "b"],
+      near: reference,
+      many: [reference],
+      open: [["a", "b"], reference],
+    },
+    "Holder",
+    authority,
+  );
+  const holds = (condition: Condition) =>
+    success(compileFilter(holder, [condition]))(held);
+  const equal = (name: string, value: JsonValue): Condition => ({
+    kind: "compare",
+    field: field(name),
+    op: "eq",
+    value,
+  });
+
+  it("compares a set by its members, and open JSON as it is spelled", () => {
+    expect(holds(equal("tags", ["b", "a"]))).toBe(true);
+    expect(holds(equal("tags", ["b"]))).toBe(false);
+    expect(holds(equal("open", [["b", "a"], reference]))).toBe(false);
+  });
+
+  it("reads an omitted, null or exact local scope as this scope", () => {
+    for (const scope of [null, HOME]) {
+      const spelled = { scope, ...reference };
+      expect(holds(equal("near", spelled))).toBe(true);
+      expect(
+        holds({ kind: "contains", field: field("many"), value: spelled }),
+      ).toBe(true);
+      expect(holds(equal("open", [["a", "b"], spelled]))).toBe(false);
+    }
+    expect(
+      holds(equal("near", { scope: "https://home.example", ...reference })),
+    ).toBe(false);
+    expect(holds(equal("near", { ...reference, rev: "r" }))).toBe(false);
+  });
+});
 
 describe("a filter", () => {
   it.each<[string, Condition, ReadonlyArray<string>]>([
@@ -102,10 +180,46 @@ describe("a filter", () => {
       ["c"],
     ],
     [
-      "an unanchored regex",
-      { kind: "matches", field: field("s"), pattern: "[Aa]", using: "regex" },
+      "a regex over the whole text",
+      {
+        kind: "matches",
+        field: field("s"),
+        pattern: ".*[Aa].*",
+        using: "regex",
+      },
       ["a", "b", "c"],
     ],
+    [
+      "no part of a text by a regex",
+      { kind: "matches", field: field("s"), pattern: "[Aa]", using: "regex" },
+      [],
+    ],
+    [
+      "no missing value by inequality, and one of another kind",
+      { kind: "compare", field: field("flag"), op: "ne", value: 1 },
+      ["c"],
+    ],
+    [
+      "no order across kinds",
+      { kind: "compare", field: field("n"), op: "gt", value: "0" },
+      ["b"],
+    ],
+    [
+      "no exclusion from what is not a collection",
+      { kind: "excludes", field: field("s"), value: "x" },
+      [],
+    ],
+    [
+      "no text in an object",
+      {
+        kind: "matches",
+        field: field("deep"),
+        pattern: "",
+        using: "substring",
+      },
+      [],
+    ],
+    ["nothing through a scalar", { kind: "has", field: field("n", "0") }, []],
     ["presence of null", { kind: "has", field: field("flag") }, ["c"]],
     ["absence", { kind: "missing", field: field("tags") }, ["c", "d"]],
     [
@@ -139,7 +253,7 @@ describe("a filter", () => {
       [],
     ],
     [
-      "an informal type",
+      "an ad hoc type",
       { kind: "is-type", type: { type: "my/note" } },
       ["a", "b", "c"],
     ],
@@ -172,6 +286,18 @@ describe("a filter", () => {
       { kind: "matches", field: ["id"], pattern: "(a)\\1", using: "regex" },
     ],
     [
+      "a glob that ends in a backslash",
+      {
+        kind: "not",
+        condition: {
+          kind: "matches",
+          field: ["id"],
+          pattern: "a\\",
+          using: "glob",
+        },
+      },
+    ],
+    [
       "an ambiguous type",
       {
         kind: "not",
@@ -187,6 +313,16 @@ describe("a filter", () => {
     });
   });
 });
+
+it.each([[[]], [["title"]], [["Body", "n"]]])(
+  "reads no condition or sort key over the path %j",
+  (path) => {
+    const has = { kind: "has", field: path };
+    for (const condition of [has, { kind: "not", condition: has }])
+      expect(filterSchema.safeParse([condition]).success).toBe(false);
+    expect(sortKeySchema.safeParse({ field: path }).success).toBe(false);
+  },
+);
 
 describe("a query", () => {
   const owner = { authority, type: "Ticket" };
@@ -231,6 +367,8 @@ describe("a query", () => {
   it("declares every reference path an installed type holds", () => {
     expect([...declaredPaths(catalog)].toSorted()).toStrictEqual([
       "blocks",
+      // Every descriptor names its definition.
+      "definition",
       "depends",
       "epic",
       "seeAlso",
@@ -441,7 +579,9 @@ describe("sorting and ranking", () => {
   it("sorts without keys by ID in code point order, whatever the input order", () => {
     fc.assert(
       fc.property(
-        fc.uniqueArray(fc.string({ unit: "grapheme", minLength: 1 })),
+        fc.uniqueArray(
+          fc.string({ unit: "grapheme", minLength: 1 }).filter(isNameSegment),
+        ),
         (names) => {
           const sorted = ids(
             sortResources(

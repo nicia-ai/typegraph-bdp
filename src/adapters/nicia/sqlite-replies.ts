@@ -91,11 +91,13 @@ export async function openSqliteReplies(
       }),
     settle: (key, reply) =>
       guarded(() => {
-        database
+        const { changes } = database
           .prepare(
             "UPDATE keyed_call SET reply = ? WHERE brain = ? AND key = ?",
           )
           .run(JSON.stringify(reply), brainId, key);
+        if (changes !== 1)
+          throw new AppError("internal", "A reply was settled for no claim");
       }),
     release: (key) =>
       guarded(() => {

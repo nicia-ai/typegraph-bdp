@@ -1,6 +1,7 @@
 // Each modeled protocol registers its model checks and trace conformance here.
 import "./commit-race-conformance.ts";
 import "./data-dir-lock-conformance.ts";
+import "./import-transfer-conformance.ts";
 import "./pagination-conformance.ts";
 import "./reply-claim-conformance.ts";
 import "./resource-lifecycle-conformance.ts";

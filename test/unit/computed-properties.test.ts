@@ -15,6 +15,7 @@ import { memberOf } from "../../src/domain/json.ts";
 import { requireDefined } from "../../src/result.ts";
 import {
   core,
+  coreOperation,
   exported,
   idOf,
   problemCode,
@@ -25,6 +26,7 @@ import {
 } from "./core-calls.ts";
 import { accepting, JSON_TYPE, serve } from "./http-fixture.ts";
 import {
+  everyResource,
   fullPage,
   storageEngines,
   success,
@@ -206,6 +208,36 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
         createdBy: ADA.id,
         updatedAt: NOW.toISOString(),
       });
+    });
+  });
+
+  it.each([
+    ["from one principal", [ADA], ADA.id],
+    [
+      "from one principal asserted twice",
+      [ADA, { ...ADA, displayName: "A." }],
+      ADA.id,
+    ],
+    [
+      "from no pick of two principals",
+      [ADA, { id: "urn:people:bob" }],
+      undefined,
+    ],
+    ["only from evidence", [], undefined],
+  ])("names the creator %s", async (_name, principals, creator) => {
+    await withStore(opened(), async (store) => {
+      valueOf(
+        await send(store, coreOperation("create"), {
+          arguments: {
+            type: "Task",
+            body: issue("One"),
+            requestedId: { kind: "exact", value: "one" },
+          },
+          ...(principals.length === 0 ? {} : { provenance: { principals } }),
+        }),
+      );
+      valueOf(await merge(store, "one", { title: "Later" }));
+      expect(await member(store, "one", "createdBy")).toBe(creator);
     });
   });
 
@@ -460,7 +492,7 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
         "later",
         issue("Later", { deferUntil: LATER }),
       );
-      const listed = (await store.list(fullPage)).filter(({ id }) =>
+      const listed = (await everyResource(store)).filter(({ id }) =>
         ["epic", "child"].includes(id.id),
       );
       expect(
@@ -531,16 +563,15 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
       const { send: request } = serve({ store });
       const read = async (path: string): Promise<unknown> =>
         (await request(path, accepting(JSON_TYPE))).json();
-      expect(idsOf(await read("-/list?type=Issue&body.ready=true"))).toEqual([
+      expect(idsOf(await read("-/list?type=Task&body.ready=true"))).toEqual([
         "child",
-        "epic",
       ]);
       const pageSchema = z.looseObject({
         items: resourceSchema.array(),
         next: z.string().optional(),
       });
       const first = pageSchema.parse(
-        await read("-/list?body.ready=true&pageSize=1"),
+        await read("-/list?body.ready=true&bdp-page-size=1&bdp-format=page"),
       );
       const second = pageSchema.parse(
         await read(requireDefined(first.next, "a second page")),

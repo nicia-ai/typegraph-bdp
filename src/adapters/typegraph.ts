@@ -7,9 +7,9 @@ import {
   isLive,
   LIMITS,
   type LiveResource,
+  pageCursorSchema,
   type Resource,
 } from "../contracts.ts";
-import { compareCodePoints } from "../domain/compare.ts";
 import { isReservedId } from "../domain/resource-id.ts";
 import { byId } from "../domain/sort.ts";
 import type { HostPackage } from "../engine/implementation.ts";
@@ -34,13 +34,16 @@ import { AppError } from "../errors.ts";
 import type { graph, GraphTransaction } from "../graph.ts";
 import { BUILT_IN_PACKAGES } from "../packages/index.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
-import type { BdpStore, RevisionPage } from "../store.ts";
+import type { BdpStore, Listing, ListInput, RevisionPage } from "../store.ts";
 import { callTransactionOf } from "./typegraph/calls.ts";
 import { decodeCursor, encodeCursor } from "./typegraph/cursor.ts";
 import {
+  acceptSegment,
+  TRANSFER_LIFETIME_SECONDS,
+} from "./typegraph/import-segments.ts";
+import {
   eventsAfter,
   everyLive,
-  liveAfter,
   originsOf,
   readHead,
   readRevision,
@@ -106,16 +109,25 @@ const CAPABILITIES = {
     storageClasses: ["durable"],
     revisionModel: "versioned",
     idModel: "permanent",
+    provenance: true,
+    adHoc: true,
+    aliases: {},
   },
-  basis: {
-    show: {},
-    list: { maxLimit: LIMITS.pageMaximum },
+  intrinsics: {
+    show: { expand: true },
+    list: {},
     revisions: { maxLimit: LIMITS.pageMaximum },
     changes: { sse: true, tracing: true },
     types: {},
     operations: {},
     export: { history: true, continuation: true },
-    import: { history: true, atomic: true },
+    import: {
+      history: true,
+      atomic: true,
+      maxRecords: LIMITS.importRecords,
+      maxBytes: LIMITS.importBodyBytes,
+      segmented: { minLifetimeSeconds: TRANSFER_LIFETIME_SECONDS },
+    },
     call: {},
   },
 } as const;
@@ -199,17 +211,23 @@ function assemble(
     capabilities: CAPABILITIES,
     descriptors,
     scope,
-    revisionModel: "versioned",
     get: (request) => read((tx) => readResource(presenting(tx), request)),
-    list: (request) => read((tx) => listAfter(presenting(tx), request)),
+    list: (request) =>
+      read((tx) => listAt(tx, { installation, hooks, request })),
     revisions: (request) =>
       read((tx) => revisionsPage(presenting(tx), request)),
     changes: {
       read: ({ after, limit, through }) =>
         read(async (tx) => {
-          const head = through ?? (await scopeState(tx)).ordinal;
-          const items = await eventsAfter(tx, { after, through: head, limit });
-          return { items, head };
+          const { epoch, ordinal } = await scopeState(tx);
+          const head = through ?? ordinal;
+          const items = await eventsAfter(tx, {
+            epoch,
+            after,
+            through: head,
+            limit,
+          });
+          return { epoch, items, head };
         }),
       next: follow.next,
     },
@@ -220,6 +238,8 @@ function assemble(
         runImport(tx, { hooks, installation, request });
       return request.dryRun ? read(run) : committing(run);
     },
+    importSegment: (segment) =>
+      committing((tx) => acceptSegment(tx, { hooks, installation, segment })),
     close: follow.close,
   };
 }
@@ -260,18 +280,52 @@ async function readResource(
     : present(found);
 }
 
-async function listAfter(
-  { tx, installation: { catalog }, present }: Reading,
-  input: Parameters<BdpStore["list"] & object>[0],
-): Promise<ReadonlyArray<LiveResource>> {
-  const { after = "", limit } = input;
-  const installed = catalog.descriptors.filter(
-    ({ id }) => compareCodePoints(id.id, after) > 0,
+// The whole scope at one moment: now, or the log and the clock as an earlier
+// read found them.
+async function listAt(
+  tx: GraphTransaction,
+  input: Readonly<{
+    installation: Installation;
+    hooks: CallHooks;
+    request: ListInput;
+  }>,
+): Promise<Result<Listing, Fault>> {
+  const { installation, hooks, request } = input;
+  const { at, includeSystem, limit } = request;
+  const { catalog, descriptors } = installation;
+  const { key, ordinal } = await scopeState(tx);
+  const token = at === undefined ? undefined : pageCursorSchema.parse(at);
+  const moment =
+    token === undefined ?
+      ok({
+        read: "list" as const,
+        cut: ordinal,
+        now: hooks.clock().toISOString(),
+        catalog: catalog.digest,
+      })
+    : decodeCursor({ key, token, read: "list" });
+  if (!moment.ok) return moment;
+  const { cut, now } = moment.value;
+  if (moment.value.catalog !== catalog.digest || cut > ordinal)
+    return err({ code: "cursor-expired" });
+  const stored = await everyLive(tx, at === undefined ? undefined : cut);
+  const present = presenterOf(
+    catalog,
+    viewerOf({
+      catalog,
+      now,
+      reader: {
+        live: () => Promise.resolve(stored),
+        origins: () => originsOf(tx),
+      },
+    }),
   );
-  const shown: LiveResource[] = [];
-  for (const resource of await liveAfter(tx, { after, limit }))
-    shown.push(await presentCurrent(present, resource));
-  return [...shown, ...installed].toSorted(byId).slice(0, limit);
+  const items: LiveResource[] = [];
+  for (const resource of [...stored, ...(includeSystem ? descriptors : [])]
+    .toSorted(byId)
+    .slice(0, limit))
+    items.push(await presentCurrent(present, resource));
+  return ok({ at: encodeCursor(moment.value, key), items });
 }
 
 // History oldest first, through the cut its first window read at. An installed

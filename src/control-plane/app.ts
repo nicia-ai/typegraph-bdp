@@ -1,8 +1,11 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 
 import { HTTP_STATUS } from "../contracts.ts";
-import { authorizeBearer, type BearerToken } from "../http/bearer.ts";
-import { preflight } from "../http/cors.ts";
+import {
+  authorizeBearer,
+  type BearerToken,
+  digestBearer,
+} from "../http/bearer.ts";
 import {
   missing,
   refusal,
@@ -10,7 +13,7 @@ import {
   wrongMethod,
 } from "../http/responses.ts";
 import { assertNever, requireDefined } from "../result.ts";
-import { faultReply, workerReply } from "../worker-shell.ts";
+import { faultReply } from "../worker-shell.ts";
 import { grantStoreAccess, readStoreRequest } from "./store-access.ts";
 
 export type ControlPlaneSettings = Readonly<{
@@ -52,7 +55,7 @@ const storeOf = (c: Context<ControlPlane>) =>
 export function createControlPlane(
   settings: ControlPlaneSettings,
 ): ControlPlaneApp {
-  const authorize = authorizeBearer(settings.token);
+  const authorize = authorizeBearer(digestBearer(settings.token));
   const app = new Hono<ControlPlane>({
     getPath: pathBelow(settings.serviceUrl),
   });
@@ -62,20 +65,10 @@ export function createControlPlane(
     await next();
   });
 
-  // In the BDP handler's order: preflights carry no credentials, so they are
-  // answered first, then the request is authorized.
   const controlRequests: MiddlewareHandler<ControlPlane> = async (c, next) => {
-    if (c.req.method === "OPTIONS") {
-      c.res = workerReply(preflight());
-      return;
-    }
     const blocked = await authorize(c.req.raw);
-    if (blocked !== undefined) {
-      c.res = workerReply(blocked);
-      return;
-    }
-    await next();
-    workerReply(c.res);
+    if (blocked === undefined) await next();
+    else c.res = blocked;
   };
   app.use("/stores/*", controlRequests);
 
@@ -128,7 +121,7 @@ export function createControlPlane(
 
   app.all(`/:store{${STORE_ID}}/*`, (c) => storeOf(c).fetch(c.req.raw));
 
-  app.notFound(() => workerReply(missing()));
+  app.notFound(() => missing());
   app.onError((error, c) => faultReply({ error, cause: c.get("cause") }));
   return app;
 }

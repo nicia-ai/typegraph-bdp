@@ -16,17 +16,17 @@ import {
 type Slot = "absent" | "live" | "retired";
 type Outcome = ResourceTransition["kind"] | (typeof LIFECYCLE_REFUSALS)[number];
 
-const LIVE_REVISION = "r1";
+const HEAD_REVISION = "r1";
 const LIVE_BODY = 1;
 const currents: Readonly<Record<Slot, Resource | undefined>> = {
   absent: undefined,
   live: resourceSchema.parse({
-    id: { id: "a", rev: LIVE_REVISION },
+    id: { id: "a", rev: HEAD_REVISION },
     type: "t",
     body: LIVE_BODY,
   }),
   retired: resourceSchema.parse({
-    id: { id: "a", rev: "r2" },
+    id: { id: "a", rev: HEAD_REVISION },
     type: "t",
     body: null,
     retired: true,
@@ -39,10 +39,10 @@ const bodyIs =
     resource.body === body;
 
 // Each revision guard beside each precondition, with whether it holds of the
-// live resource.
+// current state.
 const revisionGuards = [
   { name: "any revision", holds: true, guards: {} },
-  { name: "the head", holds: true, guards: { ifRevision: LIVE_REVISION } },
+  { name: "the head", holds: true, guards: { ifRevision: HEAD_REVISION } },
   { name: "a stale head", holds: false, guards: { ifRevision: "r0" } },
 ] as const satisfies ReadonlyArray<GuardCase>;
 const preconditions = [
@@ -91,6 +91,8 @@ function specified(): ReadonlyArray<Specified> {
     ...guarded.flatMap(({ name, guards, unguarded, refusal }) => [
       ...(["refuse", "upsert", "require"] as const).map((absent) => {
         const upserts = absent !== "refuse" && unguarded;
+        // A revival can require the retirement it has seen.
+        const revives = absent !== "refuse" && !("precondition" in guards);
         return {
           name: `update, ${absent}, if ${name}`,
           command: { kind: "update", guards, absent } as const,
@@ -100,7 +102,7 @@ function specified(): ReadonlyArray<Specified> {
               absent === "require" ?
                 "precondition-failed"
               : (refusal ?? "update"),
-            retired: upserts ? "revive" : "resource-erased",
+            retired: revives ? (refusal ?? "revive") : "resource-erased",
           } as const,
         };
       }),

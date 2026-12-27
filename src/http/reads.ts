@@ -1,26 +1,34 @@
 import {
   type Fault,
+  isLive,
   type PageCursor,
   pageCursorSchema,
   type ResourceId,
+  resourceIdSchema,
   type Revision,
   revisionSchema,
+  type Selector,
   selectorSchema,
 } from "../contracts.ts";
-import { toJsonObject } from "../domain/json.ts";
+import type { TransferFormat } from "../contracts/model.ts";
+import { invalid } from "../domain/fault.ts";
 import { presentResource } from "../domain/presentation.ts";
 import { localUrl } from "../domain/resource-url.ts";
-import {
-  projectResource,
-  type ResourceProjection,
-} from "../domain/selector.ts";
+import { selectResource } from "../engine/selection.ts";
 import { parseJsonWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
 import { serviceLink } from "./discovery.ts";
 import type { Answer, Exchange } from "./exchange.ts";
 import { negotiate } from "./formats.ts";
-import { compilePredicates, scan, splitPredicates } from "./predicates.ts";
-import { invalid, readLimit, readQuery, windowOf } from "./query.ts";
+import { readListRequest, selectList } from "./list.ts";
+import {
+  encodePairs,
+  FORMAT_CONTROL,
+  type Pairs,
+  readPositive,
+  readQuery,
+  windowOf,
+} from "./query.ts";
 import {
   encodeJson,
   encodeLines,
@@ -39,7 +47,7 @@ function readPin(
   raw: string | undefined,
 ): Result<Revision | undefined, Fault> {
   if (raw === undefined) return ok(undefined);
-  if (scope.store.revisionModel === "unversioned")
+  if (scope.store.revisions === undefined)
     return invalid("An unversioned scope has no revision to pin");
   const revision = revisionSchema.safeParse(raw);
   return revision.success ?
@@ -47,126 +55,127 @@ function readPin(
     : invalid("revision must be a revision token");
 }
 
-// No type here declares a named expansion, so every expansion is unknown.
-function readProjection(
+function readSelector(
   raw: string | undefined,
-): Result<ResourceProjection, Fault> {
-  if (raw === undefined) return ok({});
+): Result<Selector | undefined, Fault> {
+  if (raw === undefined) return ok(undefined);
   const selector = parseJsonWith(raw, selectorSchema);
-  if (!selector.ok) return invalid(`select: ${selector.error}`);
-  const { expand = [], ...projection } = selector.value;
-  return expand[0] === undefined ?
-      ok(projection)
-    : invalid(`select: unknown expansion ${expand[0]}`);
+  return selector.ok ? selector : invalid(`select: ${selector.error}`);
 }
 
-// One resource, current or pinned: its envelope as JSON or its body as
-// Markdown.
+// One resource, current or pinned, whole or selected.
 export async function serveResource(
   exchange: Exchange,
   id: ResourceId,
 ): Promise<Answer> {
-  const { scope, request, url } = exchange;
-  const query = readQuery(url, ["revision", "select"]);
-  if (!query.ok) return query;
-  const revision = readPin(exchange, query.value.revision);
+  const { scope, request, query, preference } = exchange;
+  const { store, base } = scope;
+  const { catalog } = store;
+  const named = readQuery(query, ["revision", "select"]);
+  if (!named.ok) return named;
+  const revision = readPin(exchange, named.value.revision);
   if (!revision.ok) return revision;
-  const projection = readProjection(query.value.select);
-  if (!projection.ok) return projection;
-  const format = negotiate(request, ["json", "markdown"], "markdown");
+  const selector = readSelector(named.value.select);
+  if (!selector.ok) return selector;
+  const format = negotiate(preference, {
+    formats: ["json", "markdown"],
+    byDefault: "markdown",
+  });
   if (!format.ok) return format;
-  const found = await scope.store.get({
+  const found = await store.get({
     id,
     ...(revision.value === undefined ? {} : { revision: revision.value }),
   });
   if (!found.ok) return found;
-  const representation =
-    query.value.select === undefined ?
-      toJsonObject(found.value)
-    : projectResource(found.value, projection.value);
-  const text =
-    format.value === "json" ?
-      encodeJson(representation)
-    : presentResource(
-        { catalog: scope.store.catalog, base: scope.base.href },
-        representation,
-      );
-  if (text === undefined)
-    return err({ code: "not-acceptable", detail: "Read this value as JSON" });
+  const representation = await selectResource({
+    catalog,
+    resource: found.value,
+    selector: selector.value,
+    read: async (target, rev) => {
+      const read = await store.get({
+        id: resourceIdSchema.parse(target),
+        ...(rev === undefined ? {} : { revision: revisionSchema.parse(rev) }),
+      });
+      return read.ok && (rev !== undefined || isLive(read.value)) ?
+          read.value
+        : undefined;
+    },
+  });
   return ok(
     serveDocument(request, {
       format: format.value,
-      text,
+      text:
+        format.value === "json" ?
+          encodeJson(representation)
+        : presentResource({ catalog, base: base.href }, representation),
       headers: serviceLink(scope),
     }),
   );
 }
 
-// Whole current resources after an ID, each window read live and narrowed by
-// any predicates.
-export async function serveList(exchange: Exchange): Promise<Answer> {
-  const { scope, request, url } = exchange;
-  const { list } = scope.store;
-  if (list === undefined) return unsupported("list");
-  const { predicates, controls } = splitPredicates(url);
-  const query = readQuery(controls, ["after", "limit"]);
-  if (!query.ok) return query;
-  const limit = readLimit(query.value.limit);
-  if (!limit.ok) return limit;
-  const test = compilePredicates(scope.store.catalog, predicates);
-  if (!test.ok) return test;
-  const format = negotiate(request, ["json", "jsonl"]);
-  if (!format.ok) return format;
-  const { after } = query.value;
-  const { items } = await scan({
-    list,
-    test: test.value,
-    after,
-    want: windowOf(limit.value),
-  });
+// Every match at once.
+export async function serveList(
+  exchange: Exchange,
+  format: TransferFormat,
+): Promise<Answer> {
+  const request = readListRequest(exchange);
+  if (!request.ok) return request;
+  const found = await selectList(exchange, request.value);
+  if (!found.ok) return found;
+  const { items } = found.value;
   return ok(
-    serveDocument(request, {
-      format: format.value,
-      text: format.value === "json" ? encodeJson(items) : encodeLines(items),
+    serveDocument(exchange.request, {
+      format,
+      text: format === "json" ? encodeJson(items) : encodeLines(items),
     }),
   );
+}
+
+function readRevisionsRequest(
+  query: Pairs,
+): Result<
+  Readonly<{ after: PageCursor | undefined; limit: number | undefined }>,
+  Fault
+> {
+  const named = readQuery(query, ["after", "limit"]);
+  if (!named.ok) return named;
+  const limit = readPositive("limit", named.value.limit);
+  if (!limit.ok) return limit;
+  const after = readCursor(named.value.after);
+  return after.ok ? ok({ after: after.value, limit: limit.value }) : after;
 }
 
 // A resource's history, oldest first, continued through a `next` link to the
 // cut its first window read at.
 export async function serveRevisions(
   exchange: Exchange,
-  id: ResourceId,
+  input: Readonly<{ id: ResourceId; format: TransferFormat }>,
 ): Promise<Answer> {
-  const { scope, request, url } = exchange;
+  const { scope, query } = exchange;
+  const { id, format } = input;
   const { revisions } = scope.store;
   if (revisions === undefined) return unsupported("revisions");
-  const query = readQuery(url, ["after", "limit"]);
-  if (!query.ok) return query;
-  const limit = readLimit(query.value.limit);
-  if (!limit.ok) return limit;
-  const after = readCursor(query.value.after);
-  if (!after.ok) return after;
-  const format = negotiate(request, ["json", "jsonl"]);
-  if (!format.ok) return format;
+  const request = readRevisionsRequest(query);
+  if (!request.ok) return request;
+  const { after, limit } = request.value;
   const page = await revisions({
     id,
-    limit: windowOf(limit.value),
-    ...(after.value === undefined ? {} : { after: after.value }),
+    limit: windowOf(limit),
+    ...(after === undefined ? {} : { after }),
   });
   if (!page.ok) return page;
   const { items, cursor } = page.value;
   return ok(
     serveTransient({
-      format: format.value,
-      text: format.value === "json" ? encodeJson(items) : encodeLines(items),
+      format,
+      text: format === "json" ? encodeJson(items) : encodeLines(items),
       headers:
         cursor === undefined ?
           {}
         : {
-            link: nextLink(`${localUrl(scope.base.href, id)}/-/revisions`, {
+            link: nextLink(exchange, {
+              address: `${localUrl(scope.base.href, id)}/-/revisions`,
               after: cursor,
-              limit: query.value.limit,
             }),
           },
     }),
@@ -181,13 +190,18 @@ export function readCursor(
   return cursor.success ? ok(cursor.data) : invalid("after must be a cursor");
 }
 
-// A continuation that repeats the controls it was reached with.
+const AFTER = "after";
+
+// A continuation that repeats exactly the controls it was reached with.
 export function nextLink(
-  address: string,
-  controls: Readonly<Record<string, string | undefined>>,
+  { query, preference: { named } }: Exchange,
+  input: Readonly<{ address: string; after: PageCursor }>,
 ): string {
-  const target = new URL(address);
-  for (const [name, value] of Object.entries(controls))
-    if (value !== undefined) target.searchParams.set(name, value);
-  return `<${target.href}>; rel="next"`;
+  const { address, after } = input;
+  const controls = encodePairs([
+    ...query.filter(([name]) => name !== AFTER),
+    ...(named?.by === "url" ? [[FORMAT_CONTROL, named.format] as const] : []),
+    [AFTER, after],
+  ]);
+  return `<${address}?${controls}>; rel="next"`;
 }

@@ -2,31 +2,39 @@ import { z } from "zod";
 
 import {
   type JsonValue,
-  type Metadata,
+  RESOURCE_FIELDS,
   resourceRefSchema,
 } from "../../contracts.ts";
 import type {
   BeadSchema,
   RecordSchema,
   ScalarSchema,
-  TypeRef,
 } from "../../contracts/model.ts";
-import { AppError } from "../../errors.ts";
-import { parseJson } from "../../parsing.ts";
-import { assertNever, requireDefined } from "../../result.ts";
-import { isJsonArray, isJsonObject } from "../json.ts";
-import { canonicalJson } from "../json.ts";
+import { assertNever } from "../../result.ts";
+import { compareCodeUnits } from "../compare.ts";
+import {
+  canonicalJson,
+  childOf,
+  isJsonArray,
+  isJsonObject,
+  memberOf,
+  sameJson,
+  withMember,
+} from "../json.ts";
+import { opaqueProblem } from "./opaque.ts";
+import { resolved, type Schemas } from "./schemas.ts";
 
-// Checks a value against a Model schema. Nothing is coerced or filled in.
-// Answers with the first problem, named by where in the value it stands.
+// What a value is under a Model schema: whether it satisfies it, which
+// alternative it was written as, and what it equals.
 
-export type RelationshipSchemas = (relationship: TypeRef) => RecordSchema;
+// Answers with the first problem, named by where in the value it stands. Nothing
+// is coerced or filled in.
 
 type Check = Readonly<{
   schema: BeadSchema;
   value: JsonValue;
   at: string;
-  relationships: RelationshipSchemas;
+  schemas: Schemas;
   from: "caller" | "service";
 }>;
 
@@ -36,7 +44,7 @@ export function valueProblem(
   input: Readonly<{
     schema: BeadSchema;
     value: JsonValue;
-    relationships: RelationshipSchemas;
+    schemas: Schemas;
     at?: string;
     from?: Check["from"];
   }>,
@@ -59,16 +67,17 @@ function first<T>(
 }
 
 function check(input: Check): string | undefined {
-  const { schema, value, at, relationships } = input;
+  const { value, at, schemas } = input;
+  const schema = resolved(schemas, input.schema);
   switch (schema.kind) {
     case "any":
       return undefined;
     case "scalar":
       return checkScalar(schema, value, at);
     case "literal":
-      return canonicalJson(schema.value) === canonicalJson(value) ?
-          undefined
-        : problem(at, JSON.stringify(schema.value));
+      return sameJson(schema.value, value) ? undefined : (
+          problem(at, JSON.stringify(schema.value))
+        );
     case "record":
       return checkRecord({ ...input, schema });
     case "d-u": {
@@ -108,10 +117,12 @@ function check(input: Check): string | undefined {
           checkReference(value, at)
         : checkRecord({
             ...input,
-            schema: relationships(schema.relationship),
+            schema: schemas.link(schema.relationship),
           });
+    case "rep":
+      return checkRepresentation({ ...input, schema });
     case "json-type":
-      return checkOpaque(schema, value, at);
+      return opaqueProblem(schema, value, at);
     default:
       return assertNever(schema);
   }
@@ -121,6 +132,46 @@ function checkReference(value: JsonValue, at: string): string | undefined {
   return resourceRefSchema.safeParse(value).success ?
       undefined
     : problem(at, "a resource reference");
+}
+
+// A representation may have been projected, so what is missing is no fault. The
+// body it does show is checked under its own type, which can refine the one
+// asked for.
+function checkRepresentation(
+  input: Omit<Check, "schema"> &
+    Readonly<{ schema: Extract<BeadSchema, { kind: "rep" }> }>,
+): string | undefined {
+  const { value, at, schemas } = input;
+  if (!isJsonObject(value)) return problem(at, "a resource representation");
+  const { type, authority, body, retired } = value;
+  const stray = Object.keys(value).find((name) => !RESOURCE_FIELDS.has(name));
+  if (
+    stray !== undefined ||
+    typeof type !== "string" ||
+    checkReference(value["id"] ?? null, at) !== undefined
+  )
+    return problem(at, "a resource representation");
+  const wanted = input.schema.body;
+  if (wanted.kind !== "type-ref" || retired === true) return undefined;
+  const schema = schemas.body(
+    { type, ...(typeof authority === "string" ? { authority } : {}) },
+    wanted.id,
+  );
+  if (schema === undefined)
+    return problem(at, `a representation of ${wanted.id.memberName}`);
+  if (body === undefined) return undefined;
+  if (!isJsonObject(body)) return problem(`${at}/body`, "an object");
+  return first(Object.entries(body), ([name, member]) => {
+    const property = schema.properties.find((item) => item.name === name);
+    if (property === undefined)
+      return schema.open ? undefined : `${at}/body/${name} is not declared`;
+    return check({
+      ...input,
+      schema: property.type,
+      value: member,
+      at: `${at}/body/${name}`,
+    });
+  });
 }
 
 function checkRecord(
@@ -178,14 +229,16 @@ function checkSet(
   input: Omit<Check, "schema"> &
     Readonly<{ schema: Extract<BeadSchema, { kind: "set" }> }>,
 ): string | undefined {
-  const { schema, value, at } = input;
+  const { schema, value, at, schemas } = input;
   if (!isJsonArray(value)) return problem(at, "an array");
   const { on } = schema;
-  const keys = value.map((item) =>
-    on === undefined || !isJsonObject(item) ?
-      canonicalJson(item)
-    : canonicalJson(on.map((name) => item[name] ?? null)),
-  );
+  const keys = value
+    .map((item) => comparable(schemas, schema.element, item))
+    .map((item) =>
+      on === undefined || !isJsonObject(item) ?
+        canonicalJson(item)
+      : canonicalJson(on.map((name) => item[name] ?? null)),
+    );
   return areDistinct(keys) ?
       first(value, (item, index) =>
         check({
@@ -287,81 +340,133 @@ function isMultiple(value: number, unit: number): boolean {
   );
 }
 
-const compiled = new Map<string, z.ZodType>();
+// A schema that says what a value holds, with every name and choice settled.
+export type Shape = Exclude<
+  BeadSchema,
+  Readonly<{ kind: "type-ref" | "union" | "d-u" }>
+>;
 
-// Compiles an inline JSON Schema. A `url` source would have to be fetched, so
-// installation refuses it.
-function compileJsonSchema(text: string): z.ZodType {
-  const known = compiled.get(text);
-  if (known !== undefined) return known;
-  const parsed = parseJson(text);
-  if (!parsed.ok)
-    throw new AppError("validation", "An inline JSON Schema is not JSON");
-  try {
-    const schema = z.fromJSONSchema(schemaDocument(parsed.value));
-    compiled.set(text, schema);
-    return schema;
-  } catch (cause) {
-    throw new AppError(
-      "validation",
-      "An inline JSON Schema cannot be evaluated",
-      { cause },
-    );
-  }
-}
-
-const SUBSCHEMA = ["items", "additionalProperties", "not", "contains"] as const;
-const SUBSCHEMA_LISTS = ["anyOf", "oneOf", "allOf", "prefixItems"] as const;
-const SUBSCHEMA_MAPS = ["properties", "patternProperties", "$defs"] as const;
-
-// Drops `format` from every schema position, since the evaluator asserts it.
-function unformatted(schema: Metadata): Metadata {
-  const { format: _format, ...rest } = schema;
-  const nested = (value: JsonValue): JsonValue =>
-    isJsonObject(value) ? unformatted(value) : value;
-  const result: Record<string, JsonValue> = { ...rest };
-  for (const key of SUBSCHEMA) {
-    const value = rest[key];
-    if (value !== undefined) result[key] = nested(value);
-  }
-  for (const key of SUBSCHEMA_LISTS) {
-    const value = rest[key];
-    if (value !== undefined && isJsonArray(value))
-      result[key] = value.map(nested);
-  }
-  for (const key of SUBSCHEMA_MAPS) {
-    const value = rest[key];
-    if (value !== undefined && isJsonObject(value))
-      result[key] = Object.fromEntries(
-        Object.entries(value).map(([name, item]) => [name, nested(item)]),
-      );
-  }
-  return result;
-}
-
-const jsonSchemaDocument = z.custom<Parameters<typeof z.fromJSONSchema>[0]>(
-  (value) =>
-    typeof value === "boolean" || (value !== null && typeof value === "object"),
-);
-const metadataDocument = z.record(z.string(), z.json());
-
-function schemaDocument(
-  value: unknown,
-): Parameters<typeof z.fromJSONSchema>[0] {
-  return typeof value === "boolean" ? value : (
-      jsonSchemaDocument.parse(unformatted(metadataDocument.parse(value)))
-    );
-}
-
-function checkOpaque(
-  schema: Extract<BeadSchema, { kind: "json-type" }>,
+// What a value was written as. Alternatives of a union can overlap, so one
+// value may have been written as several, and none admits an invalid one.
+export function writtenAs(
+  schemas: Schemas,
+  schema: BeadSchema,
   value: JsonValue,
-  at: string,
-): string | undefined {
-  if (schema.jsonSchema.kind === "url")
-    throw new AppError("internal", "A JSON Schema by URL was installed");
-  const parsed = compileJsonSchema(schema.jsonSchema.text).safeParse(value);
-  if (parsed.success) return undefined;
-  const issue = requireDefined(parsed.error.issues[0], "A failed parse");
-  return `${[at, ...issue.path.map(String)].join("/")}: ${issue.message}`;
+): ReadonlyArray<Shape> {
+  const shape = resolved(schemas, schema);
+  if (shape.kind === "union")
+    return shape.options
+      .filter(
+        (option) =>
+          valueProblem({ schema: option, value, schemas }) === undefined,
+      )
+      .flatMap((option) => writtenAs(schemas, option, value));
+  if (shape.kind !== "d-u") return [shape];
+  const payload = shape.arms.find(
+    ({ tag }) => tag === memberOf(value, "kind"),
+  )?.payload;
+  return payload === undefined ? [] : writtenAs(schemas, payload, value);
 }
+
+// A valid value spelled so that two are equal under their schema exactly when
+// their spellings are. Only the order of a declared set says nothing.
+export function comparable(
+  schemas: Schemas,
+  schema: BeadSchema,
+  value: JsonValue,
+): JsonValue {
+  const spellings = new Map(
+    writtenAs(schemas, schema, value).map((shape) => {
+      const spelled = comparableAs(schemas, shape, value);
+      return [canonicalJson(spelled), spelled] as const;
+    }),
+  );
+  // Where alternatives disagree about equality, only equal JSON is equal.
+  const [only, second] = spellings.values();
+  return only === undefined || second !== undefined ? value : only;
+}
+
+function comparableAs(
+  schemas: Schemas,
+  shape: Shape,
+  value: JsonValue,
+): JsonValue {
+  switch (shape.kind) {
+    case "record":
+      return comparableRecord(schemas, shape, value);
+    case "link":
+      return shape.compact ? value : (
+          comparableRecord(schemas, schemas.link(shape.relationship), value)
+        );
+    case "array":
+    case "set": {
+      if (!isJsonArray(value)) return value;
+      const items = value.map((item) =>
+        comparable(schemas, shape.element, item),
+      );
+      return shape.kind === "array" ?
+          items
+        : items.toSorted((left, right) =>
+            compareCodeUnits(canonicalJson(left), canonicalJson(right)),
+          );
+    }
+    case "ref":
+    case "any":
+    case "literal":
+    case "scalar":
+    case "json-type":
+    case "rep":
+    case "sequence":
+    case "stream":
+      return value;
+    default:
+      return assertNever(shape);
+  }
+}
+
+const comparableRecord = (
+  schemas: Schemas,
+  { properties }: RecordSchema,
+  value: JsonValue,
+): JsonValue =>
+  properties.reduce<JsonValue>((held, { name, type }) => {
+    const member = memberOf(held, name);
+    return member === undefined || !isJsonObject(held) ?
+        held
+      : withMember(held, name, comparable(schemas, type, member));
+  }, value);
+
+// What a schema declares of the part of a valid value that a path leads to, or
+// nothing where the value is open there.
+export function declaredAt(
+  schemas: Schemas,
+  schema: BeadSchema,
+  value: JsonValue,
+  path: ReadonlyArray<string>,
+): BeadSchema | undefined {
+  const [key, ...rest] = path;
+  if (key === undefined) return schema;
+  const inner = childOf(value, key);
+  if (inner === undefined) return undefined;
+  const options = writtenAs(schemas, schema, value).flatMap((shape) => {
+    const next =
+      shape.kind === "array" || shape.kind === "set" ?
+        shape.element
+      : fieldsOf(schemas, shape)?.properties.find(({ name }) => name === key)
+          ?.type;
+    const found =
+      next === undefined ? undefined : declaredAt(schemas, next, inner, rest);
+    return found === undefined ? [] : [found];
+  });
+  const [only, second] = options;
+  return second === undefined ? only : { kind: "union", options };
+}
+
+// The record a shape is, where it is one.
+export const fieldsOf = (
+  schemas: Schemas,
+  shape: Shape,
+): RecordSchema | undefined =>
+  shape.kind === "record" ? shape
+  : shape.kind === "link" && !shape.compact ? schemas.link(shape.relationship)
+  : undefined;
