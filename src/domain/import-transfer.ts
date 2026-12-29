@@ -6,6 +6,7 @@ import {
   importReportSchema,
 } from "../contracts/transfer.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
+import { EXPORT_MODES, type ExportMode } from "./backup.ts";
 
 // One backup sent over several requests. Each request answers one step, which
 // is issued by the step before it, or by the sender's own key for the first.
@@ -48,6 +49,8 @@ const issuedSchema = z
     // The resource records and bytes the steps before this one took in.
     records: z.int().nonnegative(),
     bytes: z.int().nonnegative(),
+    // What the file holds, once its opening has come.
+    mode: z.enum(EXPORT_MODES).optional(),
   })
   .readonly();
 export type IssuedStep = z.infer<typeof issuedSchema>;
@@ -139,10 +142,11 @@ export function settleStep(
     digest: string;
     records: number;
     bytes: number;
+    mode: ExportMode;
     reply: SegmentReply;
   }>,
 ): Readonly<{ settled: ImportStep; issued?: IssuedStep }> {
-  const { digest, reply, records, bytes } = input;
+  const { digest, reply, records, bytes, mode } = input;
   const { of, position } = step;
   return {
     settled: { phase: "settled", of, digest, reply },
@@ -155,6 +159,7 @@ export function settleStep(
           position: position + 1,
           records: step.records + records,
           bytes: step.bytes + bytes,
+          mode,
         },
       }),
   };

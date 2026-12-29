@@ -107,7 +107,7 @@ const restore = async (
 ): Promise<ReadonlyArray<unknown>> => {
   const report = success(
     await store.import({
-      history: false,
+      mode: "current",
       conflict: "fail",
       dryRun: false,
       records: records.map((record) => resourceSchema.parse(record)),
@@ -668,7 +668,7 @@ describe.each(storageEngines)("computed properties in $name", (engine) => {
       await withStore(opened(), async (target) => {
         const { conflicts } = success(
           await target.import({
-            history: true,
+            mode: "history",
             conflict: "fail",
             dryRun: false,
             records,

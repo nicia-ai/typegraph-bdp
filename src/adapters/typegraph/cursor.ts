@@ -25,7 +25,7 @@ const exportCursor = z
   .strictObject({
     ...position,
     read: z.literal("export"),
-    history: z.boolean(),
+    mode: z.enum(["current", "history", "data-only"]),
     limit: z.int().positive(),
     count: z.int().nonnegative(),
   })

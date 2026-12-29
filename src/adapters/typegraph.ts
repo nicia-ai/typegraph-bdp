@@ -53,6 +53,7 @@ import {
   archivedRevisions,
   openScope,
   parseStored,
+  scopeIdentity,
   scopeState,
 } from "./typegraph/state.ts";
 import { openExport, runImport } from "./typegraph/transfer.ts";
@@ -120,9 +121,12 @@ const CAPABILITIES = {
     changes: { sse: true, tracing: true },
     types: {},
     operations: {},
-    export: { history: true, continuation: true },
+    export: { history: true, dataOnly: true, continuation: true },
     import: {
       history: true,
+      dataOnly: true,
+      // A file sent in one request meets that request's own limits first.
+      dataOnlyLimits: { maxBytes: LIMITS.importTransferBytes },
       atomic: true,
       maxRecords: LIMITS.importRecords,
       maxBytes: LIMITS.importBodyBytes,
@@ -146,13 +150,13 @@ export async function createTypeGraphStore(
       packages: [...BUILT_IN_PACKAGES, ...packages],
     });
     await materializeIndexes(backend);
-    const { scope } = await transaction(
+    const state = await transaction(
       (tx) => openScope(tx, installation),
       "read_write",
     );
     return assemble({
       installation,
-      scope: `urn:uuid:${scope}`,
+      scope: scopeIdentity(state),
       transaction,
       hooks: { clock, mint: randomUUID, beforeCommit: options.beforeCommit },
       close,
@@ -232,7 +236,7 @@ function assemble(
       next: follow.next,
     },
     call: calls,
-    export: (request) => openExport(read, request),
+    export: (request) => openExport(read, { catalog, scope }, request),
     import: (request) => {
       const run = (tx: GraphTransaction) =>
         runImport(tx, { hooks, installation, request });

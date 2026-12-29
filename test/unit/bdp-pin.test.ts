@@ -252,7 +252,7 @@ describe("the published package bundle", () => {
     [
       "a manifest built from another source",
       "combined/manifest.json",
-      '"specs/src/protocol.lumen.md": "0ef',
+      '"specs/src/protocol.lumen.md": "933',
       '"specs/src/protocol.lumen.md": "1ef',
       "the manifest and the pin disagree on source specs/src/protocol.lumen.md",
     ],

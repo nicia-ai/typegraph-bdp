@@ -1,6 +1,6 @@
 # Architecture
 
-The provider serves one BDP `0.2.3-rc.8.1.1` scope per store. It is layered from the outside in: entry points own lifetimes,
+The provider serves one BDP `0.2.3-rc.8.1.2` scope per store. It is layered from the outside in: entry points own lifetimes,
 `src/http/` owns the wire, `src/store.ts` is the port, `src/engine/` runs Calls and installs packages, the TypeGraph
 adapter owns storage, and `src/domain/` holds pure rules.
 
@@ -42,7 +42,7 @@ use. Refusals, pages, streams and `POST` replies are `no-store`.
 | `call-request.ts`, `../domain/query-arguments.ts` | The Request of a Call, from a `POST` body or from the query of a `GET` that a safe operation admits |
 | `calls.ts` | `{operation}/-/call`: the Reply as JSON or Markdown, or a sequence as its items alone in JSON Lines or SSE. A paged Call is keyed, so its pages read the one saved result |
 | `../domain/markdown.ts` | Markdown that carries the whole selected value as front matter, with one body property moved out verbatim |
-| `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments, and import, whole or in segments, with a dry run and a conflict policy |
+| `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments: current state, history, or data without its packages. Import, whole or in segments, with a dry run and a conflict policy |
 | `responses.ts`, `../problems.ts` | Problem documents, `405`, `503` with `Retry-After`, and the fault reply (`500` or `502` for an upstream) |
 | `body.ts` | Read every request body under its limit |
 | `authentication.ts`, `bearer.ts` | The deployed admission modes and bearer token digests |
@@ -82,6 +82,7 @@ it offers (`Offer` in `installation.ts`); the engine does the rest.
 | `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
 | `walk.ts` | Stdlib's graph, read outward from its roots one resource at a time |
 | `import.ts` | Plan a whole backup against the destination, all or nothing |
+| `data-import.ts`, `../domain/data-transfer.ts` | What a data-only file must satisfy first: both scopes have the same packages, and no reference leads out of the file |
 
 `src/domain/packages/` turns a distribution into installed types and operations: name resolution, refinement, managed
 relationships, lowering to the `BeadSchema` a descriptor carries, refusal of a union whose links are ambiguous or an

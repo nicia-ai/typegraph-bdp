@@ -82,7 +82,9 @@ export async function exported(
   store: Required<Pick<BdpStore, "export">>,
   history: boolean,
 ): Promise<ReadonlyArray<Resource>> {
-  const segment = success(await store.export({ history }));
+  const segment = success(
+    await store.export({ mode: history ? "history" : "current" }),
+  );
   const records: Resource[] = [];
   for await (const batch of segment.records) records.push(...batch);
   return records;

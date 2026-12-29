@@ -71,16 +71,12 @@ const defaultMarkdown: Case = async (scope) => {
       expected(path),
     );
   }
-  for (const path of discovery) {
+  for (const path of [...discovery, scope.sample.id]) {
     const reply = await scope.send(path, { headers: { accept: "*/*" } });
     expect({ path, type: reply.headers.get("content-type") }).toStrictEqual(
       expected(path),
     );
   }
-  const shown = await scope.send(scope.sample.id, {
-    headers: { accept: "*/*" },
-  });
-  expect(shown.headers.get("content-type")).toBe(JSON_TYPE);
 };
 
 const rootOverview: Case = async (scope) => {
@@ -161,10 +157,24 @@ const showMedia: Case = async (scope) => {
     id: scope.sample.id,
     type: scope.sample.type,
   });
-  await expectProblem(
-    await scope.send(scope.sample.id, { headers: { accept: "text/csv" } }),
-    { status: 406, code: "not-acceptable" },
-  );
+  for (const [accept, type] of [
+    ["text/markdown, application/json;q=0.5", MARKDOWN_TYPE],
+    ["*/*, text/markdown;q=0", JSON_TYPE],
+    // What a browser sends when a link is followed.
+    ["text/html,application/xhtml+xml,*/*;q=0.8", MARKDOWN_TYPE],
+  ] as const) {
+    const reply = await scope.send(scope.sample.id, { headers: { accept } });
+    expect({ accept, type: reply.headers.get("content-type") }).toStrictEqual({
+      accept,
+      type,
+    });
+  }
+  for (const accept of ["text/csv", "text/html"])
+    await expectProblem(
+      await scope.send(scope.sample.id, { headers: { accept } }),
+      { status: 406, code: "not-acceptable" },
+      accept,
+    );
 };
 
 const problemShape: Case = async (scope) => {
@@ -677,7 +687,7 @@ const importReport: Case = async (scope) => {
       headers: { "content-type": JSONL_TYPE },
       body: '{"kind":"export-end","count":0}\n',
     }),
-    { status: 400, code: "malformed-request" },
+    { status: 400, code: "invalid-parameter" },
   );
 };
 

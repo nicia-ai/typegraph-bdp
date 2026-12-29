@@ -484,6 +484,41 @@ describe.each(engines)("a writable graph scope on $name", ({ open }) => {
 describe("what a graph scope offers", () => {
   const { open } = sqlite;
 
+  it("takes current data alone, and nothing ad hoc", async () => {
+    await withStore(open(), async (source) => {
+      const from = serve({ store: scopeOf(source) });
+      await populate(from);
+      const lines = (await (await from.send("-/export?dataOnly=true")).text())
+        .trimEnd()
+        .split("\n");
+      expect(lines[0]).toContain(`"authority":"${authority}"`);
+      await withStore(open(), async (target) => {
+        const into = serve({ store: scopeOf(target) });
+        const send = (query: string, body: ReadonlyArray<string>) =>
+          into.send(`-/import${query}`, {
+            method: "POST",
+            headers: { "content-type": JSONL_TYPE },
+            body: body.map((line) => `${line}\n`).join(""),
+          });
+        const adHoc = [
+          ...lines.slice(0, -1),
+          '{"id":{"id":"n"},"type":"Person","body":{"name":"N"}}',
+          `{"kind":"export-end","count":${lines.length - 1}}`,
+        ];
+        for (const policy of ["fail", "skip", "replace"])
+          await expectProblem(await send(`?conflict=${policy}`, adHoc), {
+            status: 501,
+            code: "capability-not-supported",
+          });
+        expect(await target.nodes.Person.count()).toBe(0);
+        expect(
+          await bodyOf(await send("", lines), importReportSchema),
+        ).toMatchObject({ created: 5, conflicts: [] });
+        expect(await target.nodes.Person.count()).toBe(2);
+      });
+    });
+  });
+
   it("refuses a revision guard before it dispatches", async () => {
     await withStore(open(), async (store) => {
       const { send } = serve({ store: scopeOf(store) });

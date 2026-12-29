@@ -196,8 +196,8 @@ function planCreation(
   });
 }
 
-// The exact requested identity, or a fresh one beneath the requested prefix or
-// the one its type is kept under.
+// The exact requested identity, or a fresh one that starts with the requested
+// prefix or the one its type is kept under.
 function allocateId(
   { facts }: Workspace,
   input: Readonly<{
@@ -208,13 +208,11 @@ function allocateId(
   const { requested } = input;
   if (requested?.kind === "exact") return checkWritable(requested.value);
   const prefix = requested?.value ?? input.prefix;
-  const id = resourceIdSchema.safeParse(
-    prefix === undefined ? facts.mint() : `${prefix}/${facts.mint()}`,
-  );
+  const id = resourceIdSchema.safeParse(`${prefix ?? ""}${facts.mint()}`);
   return id.success ?
       checkWritable(id.data)
     : invalid(
-        `The prefix leaves no room for an allocated id within ${LIMITS.idLength} UTF-16 code units`,
+        `The prefix starts no valid ID within ${LIMITS.idLength} UTF-16 code units`,
       );
 }
 

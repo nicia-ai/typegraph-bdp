@@ -30,14 +30,14 @@ const load = async (
   store: TypeGraphStore,
   records: ReadonlyArray<Resource>,
   options: Readonly<{
-    history?: boolean;
+    mode?: "current" | "history";
     conflict?: Policy;
     dryRun?: boolean;
   }> = {},
 ) =>
   success(
     await store.import({
-      history: false,
+      mode: "current",
       conflict: "fail",
       dryRun: false,
       records,
@@ -78,7 +78,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
         });
         const records = await exported(source, true);
         expect(records).toHaveLength(4);
-        expect(await load(target, records, { history: true })).toStrictEqual({
+        expect(await load(target, records, { mode: "history" })).toStrictEqual({
           imported: 4,
           skipped: 0,
           conflicts: [],
@@ -95,7 +95,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
           "created",
         ]);
         // A second import finds everything in place and commits nothing.
-        await load(target, records, { history: true });
+        await load(target, records, { mode: "history" });
         expect(await wholeLog(target)).toHaveLength(kinds.length);
       }),
     );
@@ -225,7 +225,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
       ])
         expect(
           await store.import({
-            history: true,
+            mode: "history",
             conflict: "fail",
             dryRun: false,
             records,
@@ -239,7 +239,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
           record("b", "1", "x"),
           record("c", "1", "y"),
         ],
-        { history: true, conflict: "skip" },
+        { mode: "history", conflict: "skip" },
       );
       expect(report).toMatchObject({ imported: 1, skipped: 2 });
       expect((await everyResource(store)).map(({ id }) => id.id)).toStrictEqual(

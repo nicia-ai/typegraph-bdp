@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { type Fault, LIMITS } from "../contracts.ts";
 import type { ImportReport } from "../contracts/transfer.ts";
+import { surveyed } from "../domain/data-transfer.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import type { PackageExtension } from "../domain/packages/extension.ts";
 import { refinementProblem } from "../domain/packages/refinement.ts";
@@ -54,6 +55,7 @@ import {
   readerOf,
   readRecord,
 } from "./graph-scope/reader.ts";
+import { idOf } from "./graph-scope/records.ts";
 import { transactionsOf } from "./graph-scope/transactions.ts";
 import { storeIn } from "./graph-scope/writer.ts";
 
@@ -101,11 +103,12 @@ const capabilitiesOf = (access: GraphScopeOptions["access"]) => ({
     list: {},
     types: {},
     operations: {},
-    export: { history: false },
+    export: { history: false, dataOnly: true },
     ...(access === "write" ?
       {
         import: {
           history: false,
+          dataOnly: true,
           atomic: true,
           maxRecords: LIMITS.importRecords,
           maxBytes: LIMITS.importBodyBytes,
@@ -142,7 +145,7 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
       edgeKinds: Object.keys(store.graph.edges),
     }),
     prefixFor: ({ type, authority: named }) =>
-      named === authority ? type : undefined,
+      named === authority ? idOf(type, "") : undefined,
   });
   const scope = {
     installation,
@@ -184,7 +187,7 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
       });
     },
     call: callEngineOf(scope),
-    export: (request) => exportGraph({ read, layout }, request),
+    export: (request) => exportGraph({ read, layout, catalog }, request),
     ...(access === "write" ?
       { import: (request) => importInto({ ...scope, exposure }, request) }
     : {}),
@@ -274,10 +277,11 @@ async function exportGraph(
   scope: Readonly<{
     read: <T>(run: (tx: GraphTransaction) => Promise<T>) => Promise<T>;
     layout: Layout;
+    catalog: Catalog;
   }>,
-  { history, limit, after }: ExportRequest,
+  { mode, home, limit, after }: ExportRequest,
 ): Promise<Result<ExportSegment, Fault>> {
-  if (history)
+  if (mode === "history")
     return err({
       code: "capability-not-supported",
       detail: "This scope keeps no history to export",
@@ -288,12 +292,25 @@ async function exportGraph(
       detail: "This scope exports one complete file, not segments",
     });
   const resources = await scope.read((tx) => readerOf(tx, scope.layout).live());
+  const requirements =
+    mode === "data-only" ?
+      surveyed(scope.catalog, {
+        records: resources,
+        names: home === undefined ? [] : [home],
+      })
+    : ok(undefined);
+  if (!requirements.ok) return requirements;
   async function* records() {
     yield resources;
     await Promise.resolve();
   }
   return ok({
-    opening: { cursor: randomUUID() },
+    opening: {
+      cursor: randomUUID(),
+      ...(requirements.value === undefined ?
+        {}
+      : { requirements: requirements.value }),
+    },
     records: records(),
     closing: () => ({ count: resources.length }),
   });
@@ -314,7 +331,7 @@ async function importInto(
   const { hooks, transact, exposure } = scope;
   const installation = servedAt(scope.installation, request.home);
   const { clock, mint } = hooks;
-  if (request.history)
+  if (request.mode === "history")
     return err({
       code: "capability-not-supported",
       detail: "This scope keeps no history to restore",
@@ -322,6 +339,7 @@ async function importInto(
   const edges = new Set(exposure.edges.map(({ kind }) => kind));
   const planned = await planImport(
     {
+      catalog: installation.catalog,
       rank: ({ type }) => (edges.has(type) ? 1 : 0),
       attempt: async (run) => {
         const { pass } = await transact("read_write", async (tx) => {

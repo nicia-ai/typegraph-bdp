@@ -359,6 +359,27 @@ export const localized = (
       isJsonObject(reference) ? withoutHome(catalog, reference) : reference,
   });
 
+// Every reference a value holds where its type declares one, a record that
+// spells one out included.
+export function declaredReferences(
+  catalog: Catalog,
+  schema: BeadSchema,
+  value: JsonValue,
+): ReadonlyArray<JsonValue> {
+  const found: JsonValue[] = [];
+  mapReferences({
+    catalog,
+    schema,
+    value,
+    reach: "every",
+    map: (reference) => {
+      found.push(reference);
+      return reference;
+    },
+  });
+  return found;
+}
+
 export function withoutHome<T extends Readonly<{ scope?: unknown }>>(
   { home }: Readonly<{ home?: string | undefined }>,
   reference: T,

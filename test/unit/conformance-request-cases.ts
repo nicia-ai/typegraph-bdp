@@ -20,6 +20,7 @@ import {
   expectProblem,
   JSON_TYPE,
   JSONL_TYPE,
+  jsonOf,
   PAGE_TYPE,
 } from "./http-fixture.ts";
 
@@ -104,6 +105,49 @@ const targetPaths: Case = async (scope) => {
     );
 };
 
+// Walks a list by independent reads, each past the last ID the one before it
+// returned, even once that resource is gone.
+async function listWindows(scope: ConformanceScope): Promise<void> {
+  for (const name of ["walk/1", "walk/2", "walk/3", "walk/4"])
+    await createNote(scope, name);
+  const past = (value: string): Readonly<Record<string, unknown>> => ({
+    where: [
+      { kind: "compare", field: ["id", "id"], op: "gt", value },
+      {
+        kind: "compare",
+        field: ["id", "id"],
+        op: "lt",
+        value: `${scope.idOf("walk")}~`,
+      },
+    ],
+    sort: [{ field: ["id", "id"], direction: "asc" }],
+    limit: 2,
+  });
+  const windowSchema = z.strictObject({
+    kind: z.literal("success"),
+    value: rows,
+  });
+  const read = async (after: string): Promise<ReadonlyArray<string>> => {
+    const args = past(after);
+    const query = new URLSearchParams({
+      "bdp-args": JSON.stringify(args),
+      "bdp-format": "json",
+    });
+    const got = await bodyOf(
+      await scope.send(`${callPath("list")}?${query.toString()}`),
+      windowSchema,
+    );
+    expect((await core(scope, "list", args)).outcome).toStrictEqual(got);
+    return got.value.map(({ id }) => id.id);
+  };
+  const ids = ["walk/1", "walk/2", "walk/3", "walk/4"].map(scope.idOf);
+  const first = await read(`${scope.idOf("walk")}/0`);
+  expect(first).toStrictEqual(ids.slice(0, 2));
+  const last = first.at(-1) ?? "";
+  successOf(await core(scope, "delete", { target: { id: last } }));
+  expect(await read(last)).toStrictEqual(ids.slice(2));
+}
+
 const getCall: Case = async (scope) => {
   for (const name of ["got/a", "got/b"]) await createNote(scope, name);
   const list = callPath("list");
@@ -142,6 +186,7 @@ const getCall: Case = async (scope) => {
       INVALID,
       query,
     );
+  await listWindows(scope);
   for (const [member, method, allow] of [
     ["create", "GET", "OPTIONS, POST"],
     ["list", "HEAD", "OPTIONS, GET, POST"],
@@ -324,6 +369,75 @@ const importSegments: Case = async (scope) => {
 };
 
 // The scope's own URL, exactly as its handler serves it, names this scope.
+const EXPORTED = z.looseObject({ kind: z.string().optional() });
+
+// The current data without its packages, sent back where it came from.
+const dataOnly: Case = async (scope) => {
+  await createNote(scope, "carried");
+  const file = async (query: string) => {
+    const reply = await scope.send(`-/export?${query}`);
+    expect(reply.status).toBe(200);
+    return (await reply.text()).trimEnd().split("\n");
+  };
+  const lines = await file("dataOnly=true");
+  const [opening, ...rest] = lines.map((line) =>
+    EXPORTED.parse(jsonOf(line, z.unknown())),
+  );
+  const closing = rest.pop();
+  expect(opening).toMatchObject({
+    kind: "data-export-begin",
+    scope: scope.base,
+  });
+  expect(opening).not.toHaveProperty("history");
+  expect(closing).toStrictEqual({ kind: "export-end", count: rest.length });
+  const { authority } = scope.note;
+  expect(
+    z
+      .array(z.looseObject({ authority: z.string() }))
+      .parse(opening?.["requirements"])
+      .some((item) => item.authority === authority),
+  ).toBe(authority !== undefined);
+  expect((await file("dataOnly=false&history=false"))[0]).toContain(
+    '"kind":"export-begin"',
+  );
+  await expectProblem(
+    await scope.send("-/export?dataOnly=true&history=true"),
+    INVALID,
+  );
+  const send = (body: ReadonlyArray<string>, query = "") =>
+    sendLines(scope, { path: `-/import?${query}`, lines: body });
+  for (const query of ["dryRun=true", "conflict=replace"])
+    expect(
+      await bodyOf(await send(lines, query), importReportSchema),
+    ).toMatchObject({ imported: rest.length, unchanged: rest.length });
+  const reopened = (change: object): ReadonlyArray<string> => [
+    JSON.stringify({ ...opening, ...change }),
+    ...lines.slice(1),
+  ];
+  const requirement = {
+    authority: "urn:example:absent",
+    definitionAuthority: "urn:example:absent",
+    version: "1.0.0",
+    documentSha256: "0".repeat(64),
+    imports: {},
+  };
+  for (const [name, change] of [
+    ["both modes", { history: true }],
+    ["no requirements", { requirements: undefined }],
+    ["requirements on a whole backup", { kind: "export-begin" }],
+    ["an unknown mode", { kind: "some-export-begin" }],
+    ["a repeated requirement", { requirements: [requirement, requirement] }],
+  ] as const)
+    await expectProblem(await send(reopened(change)), INVALID, name);
+  const unsafe = { status: 409, code: "referential-integrity" } as const;
+  for (const query of ["", "conflict=skip", "conflict=replace&dryRun=true"])
+    await expectProblem(
+      await send(reopened({ requirements: [requirement] }), query),
+      unsafe,
+      query,
+    );
+};
+
 const localScope: Case = async (scope) => {
   const { id } = scope.sample;
   const home = scope.base;
@@ -350,4 +464,5 @@ export const requestCases: Readonly<Record<string, Case>> = {
   "suite.local-scope": localScope,
   "suite.caching": caching,
   "suite.import-segments": importSegments,
+  "suite.data-only": dataOnly,
 };

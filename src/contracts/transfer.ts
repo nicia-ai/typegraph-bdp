@@ -86,23 +86,57 @@ export const changeEventSchema = z.discriminatedUnion("kind", [
 ]);
 export type ChangeEvent = z.infer<typeof changeEventSchema>;
 
-export const exportBeginSchema = z
+// One installed package that the records of a data-only file need.
+const dataRequirementSchema = z
   .strictObject({
-    kind: z.literal("export-begin"),
-    scope: z.url({ protocol: /^https?$/u }),
-    cursor: tokenSchema,
-    history: z.boolean().optional(),
-    changeEpoch: epochSchema.optional(),
-    changeOrdinal: z.int().nonnegative().optional(),
-    metadata: metadataSchema.optional(),
+    authority: absoluteUriSchema,
+    definitionAuthority: absoluteUriSchema,
+    version: tokenSchema,
+    documentSha256: z.string().regex(/^[0-9a-f]{64}$/u, "Expected a SHA-256"),
+    // The authority each import alias was resolved to.
+    imports: z.record(z.string(), absoluteUriSchema).readonly(),
   })
+  .readonly();
+export type DataRequirement = z.infer<typeof dataRequirementSchema>;
+
+const openingObject = z.strictObject({
+  scope: z.url({ protocol: /^https?$/u }),
+  cursor: tokenSchema,
+  changeEpoch: epochSchema.optional(),
+  changeOrdinal: z.int().nonnegative().optional(),
+  metadata: metadataSchema.optional(),
+});
+// What opens a file, and with it what the file holds: a whole backup, or the
+// current data alone.
+export const exportOpeningSchema = z
+  .discriminatedUnion("kind", [
+    openingObject
+      .extend({
+        kind: z.literal("export-begin"),
+        history: z.boolean().optional(),
+      })
+      .readonly(),
+    openingObject
+      .extend({
+        kind: z.literal("data-export-begin"),
+        requirements: z
+          .array(dataRequirementSchema)
+          .refine(
+            (items) =>
+              new Set(items.map(({ authority }) => authority)).size ===
+              items.length,
+            "A requirement is repeated",
+          )
+          .readonly(),
+      })
+      .readonly(),
+  ])
   .refine(
     ({ changeEpoch, changeOrdinal }) =>
       (changeEpoch === undefined) === (changeOrdinal === undefined),
     "changeEpoch and changeOrdinal come together",
-  )
-  .readonly();
-export type ExportBegin = z.infer<typeof exportBeginSchema>;
+  );
+export type ExportOpening = z.infer<typeof exportOpeningSchema>;
 export const exportEndSchema = z
   .strictObject({
     kind: z.literal("export-end"),

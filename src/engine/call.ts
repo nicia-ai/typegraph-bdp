@@ -74,7 +74,7 @@ export function contractOf(operation: InstalledOperation): CallContract {
 // Matches arguments with parameters by name, fills declared defaults, checks
 // every value against its declared type and spells references to this scope one
 // way.
-function bindArguments(
+export function bindArguments(
   input: Readonly<{
     catalog: Catalog;
     operation: InstalledOperation;

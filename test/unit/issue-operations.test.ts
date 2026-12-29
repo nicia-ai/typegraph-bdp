@@ -224,7 +224,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       const imported = async (id: string, state: Members) =>
         success(
           await store.import({
-            history: false,
+            mode: "current",
             conflict: "fail",
             dryRun: false,
             records: [

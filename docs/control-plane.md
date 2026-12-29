@@ -96,7 +96,7 @@ pnpm deploy:control-plane
 ```
 
 A release that moves to another BDP contract does not read stores an earlier one wrote, and no migration is provided.
-RC8.1.1 is such a release. Delete every existing store through the control plane after deploying it, then create new
+RC8.1.2 is such a release. Delete every existing store through the control plane after deploying it, then create new
 ones; deletion works whether or not a store can open. The playground's stores are disposable.
 
 The control plane routes a store's requests to its object before authorizing them, because only the object knows

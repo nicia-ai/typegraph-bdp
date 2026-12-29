@@ -881,23 +881,26 @@ describe("transfer", () => {
   });
 
   it.each([
-    ["no opening", '{"kind":"export-end","count":0}\n'],
+    ["no opening", '{"kind":"export-end","count":0}\n', "invalid-parameter"],
     [
       "a miscount",
-      '{"kind":"export-begin","scope":"https://x.example/","cursor":"c","changeOrdinal":0}\n{"kind":"export-end","count":1}\n',
+      '{"kind":"export-begin","scope":"https://x.example/","cursor":"c"}\n{"kind":"export-end","count":1}\n',
     ],
     ["an unended line", '{"kind":"export-begin"}'],
     ["a blank line", "\n"],
-  ])("refuses a backup with %s", async (_name, body) => {
-    await expectProblem(
-      await open().send("-/import", {
-        method: "POST",
-        headers: { "content-type": JSONL_TYPE },
-        body,
-      }),
-      { status: 400, code: "malformed-request" },
-    );
-  });
+  ])(
+    "refuses a backup with %s",
+    async (_name, body, code = "malformed-request") => {
+      await expectProblem(
+        await open().send("-/import", {
+          method: "POST",
+          headers: { "content-type": JSONL_TYPE },
+          body,
+        }),
+        { status: 400, code },
+      );
+    },
+  );
 });
 
 describe("the change log", () => {

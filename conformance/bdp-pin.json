@@ -1,28 +1,28 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "15d327295272aec6c9af82268508e8ab8b2141f8",
+  "commit": "d69a6d4e0e889c91dc8ab1833f101620b5d81f65",
   "stage": "candidate",
   "profile": "rc7-model-experiment",
   "files": [
     {
       "path": "specs/src/protocol.lumen.md",
       "local": "protocol.lumen.md",
-      "gitBlob": "03bde07414917c1da1be2945f188b6ae45cae4a7",
-      "sha256": "0efbbccdba81ab088e0713ca9f13901de79a43e64026a459d7685bbfd31b29cc",
+      "gitBlob": "50cbee351a1fc1f0f76a87e6cd251a0d5463a6e1",
+      "sha256": "933af0cd17718e3c27ae989f3533491a2a9512d674cd64f4a050a4ed1427a029",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/core/core.lumen.md",
       "local": "core.lumen.md",
-      "gitBlob": "6d2baca9448ba3d00c121be95e4717505b7bf356",
-      "sha256": "ada4fbdff3e764f8edd89334ace2f08a7da182eb7b8f63e5c724bebd79a1903a",
+      "gitBlob": "f2d0fbf5a3445ddddbd523c50638fc2b1395609e",
+      "sha256": "f03d00d97bf2094101844c1371663b0c779e36d8a46e04a25f76e57ef45d9cc6",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/core/wire.lumen.md",
       "local": "wire.lumen.md",
-      "gitBlob": "be03a327cc2e2fd84b95c9a686c9c951dd596045",
-      "sha256": "f6abf84db3ce23749028d50f5bf5d405b76eb9ca9a8dba55fdd30855b8faaa6c",
+      "gitBlob": "47829d8db97208cb535f46e7954c72ec5373f57e",
+      "sha256": "877f612423b0bf99cf0afbde5219244e57a17812a5bdd16dbfda212bc2061305",
       "role": "normative"
     },
     {
@@ -56,8 +56,8 @@
     {
       "path": "specs/src/packages/stdlib/stdlib.lumen.md",
       "local": "stdlib.lumen.md",
-      "gitBlob": "7d74bcb01543431472353de051dbc1e9c06e3b68",
-      "sha256": "2a4a1536336da33e219f3ca6701bcfb9556e96a3d56f5de45b678f9a9e18febb",
+      "gitBlob": "889c6e163ad0e08517514a66da8d64607824dfba",
+      "sha256": "87f329418d13fcf82739a6831c286b1604033912e351304e016988d3cb7e8069",
       "role": "normative"
     },
     {
@@ -98,106 +98,106 @@
     {
       "path": "specs/generated/combined/manifest.json",
       "local": "combined/manifest.json",
-      "gitBlob": "51491ec8c968105fe3ad316dc64d4e1dfd87e5e2",
-      "sha256": "9ce698ea57428172cb49aa380dd808f33a99519890a9ba0bc73d11ed46718847",
+      "gitBlob": "6d1847b6dbd43d1d5188ae0294c6b9eb5b3ae820",
+      "sha256": "f8c2817d9d8ed9534f530553587ff5c32ccddede8fff25f5637cb56c98e00122",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/model.yaml",
       "local": "combined/model.yaml",
-      "gitBlob": "3ef61cbc620073df5e8f67dec513e77c5cc7024b",
-      "sha256": "4955b171cbe2efa5854ed8bb896a31a67c467c2e51ab4b8a4573b9ac8998d386",
+      "gitBlob": "36714cc3aeead6a7336239c7a3b771d987489eb5",
+      "sha256": "0149e5f4e49ed47f3ee26ffb55aeebc627860b200f822794f2672149b3b195bb",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/core.yaml",
       "local": "combined/core.yaml",
-      "gitBlob": "1159ba1c3fec85332c5fd2e3723033aa9724811c",
-      "sha256": "816c73c6913394336ce887a0ddc9646901e97fa69ffd932da1150ac11f3137ce",
+      "gitBlob": "938199ed88936452020df30f99bc6ae3718a2e2b",
+      "sha256": "169d85dc1e387ddf8b9db99a4768d488f9c499ab9cf0dee57023968fea591056",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/stdlib.yaml",
       "local": "combined/stdlib.yaml",
-      "gitBlob": "fbb39a5d0313766ff48283c39758ca8def9b0a04",
-      "sha256": "7430dc14372226c13806da59c0206dbede82c3f6b6e77005e3f6c491fbd09881",
+      "gitBlob": "2bc855274d9223d9ab40e7a4fa70812819959764",
+      "sha256": "f600a775fcd105ed6e8f678d3f74691bbc8737907037ad39a240b89ba913cc00",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/annotation.yaml",
       "local": "combined/annotation.yaml",
-      "gitBlob": "90331bb01fdddc0344003cdd3b47edc51333c8da",
-      "sha256": "30a9112ab511ab18299201690c155832ea7490489b20eec238788cef63135791",
+      "gitBlob": "d7b36029dafe09183b7e9ef2e5062494bb906f9b",
+      "sha256": "4113e54ee16dce6bc66fe75c257552f21e6908c0ce82ee69cc8d0512ed1dea89",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/issue.yaml",
       "local": "combined/issue.yaml",
-      "gitBlob": "14378fd597396abd2bfffac3efdd1bbed748ea83",
-      "sha256": "556bd7213bec23ba6833bf2d7058a10fd1629e90cbfb4533be2d6684fcb6b1b8",
+      "gitBlob": "6b8fc0107436d81650741772a34f57b16867e254",
+      "sha256": "68de5f850b1815fa26bced8c3afe6a5c495992da1b70d1c82451a5c9835c5e8e",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/memory.yaml",
       "local": "combined/memory.yaml",
-      "gitBlob": "8e5a7f021b823592c2981444312c9b1f0cedc54f",
-      "sha256": "d847f25b84410f8028ab382f10680ad9c8ab815df6e4f03c3be150c8d6ee3111",
+      "gitBlob": "fd6671a51f7479541f63370b42d07ef298092f13",
+      "sha256": "b6c31127a2c0cd3f76c17161fbd29cadaad41db4b0d6d4885f1d411c2a92ba34",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/annotation.members.json",
       "local": "combined/annotation.members.json",
-      "gitBlob": "00e08d12ca2e709e5e7cddf42218a7169eeb9489",
-      "sha256": "69511e5b893e8f795305fb22f86e6383540cf77538877d358f622de706c65d36",
+      "gitBlob": "04b5e7cda9574e85f381cf4a435c6a6be29d47f7",
+      "sha256": "88ebe7c6a8bc42474d6aea98eee89fdadaca3e9f209d371b52202f63783673d6",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/issue.members.json",
       "local": "combined/issue.members.json",
-      "gitBlob": "7d8ae3b918baa068fb001eefb86f4982c5954d6b",
-      "sha256": "99292292deb47cd43bc6e874ffaa974e7031ca7ef084d14bed73ff2fc90cda73",
+      "gitBlob": "ad844d6a31ed1d80f13c6685b4c933cbf1667008",
+      "sha256": "062e944bbcbeec2a157a0459257bae2c61d18d4cda915d187faad2f11f6c167c",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/memory.members.json",
       "local": "combined/memory.members.json",
-      "gitBlob": "941d2412373e6dedba1d9d2477ff99c5b919c260",
-      "sha256": "c156989feb177aecb8fb13987584822b16197634203fcb009c1923b5186403d6",
+      "gitBlob": "5f484258ad3c8f5dfa2d296b52af7cac205c1deb",
+      "sha256": "6841fa635619b184b822903d18a0a505bfd06d75596d481a98940acfc4b816c4",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/relationships.json",
       "local": "combined/relationships.json",
-      "gitBlob": "62f2402fc8a93c195452e9cad8385441aac5ec2e",
-      "sha256": "ee2b3be3a4ec8e7d9ae94b31fe3137cb4ca072ee60de7338e9b5853087de5c48",
+      "gitBlob": "6a6f803040e100dc31efadcee1306a5851517e6d",
+      "sha256": "7e597632ce9aaebf8a5a31a70d36ac8ec88201e6ace66d3a364f3622a2956665",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/set1.schema.json",
       "local": "combined/set1.schema.json",
-      "gitBlob": "011211197bea7297ae87963dfeb67bcbf8a810a0",
-      "sha256": "877db98d0c479c57cc361d9543b5279addbbab53dd524b7712fe2072b961f414",
+      "gitBlob": "d7b196d96961ef380fde5a415b94b4b8f306abed",
+      "sha256": "ceab8b05f9196367d285ecc0ad9eb9166c671f825d3856671d7af2c12aa3be45",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/operations.json",
       "local": "combined/operations.json",
-      "gitBlob": "09454a5f34bba027f23a0cf040e14b33fe004879",
-      "sha256": "05535dcbcb35a34bbdc82d7baf2c356e6160d99db6bc5ea4e66a32cba6daa117",
+      "gitBlob": "450e9f2d2e34f2b76950925ca3e4ba06d9b4bf64",
+      "sha256": "b6eb3ee873bc01f83e93ad6081b4cb058471d94ef49c2d4d3d90e31e0548c7f8",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/closure.json",
       "local": "combined/closure.json",
-      "gitBlob": "218ff534be0fa54216ca29537d796e98ef4f65d2",
-      "sha256": "a1ce27b78e3217adf2f57a377f731b8199dbae38a3b8f4905152610eb4d56b06",
+      "gitBlob": "507ba7cb339ec21518f5d9443820018836ac54b2",
+      "sha256": "be75e2f3b58aea5069a2085dcacf24bc09cf1ae99f55ddea8c0deb9667dc9ed4",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/schema-refs.json",
       "local": "combined/schema-refs.json",
-      "gitBlob": "4b7fb21fddda633cf1dab425d78bc8f7b3a124dc",
-      "sha256": "0bb68bdd62c0631e3ca467ecc5ac26bf6a28b7b2bbbb2ac9cf0e4073c933633f",
+      "gitBlob": "a4bfb209ae7d5711a61fb710a42cb8973914256e",
+      "sha256": "6b91b68fbacf548bc68b28a9033b188c2a0f2ec2fd2fa0a2c6fd69cf79a92b12",
       "role": "bundle"
     },
     {

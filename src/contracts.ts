@@ -47,7 +47,7 @@ export const HTTP_STATUS = {
 } as const;
 
 // The wire contract a scope serves, which clients select by exact match.
-export const PROTOCOL_VERSION = "0.2.3-rc.8.1.1";
+export const PROTOCOL_VERSION = "0.2.3-rc.8.1.2";
 // The version of the Set 1 packages that contract installs.
 export const SET1_VERSION = "0.2.3";
 
@@ -143,18 +143,35 @@ export const resourceRefSchema = z
 export type ResourceRef = z.infer<typeof resourceRefSchema>;
 
 const callerPrincipalObject = z.strictObject({
-  id: absoluteUriSchema,
+  id: absoluteUriSchema.optional(),
   displayName: z.string().optional(),
   roles: z.array(z.string()).readonly().optional(),
 });
 
+type Named = Readonly<{
+  id?: string | undefined;
+  displayName?: string | undefined;
+}>;
+const isNamed = ({ id, displayName = "" }: Named): boolean =>
+  id !== undefined || displayName !== "";
+const UNNAMED = "A principal has an ID or a display name";
+const CHANNEL_BASIS = "channel-authenticated";
+
+const callerPrincipalSchema = callerPrincipalObject
+  .refine(isNamed, UNNAMED)
+  .readonly();
 const principalSchema = callerPrincipalObject
   .extend({ basis: tokenSchema, authority: absoluteUriSchema.optional() })
+  .refine(isNamed, UNNAMED)
+  .refine(
+    ({ id, basis }) => id !== undefined || basis !== CHANNEL_BASIS,
+    "An authenticated principal has an ID",
+  )
   .readonly();
 
 export const callerProvenanceSchema = z
   .strictObject({
-    principals: z.array(callerPrincipalObject.readonly()).readonly().optional(),
+    principals: z.array(callerPrincipalSchema).readonly().optional(),
     message: z.string().optional(),
     metadata: metadataSchema.optional(),
   })

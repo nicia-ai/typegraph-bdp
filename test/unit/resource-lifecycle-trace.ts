@@ -328,7 +328,7 @@ async function perform(
     case "import": {
       const report = success(
         await store.import({
-          history: false,
+          mode: "current",
           dryRun: false,
           conflict: command.replace === true ? "replace" : "fail",
           records: [

@@ -7,8 +7,8 @@ import { problemSchema, replySchema } from "../../src/contracts/calls.ts";
 import {
   type ChangeEvent,
   changeEventSchema,
-  exportBeginSchema,
   exportEndSchema,
+  exportOpeningSchema,
 } from "../../src/contracts/transfer.ts";
 import { createBdpHandler } from "../../src/http/handler.ts";
 import { assertNever, requireDefined } from "../../src/result.ts";
@@ -162,7 +162,11 @@ const pageSchema = z.strictObject({
   next: z.string().optional(),
 });
 
-const fileLine = z.union([exportBeginSchema, exportEndSchema, resourceSchema]);
+const fileLine = z.union([
+  exportOpeningSchema,
+  exportEndSchema,
+  resourceSchema,
+]);
 
 // A backup segment: what opens it, its records and what closes it.
 async function readSegment(
@@ -179,7 +183,7 @@ async function readSegment(
       records.push(line);
       continue;
     }
-    if (line.kind === "export-begin") {
+    if (line.kind !== "export-end") {
       expect(index).toBe(0);
       cut = requireDefined(line.changeOrdinal, "The file names no cut");
     } else {

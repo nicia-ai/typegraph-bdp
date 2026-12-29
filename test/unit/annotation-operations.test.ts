@@ -166,7 +166,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
         await withScope(engine, async ({ store }) => {
           const report = success(
             await store.import({
-              history: false,
+              mode: "current",
               conflict: "fail",
               dryRun: false,
               records: records.flatMap((record) =>
@@ -415,7 +415,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       });
       const report = success(
         await store.import({
-          history: false,
+          mode: "current",
           conflict: "fail",
           dryRun: false,
           records: Array.from({ length: LIMITS.resultMaximum }, (_, index) =>

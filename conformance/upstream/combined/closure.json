@@ -231,6 +231,7 @@
   ],
   "core.Authentication": [
     "core.DeviceBearer",
+    "core.LoginUrl",
     "core.ManualBearer"
   ],
   "core.ManualBearer": [
@@ -338,7 +339,23 @@
     "core.Ordinal",
     "model.Metadata"
   ],
+  "core.DataOnlyLimits": [
+    "model.integer"
+  ],
+  "core.DataRequirement": [
+    "model.Authority",
+    "model.SemVer"
+  ],
+  "core.DataExportBegin": [
+    "core.AbsoluteHttpUrl",
+    "core.Cursor",
+    "core.DataRequirement",
+    "core.Epoch",
+    "core.Ordinal",
+    "model.Metadata"
+  ],
   "core.ExportRecord": [
+    "core.DataExportBegin",
     "core.ExportBegin",
     "core.ExportEnd",
     "core.Resource"
@@ -365,6 +382,7 @@
     "core.StorageClass"
   ],
   "core.IntrinsicCapabilities": [
+    "core.DataOnlyLimits",
     "core.ReadLimits",
     "model.integer"
   ],

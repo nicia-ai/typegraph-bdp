@@ -18,6 +18,12 @@ import { isReservedId } from "../domain/resource-id.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
 import type { ImportRequest } from "../store.ts";
 import { completeState } from "./core-writes.ts";
+import {
+  admissionFault,
+  checkDataFile,
+  type Destination,
+  strandedFault,
+} from "./data-import.ts";
 import { graphProblem } from "./graph-policy.ts";
 import {
   nextState,
@@ -39,17 +45,18 @@ export type ImportPlan = Readonly<{
   commits: ReadonlyArray<ImportCommit>;
 }>;
 
-export type ImportSource = Readonly<{
-  // Runs one pass over a workspace holding nothing yet. Planning makes another
-  // when a conflict only shows once others are staged. A pass that is not clean
-  // leaves nothing behind.
-  attempt: (run: (workspace: Workspace) => Promise<Pass>) => Promise<Pass>;
-  // Where a record goes among the others of a current-state file, for a store
-  // that takes one resource only after another it refers to.
-  rank?: (record: Resource) => number;
-  // A stored revision, in a scope that restores history.
-  revision?: (id: string, rev: string) => Promise<Resource | undefined>;
-}>;
+export type ImportSource = Destination &
+  Readonly<{
+    // Runs one pass over a workspace holding nothing yet. Planning makes another
+    // when a conflict only shows once others are staged. A pass that is not clean
+    // leaves nothing behind.
+    attempt: (run: (workspace: Workspace) => Promise<Pass>) => Promise<Pass>;
+    // Where a record goes among the others of a current-state file, for a store
+    // that takes one resource only after another it refers to.
+    rank?: (record: Resource) => number;
+    // A stored revision, in a scope that restores history.
+    revision?: (id: string, rev: string) => Promise<Resource | undefined>;
+  }>;
 
 type Numbered = Readonly<{ ordinal: number; record: Resource }>;
 type Tally = { created: number; updated: number; unchanged: number };
@@ -73,13 +80,16 @@ export type Pass = Readonly<{ refused: ReadonlyArray<Refusal> }> &
         coverage?: Coverage;
       }>
     | Readonly<{ kind: "conflicted" }>
+    // Nothing of the file may enter, whatever the conflict policy.
+    | Readonly<{ kind: "unsafe"; fault: Fault }>
   );
 
 export async function planImport(
   source: ImportSource,
   request: ImportRequest,
 ): Promise<Result<ImportPlan, Fault>> {
-  const { history, records, conflict: policy, home } = request;
+  const { records, conflict: policy, home } = request;
+  const history = request.mode === "history";
   const numbered = records.map((record, index) => ({
     ordinal: index + 1,
     record: { ...record, id: withoutHome({ home }, record.id) },
@@ -91,6 +101,8 @@ export async function planImport(
       code: "invalid-parameter",
       detail: `Records ${repeated.join(" and ")} hold the same identity`,
     });
+  const checked = checkDataFile(source, request);
+  if (!checked.ok) return checked;
   const units =
     history ?
       commitUnits(numbered)
@@ -109,8 +121,9 @@ export async function planImport(
     const pass = await source.attempt((workspace) =>
       history ?
         restorePass(workspace, { units: remaining, source })
-      : currentPass(workspace, { units: remaining, policy }),
+      : currentPass(workspace, { units: remaining, request, source }),
     );
+    if (pass.kind === "unsafe") return err(pass.fault);
     for (const { conflict, unit } of pass.refused) {
       conflicts.push(conflict);
       for (const ordinal of unit) skipped.add(ordinal);
@@ -221,6 +234,12 @@ const conflicted = (
   refused: [refusalOf(item, reason, unit)],
 });
 
+const unsafePass = (fault: Fault): Pass => ({
+  kind: "unsafe",
+  refused: [],
+  fault,
+});
+
 // Why a record cannot become durable state here, whatever its content.
 function ineligible({ id, storageClass }: Resource): string | undefined {
   if (id.scope !== undefined) return "The record belongs to another scope";
@@ -263,10 +282,20 @@ async function currentPass(
   workspace: Workspace,
   input: Readonly<{
     units: ReadonlyArray<ReadonlyArray<Numbered>>;
-    policy: ImportRequest["conflict"];
+    request: ImportRequest;
+    source: ImportSource;
   }>,
 ): Promise<Pass> {
-  const { units, policy } = input;
+  const { units, request, source } = input;
+  const { conflict: policy, mode } = request;
+  const closed =
+    mode === "data-only" ?
+      await admissionFault(
+        workspace,
+        units.flat().map(({ record }) => record),
+      )
+    : undefined;
+  if (closed !== undefined) return unsafePass(closed);
   const tally: Tally = { created: 0, updated: 0, unchanged: 0 };
   const accepted = new Map<string, Numbered>();
   const refused: Refusal[] = [];
@@ -299,6 +328,8 @@ async function currentPass(
   }
   const problem = await graphProblem(workspace);
   if (problem !== undefined) {
+    if (mode === "data-only" && problem.fault.code === "referential-integrity")
+      return unsafePass(problem.fault);
     const item = requireDefined(accepted.get(problem.id), problem.id);
     const detail = problem.fault.detail ?? problem.fault.code;
     return {
@@ -306,6 +337,11 @@ async function currentPass(
       refused: [...refused, refusalOf(item, detail, [item])],
     };
   }
+  const stranded = strandedFault(source, {
+    request,
+    accepted: [...accepted.values()].map(({ record }) => record),
+  });
+  if (stranded !== undefined) return unsafePass(stranded);
   const changes = workspace.staged();
   return {
     kind: "clean",

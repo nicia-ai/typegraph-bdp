@@ -1,4 +1,4 @@
-// A read-only probe of a live BDP 0.2.3 (RC8.1.1) scope over HTTP. It writes
+// A read-only probe of a live BDP 0.2.3 (RC8.1.2) scope over HTTP. It writes
 // nothing, so it is safe against any deployment. The shared conformance suite
 // is the evidence; this checks a deployed scope agrees with it.
 import assert from "node:assert/strict";

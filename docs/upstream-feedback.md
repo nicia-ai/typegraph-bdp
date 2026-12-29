@@ -1,8 +1,8 @@
 # BDP upstream analysis and feedback
 
-This provider implements Beads Protocol `0.2.3-rc.8.1.1` at
-[`15d32729`](https://github.com/gastownhall/bdp/tree/15d327295272aec6c9af82268508e8ab8b2141f8) (profile
-`rc7-model-experiment`, a name the bundle kept), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 27,
+This provider implements Beads Protocol `0.2.3-rc.8.1.2` at
+[`d69a6d4e`](https://github.com/gastownhall/bdp/tree/d69a6d4e0e889c91dc8ab1833f101620b5d81f65) (profile
+`rc7-model-experiment`, a name the bundle kept), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 29,
 2026 that was the latest commit on upstream `main`. It speaks that contract alone, and refuses a request that names
 another in `BDP-Version`.
 
@@ -17,8 +17,8 @@ in Git history.
 | [#1148](https://github.com/gastownhall/bdp/issues/1148) Restoring Comments | Ruled, open for conformance work | Keeps the author and the order comments were made in |
 | [#1159](https://github.com/gastownhall/bdp/issues/1159) An edit that breaks scheduling | Ruled, open for conformance work | A cycle the input alone makes is `400 validation-failed`. One that needs a stored link, or a close that open work blocks, is `409 referential-integrity`. |
 | [#1166](https://github.com/gastownhall/bdp/issues/1166) Restoring a claimed Issue | Restore is settled. How to free the restored assignment waits for RC9 | Keeps the assignee and status and drops the lease, so `reclaimIssues` never frees it. Someone has to release it by naming the assignee. |
-| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | Mostly RC9 | See below |
-| [#1175](https://github.com/gastownhall/bdp/issues/1175) Caching and segmented import under real workloads | Open for two deployed checks | Implements both. Neither check has been run on a deployment. |
+| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | What remains is for RC9 | See below |
+| [#1449](https://github.com/gastownhall/bdp/issues/1449) An empty `Allow` cannot always be sent | Raised December 29, no answer yet | `/-/call` takes no method on a Core member with a binding of its own, so its `405` must carry an empty `Allow`. Cloudflare's workerd drops a header with an empty value, so our Worker answers without one. |
 
 What this provider does meanwhile about the rest of [#1171](https://github.com/gastownhall/bdp/issues/1171):
 
@@ -41,12 +41,15 @@ None has merged, so none is implemented.
 | [#1366](https://github.com/gastownhall/bdp/pull/1366), [#1373](https://github.com/gastownhall/bdp/pull/1373) | Generated contracts for Model, Stdlib search, Issue and Memory |
 | [#1372](https://github.com/gastownhall/bdp/pull/1372) | `forget` takes on the Core delete contract |
 | [#1411](https://github.com/gastownhall/bdp/pull/1411) | Write receipts for connected commands |
+| [#1450](https://github.com/gastownhall/bdp/pull/1450) | Model types say how open they are through a typed record remainder and `Never`, and lose `JsonType` |
 
 ## Not raised upstream yet
 
-- **An empty `Allow` cannot always be sent.** `/-/call` takes no method on a Core member with a binding of its own
-  (`types`, `operations`, `revisions`, `changes`, `export`, `import` and `invoke`), so its `405` must carry an empty
-  `Allow`. Cloudflare's workerd drops a header with an empty value, so a Worker answers without one.
+- **A data-only file cannot hold a resource typed by a registry.** §6.1 lists a requirement for each installed
+  authority, and a media type such as `text/plain` has none. The text also mentions registry evidence, without saying
+  how a file would carry it. We refuse the whole export with `409 referential-integrity`.
+- **Whether an unenforced reference must still find its named type.** §6.3 asks for type-compatible targets. We require
+  that where an ordinary write would, which is a relationship or a reference marked `enforce`.
 
 ## Asked for and not adopted
 
@@ -62,10 +65,14 @@ We are not pursuing these, and record them because they still limit a client:
 
 ## Settled
 
-Upstream closed these between December 17 and 26.
+Upstream settled these between December 17 and 28.
 
 | Item | Answer |
 | --- | --- |
+| Structured arguments in a GET Call ([#1443](https://github.com/gastownhall/bdp/issues/1443)) | `bdp-args` holds the one JSON object a `POST` would, and cannot be mixed with ordinary arguments. |
+| Walking a list by ID ([#1444](https://github.com/gastownhall/bdp/issues/1444)) | Independent reads, each past the last ID returned, through `bdp-args` on Core List. Nothing holds across them. |
+| Moving data without its packages | `dataOnly=true` exports current data and names the packages it needs. Import detects the mode from the file, and refuses it whole unless the same packages are installed. |
+| Caching and segmented import ([#1175](https://github.com/gastownhall/bdp/issues/1175)) | Closed. Its two checks on a deployment moved to [#1219](https://github.com/gastownhall/bdp/issues/1219). We implement both features and have run neither check. |
 | Consent for a previewed delete ([#1168](https://github.com/gastownhall/bdp/issues/1168)) | Delete takes `ifAffected`, the token a preview returned, and refuses once the affected set has changed. |
 | Indexes in `omit` beside `include` ([#1160](https://github.com/gastownhall/bdp/issues/1160)) | Both resolve against the original resource. |
 | Computed properties, references, repeated IDs and counts in a file ([#1153](https://github.com/gastownhall/bdp/issues/1153), [#1164](https://github.com/gastownhall/bdp/issues/1164), [#1152](https://github.com/gastownhall/bdp/issues/1152)) | Computed values are ignored, references are judged against the state the file leaves, a repeated ID is refused, and `imported` is `created + updated + unchanged`. |
@@ -111,7 +118,7 @@ A graph scope could offer more if TypeGraph had public APIs for these:
 `pnpm check:bdp` verifies every vendored artifact by Git blob ID and SHA-256, and refuses a file the pin does not list.
 It then checks that the published package bundle agrees with its manifest, with the pinned sources and with itself:
 digests, operation names and authorities, schema references and Problem codes. The ledger holds one entry for each
-requirement heading in the pinned sources, 243 in all.
+requirement heading in the pinned sources, 246 in all.
 [Obligation ledger](../conformance/obligations.json)
 
 Each ledger entry assesses one clause once, against the checks registered as its evidence. The gate derives the
@@ -152,8 +159,7 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
-On December 27, 2026, the RC8.1.1 read probe passed all nine observations over HTTP against a local SQLite provider. No
-RC8.1.1 release has been deployed yet.
+On December 29, 2026, the RC8.1.2 read probe passed all nine observations over HTTP against a local SQLite provider.
 
 On December 3, 2026 the deployed Cloudflare Worker passed the read probe over the public internet after one fix. The
 first run failed the point-read ETag check: Cloudflare compressed the reply and weakened its ETag to `W/"…"`, which no

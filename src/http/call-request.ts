@@ -5,9 +5,10 @@ import type { TransferFormat } from "../contracts/model.ts";
 import { linesOf } from "../domain/backup.ts";
 import { invalid, malformed } from "../domain/fault.ts";
 import { withMember } from "../domain/json.ts";
+import type { Catalog } from "../domain/packages/catalog.ts";
 import type { InstalledOperation } from "../domain/packages/operations.ts";
-import { bindQuery } from "../domain/query-arguments.ts";
-import type { CallContract } from "../engine/call.ts";
+import { bindObject, bindQuery } from "../domain/query-arguments.ts";
+import { bindArguments, type CallContract } from "../engine/call.ts";
 import { duplicateMembers, parseJson, parseJsonWith } from "../parsing.ts";
 import { ok, type Result } from "../result.ts";
 import type { CallEngine } from "../store.ts";
@@ -22,8 +23,11 @@ import {
   REQUEST_METADATA_HEADER,
 } from "./metadata.ts";
 import {
+  ARGUMENTS_CONTROL,
   CONTROL_PREFIX,
+  FORMAT_CONTROL,
   PAGE_SIZE_CONTROL,
+  type Pairs,
   readPairs,
   readQuery,
   takeControl,
@@ -56,26 +60,50 @@ export function readGetCall(
   if (!metadata.ok) return metadata;
   const pairs = readPairs(url.search, "space");
   if (!pairs.ok) return pairs;
-  const exchange = withNamedFormat(intake, pairs.value);
-  if (!exchange.ok) return exchange;
-  const size = takeControl(exchange.value.query, PAGE_SIZE_CONTROL);
+  const format = takeControl(pairs.value, FORMAT_CONTROL);
+  if (!format.ok) return format;
+  const size = takeControl(format.value.rest, PAGE_SIZE_CONTROL);
   if (!size.ok) return size;
-  const { value, rest } = size.value;
-  const unknown = rest.find(([name]) => name.startsWith(CONTROL_PREFIX));
-  if (unknown !== undefined)
-    return invalid(`Unknown query parameter: ${unknown[0]}`);
-  const bound = bindQuery(scope.store.catalog.schemas, operation, rest);
-  return bound.ok ?
+  const { catalog } = scope.store;
+  const supplied = readArguments(catalog, operation, size.value.rest);
+  if (!supplied.ok) return supplied;
+  // What the arguments get wrong is told before how the answer is wanted.
+  const bound = bindArguments({
+    catalog,
+    operation,
+    arguments: supplied.value,
+  });
+  if (!bound.ok) return bound;
+  const exchange = withNamedFormat(intake, pairs.value);
+  return exchange.ok ?
       ok({
         exchange: exchange.value,
         contract,
-        size: value,
+        size: size.value.value,
         request: {
-          arguments: bound.value,
+          arguments: supplied.value,
           ...(metadata.value === undefined ? {} : { metadata: metadata.value }),
         },
       })
-    : bound;
+    : exchange;
+}
+
+// One parameter an argument, or one object that holds them all.
+function readArguments(
+  { schemas }: Catalog,
+  operation: InstalledOperation,
+  pairs: Pairs,
+): Result<Metadata, Fault> {
+  const object = takeControl(pairs, ARGUMENTS_CONTROL);
+  if (!object.ok) return object;
+  const { value, rest } = object.value;
+  const unknown = rest.find(([name]) => name.startsWith(CONTROL_PREFIX));
+  if (unknown !== undefined)
+    return invalid(`Unknown query parameter: ${unknown[0]}`);
+  if (value === undefined) return bindQuery(schemas, operation, rest);
+  return rest.length === 0 ?
+      bindObject(schemas, operation, value)
+    : invalid(`${ARGUMENTS_CONTROL} holds every argument, or none`);
 }
 
 const UPLOADS: ReadonlyArray<TransferFormat> = ["json", "jsonl"];

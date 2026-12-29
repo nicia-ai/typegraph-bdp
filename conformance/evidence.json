@@ -2475,18 +2475,6 @@
       "nicia"
     ]
   },
-  "query-arguments.no-get-for-shaped": {
-    "file": "test/unit/query-arguments.test.ts",
-    "test": "the arguments of a GET Call > has no GET for shaped, and says so",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
   "query-arguments.no-get-for-unsafe": {
     "file": "test/unit/query-arguments.test.ts",
     "test": "the arguments of a GET Call > has no GET for unsafe, and says so",
@@ -2639,5 +2627,136 @@
     "file": "test/unit/schema-values.test.ts",
     "test": "a value written as one alternative of a union > spells every reference to its own scope one way, and no other",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
+  },
+  "suite.data-only": {
+    "case": "moves current data without the packages that define it",
+    "requires": ["intrinsic:import.dataOnly", "intrinsic:export.dataOnly"]
+  },
+  "data-transfer.carries": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > carries data into a scope that installed the same packages",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.empty": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is one empty file when there is no data",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.export-pin": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is refused for a pin",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.export-dangling": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is refused for a reference to nothing",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.export-undefined-type": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is refused for a type no package defines",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.whole-or-not": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > enters whole or not at all, whatever the conflict policy",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.skipped-target": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is refused when a record it keeps names one it skips",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.segments": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is checked whole however many segments bring it",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.framing": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > is an invalid parameter with no closing",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "data-transfer.framing-later-segment": {
+    "file": "test/unit/data-transfer.test.ts",
+    "test": "a data-only file from {name} > stays an invalid parameter in a later segment, which has no opening",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "query-arguments.no-get-for-streamed": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > has no GET for streamed, and says so",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.object-only": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > takes a required record, and a name that starts like a control, only in the object",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.object-duplicates": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > refuses an object that is or has a repeated nested member",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.object-mixed": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > refuses an object that is or has an argument beside it",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.object-sensitive": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > keeps sensitive arguments out of the object too",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "query-arguments.object-elsewhere": {
+    "file": "test/unit/query-arguments.test.ts",
+    "test": "the arguments of a GET Call > takes the object on a GET Call alone",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "graph-scope-writes.data-only": {
+    "file": "test/unit/graph-scope-writes.test.ts",
+    "test": "what a graph scope offers > takes current data alone, and nothing ad hoc",
+    "implementations": ["graph"]
   }
 }

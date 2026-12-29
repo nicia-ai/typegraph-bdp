@@ -26,10 +26,15 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
           "atomic": true,
           "maxRecords": 100000,
           "maxBytes": 33554432,
@@ -135,10 +140,15 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
           "atomic": true,
           "maxRecords": 100000,
           "maxBytes": 33554432,
@@ -246,10 +256,15 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
           "atomic": true,
           "maxRecords": 100000,
           "maxBytes": 33554432,
@@ -356,10 +371,15 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
           "atomic": true,
           "maxRecords": 100000,
           "maxBytes": 33554432,
@@ -500,10 +520,12 @@
         "types": {},
         "operations": {},
         "export": {
-          "history": false
+          "history": false,
+          "dataOnly": true
         },
         "import": {
           "history": false,
+          "dataOnly": true,
           "atomic": true,
           "maxRecords": 100000,
           "maxBytes": 33554432

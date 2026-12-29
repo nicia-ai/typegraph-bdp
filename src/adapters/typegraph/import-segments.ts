@@ -77,17 +77,12 @@ export async function acceptSegment(
   const { transfer, dryRun, conflict } = step.of;
   const read = readSegment(text, step);
   if (!read.ok) return read;
-  const { records, closing } = read.value;
+  const { mode, records, closing } = read.value;
   const bytes = Buffer.byteLength(text);
   if (step.bytes + bytes > LIMITS.importTransferBytes)
     return err({
       code: "limit-exceeded",
       detail: `A segmented import holds at most ${LIMITS.importTransferBytes} bytes`,
-    });
-  if (closing === undefined && records.length === 0)
-    return err({
-      code: "malformed-request",
-      detail: "Only the last segment can hold no resource record",
     });
   const expiresAt = now + LIFETIME_MS;
   let reply: SegmentReply;
@@ -121,6 +116,7 @@ export async function acceptSegment(
   const { settled, issued } = settleStep(step, {
     digest,
     bytes,
+    mode,
     records: records.length,
     reply,
   });

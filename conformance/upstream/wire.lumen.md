@@ -195,11 +195,11 @@ type CreationEvidence {
 
 ### Principal
 
-A principal identifies a participant and the basis for that attribution.
+A principal identifies a participant and the basis for that attribution. Require an ID or a nonempty display name. Only the service assigns the basis. Channel-authenticated principals MUST have an ID.
 
 ```lumen!
 type Principal {
-  id:           AbsoluteUri,
+  id?:          AbsoluteUri,
   displayName?: string,
   roles?:       [ string ],
   basis:        IdentityBasis,
@@ -287,7 +287,8 @@ See [login discovery](../../protocol.lumen.md#login-discovery).
 ```lumen!
 type Authentication {
   ---jsonschema: { minItems: 1, uniqueItems: true }
-  methods: [ManualBearer | DeviceBearer]
+  methods: [ManualBearer | DeviceBearer],
+  browserLogin?: LoginUrl
 }
 ```
 
@@ -541,11 +542,11 @@ type CallerProvenance {
 
 ### CallerPrincipal
 
-This is the caller’s account of a participant in the operation.
+This is the caller’s account of a participant in the operation. Require an ID or a nonempty display name. Preserve a name-only assertion without manufacturing a URI.
 
 ```lumen!
 type CallerPrincipal {
-  id:           AbsoluteUri,
+  id?:          AbsoluteUri,
   displayName?: string,
   roles?:       [ string ]
 }
@@ -702,12 +703,62 @@ type ExportBegin {
 }
 ```
 
+### DataOnlyLimits
+
+Advertise fixed whole-file ceilings for the offered direction.
+Omit each dimension without a fixed ceiling. Per-request limits are separate.
+
+```lumen!
+type DataOnlyLimits {
+  ---jsonschema: { minimum: 1 }
+  maxPackages?: integer,
+  ---jsonschema: { minimum: 1 }
+  maxRecords?: integer,
+  ---jsonschema: { minimum: 1 }
+  maxBytes?: integer
+}
+```
+
+### DataRequirement
+
+One verified installation in the resolved closure. Map each import alias
+to its selected installed authority, including an empty map for a leaf.
+See [Protocol §6.1](../../protocol.lumen.md#s6-1) for the digest input.
+
+```lumen!
+type DataRequirement {
+  authority: Authority,
+  definitionAuthority: Authority,
+  version: SemVer,
+  ---jsonschema: { pattern: "^[0-9a-f]{64}$" }
+  documentSha256: string,
+  imports: { ...: Authority }
+}
+```
+
+### DataExportBegin
+
+This alternative opening identifies a partial current transfer.
+The array is required even when empty.
+
+```lumen!
+type DataExportBegin {
+  kind: "data-export-begin",
+  scope: AbsoluteHttpUrl,
+  cursor: Cursor,
+  requirements: [DataRequirement],
+  changeEpoch?: Epoch,
+  changeOrdinal?: Ordinal,
+  metadata?: Metadata
+}
+```
+
 ### ExportRecord
 
 A backup contains a beginning record, resource records and an end record.
 
 ```lumen!
-type ExportRecord is ExportBegin | Resource | ExportEnd
+type ExportRecord is ExportBegin | DataExportBegin | Resource | ExportEnd
 ```
 
 ### ExportEnd
@@ -886,14 +937,11 @@ values agree. Check supplied values and missing required inputs without
 defaults before sending, subject to the Protocol bootstrap exception.
 Never fill in an omitted default on the client.
 
-##### [service-actor-hint] Treat actor as a service flag
+##### [service-actor-hint] Reserve caller attribution flags
 
-Expose `--actor` as a service flag only when the selected service
-advertises that spelling on a request metadata declaration and the
-usual precedence rules permit it. For example, a declaration named
-`attribution` with flag `actor` sends the value under `attribution`.
-This creates no universal flag. The value MUST NOT override the
-authenticated principal or grant authority.
+The CLI reserves `--actor`, `--actor-id` and `--provenance` for caller
+assertions. A service metadata hint cannot capture them. Use
+`--request-metadata` for the underlying service key.
 
 ##### [service-output-mode] Use one standard format preference
 
@@ -1072,9 +1120,11 @@ type IntrinsicCapabilities {
   changes?: { sse: bool, tracing?: bool },
   types: {},
   operations: {},
-  export?: { history: bool, continuation?: bool },
+  export?: { history: bool, dataOnly?: bool, dataOnlyLimits?: DataOnlyLimits, continuation?: bool },
   import?: {
     history: bool,
+    dataOnly?: bool,
+    dataOnlyLimits?: DataOnlyLimits,
     atomic?: bool,
     ---jsonschema: { minimum: 1 }
     maxRecords?: integer,

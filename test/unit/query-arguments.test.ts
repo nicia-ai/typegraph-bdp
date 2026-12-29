@@ -43,6 +43,8 @@ const OPERATIONS = {
   }),
   guarded: echo({ token: { ...TEXT, ...SECRET } }),
   defaulted: echo({ token: { ...TEXT, default: "none", ...SECRET } }),
+  controls: echo({ "bdp-format": TEXT }),
+  streamed: echo({ items: { type: "sequence", items: TEXT } }),
   shaped: echo({ shape: { properties: { a: TEXT } } }),
   unsafe: echo({ label: OPTIONAL_TEXT }, { safe: false }),
 };
@@ -132,7 +134,74 @@ describe("the arguments of a GET Call", () => {
     expect(posted.status).toBe(200);
   });
 
-  it.each(["guarded", "shaped", "unsafe"])(
+  const asObject = (value: string): string =>
+    `?bdp-args=${encodeURIComponent(value).replaceAll("%20", "+")}`;
+
+  it.each([
+    [{ label: "A + %2B & café", tag: [] }],
+    [{ shape: { a: "b" }, target: { id: "x/%2D", rev: "r 1" } }],
+    [{ label: '{"a":1}', format: "page", count: 1e21 }],
+    [{}],
+  ])("reads the object %j as a POST would", async (value) => {
+    const { send } = serve({ store });
+    const text = JSON.stringify(value);
+    const posted = await bodyOf(
+      await send(pathOf("echo"), jsonRequest({ arguments: value })),
+      z.looseObject({ outcome: z.looseObject({ value: metadataSchema }) }),
+    );
+    expect(await bound("echo", asObject(text))).toStrictEqual(
+      posted.outcome.value,
+    );
+  });
+
+  it("takes a required record, and a name that starts like a control, only in the object", async () => {
+    expect(await bound("shaped", asObject('{"shape":{"a":"b"}}'))).toEqual({
+      shape: { a: "b" },
+    });
+    await expectProblem(await get("shaped"), INVALID);
+    expect(await bound("controls", asObject('{"bdp-format":"x"}'))).toEqual({
+      "bdp-format": "x",
+    });
+    await expectProblem(await get("controls", "?bdp-format=x"), INVALID);
+  });
+
+  it.each([
+    ["broken JSON", asObject("{")],
+    ["no object", asObject("[]")],
+    ["null", asObject("null")],
+    ["nothing", "?bdp-args="],
+    ["a repeated member", asObject('{"label":"a","l\\u0061bel":"b"}')],
+    ["a repeated nested member", asObject('{"shape":{"a":"b","a":"c"}}')],
+    ["an unknown argument", asObject('{"unknown":1}')],
+    ["a whole Request", asObject('{"arguments":{"label":"a"}}')],
+    ["a value of the wrong type", asObject('{"count":"3"}')],
+    ["null for an optional value", asObject('{"label":null}')],
+    ["a second object", `${asObject("{}")}&bdp-args=%7B%7D`],
+    ["an argument beside it", `${asObject("{}")}&label=a`],
+    ["a bad escape", "?bdp-args=%7B%zz"],
+    ["a bad argument and a bad format", `${asObject('{"no":1}')}&bdp-format=x`],
+  ])("refuses an object that is or has %s", async (_name, query) => {
+    await expectProblem(await get("echo", query), INVALID);
+  });
+
+  it("keeps sensitive arguments out of the object too", async () => {
+    const refused = await get("echo", asObject('{"token":"hunter2"}'));
+    expect(await refused.clone().text()).not.toContain("hunter2");
+    await expectProblem(refused, INVALID);
+  });
+
+  it("takes the object on a GET Call alone", async () => {
+    const { send } = serve({ store });
+    const query = asObject("{}");
+    for (const path of ["", "-/list", "-/types", "-/export", "-/capabilities"])
+      await expectProblem(await send(`${path}${query}`), INVALID, path);
+    await expectProblem(
+      await send(pathOf("echo", query), jsonRequest({ arguments: {} })),
+      INVALID,
+    );
+  });
+
+  it.each(["guarded", "streamed", "unsafe"])(
     "has no GET for %s, and says so",
     async (member) => {
       const reply = await get(member);

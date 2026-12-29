@@ -37,6 +37,10 @@ export async function scopeState(tx: GraphTransaction): Promise<ScopeState> {
   );
 }
 
+// Names this dataset wherever it is served.
+export const scopeIdentity = ({ scope }: ScopeState): string =>
+  `urn:uuid:${scope}`;
+
 // Publishes a commit: every snapshot taken afterwards includes the ordinal.
 export async function advanceScope(
   tx: GraphTransaction,

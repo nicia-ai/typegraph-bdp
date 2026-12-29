@@ -359,7 +359,7 @@ describe.each(engines)("the graph scope on $name", (engine) => {
           list: {},
           types: {},
           operations: {},
-          export: { history: false },
+          export: { history: false, dataOnly: true },
           call: {},
         },
       });

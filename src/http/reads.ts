@@ -77,10 +77,7 @@ export async function serveResource(
   if (!revision.ok) return revision;
   const selector = readSelector(named.value.select);
   if (!selector.ok) return selector;
-  const format = negotiate(preference, {
-    formats: ["json", "markdown"],
-    byDefault: "markdown",
-  });
+  const format = negotiate(preference, { formats: ["markdown", "json"] });
   if (!format.ok) return format;
   const found = await store.get({
     id,

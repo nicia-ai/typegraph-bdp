@@ -12,10 +12,12 @@ import type { CallRequest, IdempotencyKey, Reply } from "./contracts/calls.ts";
 import type { TransferFormat } from "./contracts/model.ts";
 import type {
   ChangeEvent,
+  DataRequirement,
   Epoch,
   ImportPolicy,
   ImportReport,
 } from "./contracts/transfer.ts";
+import type { Backup, ExportMode } from "./domain/backup.ts";
 import type { SegmentReply } from "./domain/import-transfer.ts";
 import type { Catalog } from "./domain/packages/catalog.ts";
 import type { CallContract } from "./engine/call.ts";
@@ -121,7 +123,9 @@ export type CallResult = Readonly<{
 // A whole backup, or one segment of at most `limit` records continuing the cut
 // its cursor names.
 export type ExportRequest = Readonly<{
-  history: boolean;
+  mode: ExportMode;
+  // The URL the scope is served at, which no record of a data-only file names.
+  home?: string;
   limit?: number;
   after?: PageCursor;
 }>;
@@ -130,6 +134,8 @@ export type ExportSegment = Readonly<{
   opening?: Readonly<{
     cursor: string;
     changes?: Readonly<{ epoch: Epoch; ordinal: number }>;
+    // What a file of data alone needs installed where it goes.
+    requirements?: ReadonlyArray<DataRequirement>;
   }>;
   records: AsyncIterable<ReadonlyArray<Resource>>;
   // Known once `records` is exhausted: where the next segment starts, or the
@@ -137,13 +143,8 @@ export type ExportSegment = Readonly<{
   closing: () => Readonly<{ next: PageCursor }> | Readonly<{ count: number }>;
 }>;
 
-export type ImportRequest = Readonly<{
-  home?: string;
-  history: boolean;
-  records: ReadonlyArray<Resource>;
-  dryRun: boolean;
-  conflict: ImportPolicy;
-}>;
+export type ImportRequest = Backup &
+  Readonly<{ home?: string; dryRun: boolean; conflict: ImportPolicy }>;
 
 export type ImportSegment = Readonly<{
   // The step this request answers: the first by the sender's own key, or the

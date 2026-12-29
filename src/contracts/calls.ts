@@ -111,11 +111,15 @@ export const createArgumentsSchema = z
     body: jsonValueSchema.optional(),
     metadata: metadataSchema.optional(),
     requestedId: z
-      .strictObject({
-        kind: z.enum(["exact", "prefix"]),
-        value: resourceIdSchema,
-      })
-      .readonly()
+      .discriminatedUnion("kind", [
+        z
+          .strictObject({ kind: z.literal("exact"), value: resourceIdSchema })
+          .readonly(),
+        // Taken literally, so it brings its own separator if it wants one.
+        z
+          .strictObject({ kind: z.literal("prefix"), value: z.string().min(1) })
+          .readonly(),
+      ])
       .optional(),
   })
   .readonly();

@@ -105,11 +105,24 @@ describe("a step of a segmented import", () => {
   it("settles with its reply, and issues the next step unless the file is closed", () => {
     const step = frozen({ ...issued, position: 1, records: 4, bytes: 90 });
     const settle = (reply: SegmentReply) =>
-      settleStep(step, { digest: "d", records: 2, bytes: 10, reply });
+      settleStep(step, {
+        digest: "d",
+        records: 2,
+        bytes: 10,
+        mode: "data-only",
+        reply,
+      });
     const onward = settle(progress);
     expect(onward).toStrictEqual({
       settled: { phase: "settled", of, digest: "d", reply: progress },
-      issued: { phase: "issued", of, position: 2, records: 6, bytes: 100 },
+      issued: {
+        phase: "issued",
+        of,
+        position: 2,
+        records: 6,
+        bytes: 100,
+        mode: "data-only",
+      },
     });
     const report = {
       kind: "report",

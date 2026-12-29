@@ -1,6 +1,11 @@
-import type { Fault, JsonValue, Metadata } from "../contracts.ts";
+import {
+  type Fault,
+  type JsonValue,
+  type Metadata,
+  metadataSchema,
+} from "../contracts.ts";
 import type { BeadSchema, ParameterDeclaration } from "../contracts/model.ts";
-import { parseJson } from "../parsing.ts";
+import { duplicateMembers, parseJson, parseJsonWith } from "../parsing.ts";
 import { assertNever, ok, type Result } from "../result.ts";
 import { invalid } from "./fault.ts";
 import { isJsonArray } from "./json.ts";
@@ -70,13 +75,21 @@ function isNull(schemas: Schemas, declared: BeadSchema): boolean {
   return schema.kind === "literal" && schema.value === null;
 }
 
+const isSensitive = ({ metadata }: ParameterDeclaration): boolean =>
+  metadata?.[SENSITIVE] === true;
+
+// Whether a URL may carry a parameter at all, however it is written.
+function isCarried(schemas: Schemas, parameter: ParameterDeclaration): boolean {
+  const { kind } = resolved(schemas, parameter.type);
+  return !isSensitive(parameter) && kind !== "sequence" && kind !== "stream";
+}
+
 function encodingOf(
   schemas: Schemas,
-  { name, type, metadata }: ParameterDeclaration,
+  parameter: ParameterDeclaration,
 ): Encoding | undefined {
-  if (name.startsWith("bdp-") || metadata?.[SENSITIVE] === true)
-    return undefined;
-  const schema = resolved(schemas, type);
+  if (!isCarried(schemas, parameter)) return undefined;
+  const schema = resolved(schemas, parameter.type);
   const repeated = schema.kind === "array";
   const of = scalarOf(schemas, repeated ? schema.element : schema);
   return of === undefined ? undefined : { of, repeated };
@@ -92,8 +105,39 @@ export const isQueryable = (
     (parameter) =>
       parameter.required !== true ||
       parameter.default !== undefined ||
-      encodingOf(schemas, parameter) !== undefined,
+      isCarried(schemas, parameter),
   );
+
+const parametersOf = ({
+  body,
+}: InstalledOperation): ReadonlyMap<string, ParameterDeclaration> =>
+  new Map(
+    (body.signature.parameters ?? []).map((item) => [item.name, item] as const),
+  );
+
+const onlyPosted = (name: string): Result<never, Fault> =>
+  invalid(`${name} can be supplied only in a POST`);
+
+// The arguments written as the one JSON object a POST would hold. Every member
+// is an argument, whatever its name.
+export function bindObject(
+  schemas: Schemas,
+  operation: InstalledOperation,
+  text: string,
+): Result<Metadata, Fault> {
+  const supplied = parseJsonWith(text, metadataSchema);
+  if (!supplied.ok) return invalid(`The arguments: ${supplied.error}`);
+  const [repeated] = duplicateMembers(text);
+  if (repeated !== undefined)
+    return invalid(`Repeated member: ${repeated.join(".")}`);
+  const parameters = parametersOf(operation);
+  for (const name of Object.keys(supplied.value)) {
+    const parameter = parameters.get(name);
+    if (parameter !== undefined && !isCarried(schemas, parameter))
+      return onlyPosted(name);
+  }
+  return supplied;
+}
 
 function readText(of: Scalar, text: string): JsonValue | undefined {
   switch (of) {
@@ -124,19 +168,19 @@ function readText(of: Scalar, text: string): JsonValue | undefined {
 
 export function bindQuery(
   schemas: Schemas,
-  { body }: InstalledOperation,
+  operation: InstalledOperation,
   pairs: ReadonlyArray<readonly [name: string, value: string]>,
 ): Result<Metadata, Fault> {
-  const parameters = new Map(
-    (body.signature.parameters ?? []).map((item) => [item.name, item] as const),
-  );
+  const parameters = parametersOf(operation);
   const bound = new Map<string, JsonValue>();
   for (const [name, text] of pairs) {
     const parameter = parameters.get(name);
     if (parameter === undefined) return invalid(`Unknown argument: ${name}`);
     const encoding = encodingOf(schemas, parameter);
     if (encoding === undefined)
-      return invalid(`${name} can be supplied only in a POST`);
+      return isCarried(schemas, parameter) ?
+          invalid(`${name} takes an object of arguments or a POST`)
+        : onlyPosted(name);
     const value = readText(encoding.of, text);
     if (value === undefined)
       return invalid(`${name} is not written as its type requires`);

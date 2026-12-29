@@ -1,7 +1,7 @@
 # Beads Protocol on TypeGraph
 
-An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.8.1.1`, pinned at
-[`15d32729`](https://github.com/gastownhall/bdp/tree/15d327295272aec6c9af82268508e8ab8b2141f8) (profile
+An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.8.1.2`, pinned at
+[`d69a6d4e`](https://github.com/gastownhall/bdp/tree/d69a6d4e0e889c91dc8ab1833f101620b5d81f65) (profile
 `rc7-model-experiment`). It serves a single HTTP scope per process.
 
 | Mode | Scope | Offers |
@@ -36,16 +36,16 @@ pnpm start sqlite
 ```
 
 In a second terminal in the checkout, create a note with a Core create Call and read it back. The Call answers `200`
-with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The first read returns
-the note's representation, because curl accepts any type; the second asks for Markdown, which a reader that sends no
-`Accept` gets by default.
+with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The first read
+returns Markdown, the default for any reader that does not ask for something else; the second asks for the note's JSON
+representation.
 
 ```bash
 base=http://127.0.0.1:8787/
 curl --fail-with-body "${base}sys/packages/core/create/-/call" \
   --json '{"arguments":{"type":"note","body":{"title":"First note"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 curl --fail-with-body "${base}demo-1"
-curl --fail-with-body "${base}demo-1?bdp-format=markdown"
+curl --fail-with-body "${base}demo-1?bdp-format=json"
 ```
 
 To check persistence, stop the server with Ctrl-C and rerun `pnpm start sqlite` in the first terminal. Keep the same
@@ -158,7 +158,7 @@ The shared handler applies these limits on every runtime, so a Worker holds them
 | --- | --- | --- |
 | Call request body | 1 MiB, from `Content-Length` or by counting the bytes as they stream | `413 request-too-large` |
 | Import body | 32 MiB and 100,000 records a request, counted the same way | `413 request-too-large` |
-| Segmented import | 128 MiB in all. Each segment's URL lasts 24 hours | `422 limit-exceeded`, `410 cursor-expired` |
+| Segmented import, and a data-only file | 128 MiB in all. Each segment's URL lasts 24 hours | `422 limit-exceeded`, `410 cursor-expired` |
 | Stored resource | 1.9 MB as stored, with its JSON escaped, in a TypeGraph store | A `limit-exceeded` fault |
 | JSON nesting | 128 arrays or objects, in a body, a JSON parameter, or the value an edit would produce | `400` |
 | Resource ID | 256 UTF-16 code units, in a path or a requested ID, including the segment allocated under a prefix | `400 invalid-parameter` |
@@ -229,7 +229,8 @@ Without `authorize` the scope is open, and with `access: "write"` anyone who rea
   superclass finds it. `kinds` exposes only some of them.
 - **Resources.** A record is `{kind}/{key}`, listed once under its own kind. A key that BDP cannot address, such as
   `..`, is neither listed nor served, and nor is an edge that joins one.
-- **Operations.** Both kinds of access offer Show, List, query, search, graph, count, groupCount and a whole-file export.
+- **Operations.** Both kinds of access offer Show, List, query, search, graph, count, groupCount and a whole-file export,
+  of data alone if asked.
   `access: "write"` adds create, update, delete and an atomic import. Writes go through TypeGraph's collections in one
   serializable transaction, so your schemas, unique constraints, cardinalities and `onDelete` policies decide what is
   stored. A write that breaks one is refused and leaves nothing behind.

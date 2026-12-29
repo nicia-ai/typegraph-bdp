@@ -6,6 +6,7 @@ import {
   typeOfMember,
   type TypeRef,
 } from "../../contracts/model.ts";
+import type { DataRequirement } from "../../contracts/transfer.ts";
 import { requireDefined } from "../../result.ts";
 import { CORE, coreMember, MODEL, modelMember } from "./authorities.ts";
 import { checkRelationship, checkType, defaultProblem } from "./checks.ts";
@@ -61,6 +62,8 @@ export type Catalog = Readonly<{
   // What each authority defines, so a scope can refuse a second definition.
   definitions: ReadonlyMap<string, string>;
   digest: string;
+  // What a file of data says of each installed package, by its authority.
+  installations: ReadonlyMap<string, DataRequirement>;
 }>;
 
 // Answers how an operation is carried out, or nothing if no code does.
@@ -183,6 +186,30 @@ export function installPackages(
     prefixes,
     descriptors,
     definitions,
+    installations: new Map(
+      distributions.map(
+        ({ authority, package: name, version, imports = {} }) => [
+          authority,
+          {
+            authority,
+            definitionAuthority: authority,
+            version,
+            documentSha256: digest(
+              requireDefined(
+                documents.get(authority),
+                `The document of ${name}`,
+              ),
+            ),
+            imports: Object.fromEntries(
+              Object.entries(imports).map(([alias, wanted]) => [
+                alias,
+                wanted.authority,
+              ]),
+            ),
+          },
+        ],
+      ),
+    ),
     digest: hash(
       digest,
       descriptors.map(({ id }) => [id.id, id.rev]),

@@ -113,8 +113,15 @@ describe("a write of an installed type", () => {
         core(store, "create", { type: "note", body: {}, requestedId });
       for (const id of ["sys", "sys/x", "sys/packages/acme/Ticket"])
         expect(problemCode(await at(exact(id)))).toBe("invalid-parameter");
-      const prefixed = resourceOf(await at({ kind: "prefix", value: "a/b" }));
-      expect(prefixed.id.id).toMatch(/^a\/b\/[^/]+$/u);
+      // A prefix is taken as it is written, separator included.
+      for (const value of ["xy_", "parentid.", "notes/", "notes"]) {
+        const { id } = resourceOf(await at({ kind: "prefix", value }));
+        expect(id.id.slice(0, value.length)).toBe(value);
+        expect(id.id.slice(value.length)).toMatch(/^[\w-]+$/u);
+      }
+      expect(problemCode(await at({ kind: "prefix", value: "" }))).toBe(
+        "invalid-parameter",
+      );
       expect(
         problemCode(
           await at({ kind: "prefix", value: "x".repeat(LIMITS.idLength) }),

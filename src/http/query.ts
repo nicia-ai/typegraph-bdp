@@ -7,6 +7,8 @@ import { ok, type Result } from "../result.ts";
 export const CONTROL_PREFIX = "bdp-";
 export const FORMAT_CONTROL = "bdp-format";
 export const PAGE_SIZE_CONTROL = "bdp-page-size";
+// The arguments of a GET Call as one JSON object.
+export const ARGUMENTS_CONTROL = "bdp-args";
 
 export type Pairs = ReadonlyArray<readonly [name: string, value: string]>;
 

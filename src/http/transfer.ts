@@ -8,11 +8,11 @@ import {
 } from "../contracts.ts";
 import { idempotencyKeySchema } from "../contracts/calls.ts";
 import {
-  type ExportBegin,
   type ExportEnd,
+  type ExportOpening,
   importPolicySchema,
 } from "../contracts/transfer.ts";
-import { readBackup } from "../domain/backup.ts";
+import { type ExportMode, readBackup } from "../domain/backup.ts";
 import { invalid } from "../domain/fault.ts";
 import { canonicalJson } from "../domain/json.ts";
 import { ok, requireDefined, type Result } from "../result.ts";
@@ -45,10 +45,10 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
   const { scope, request, query, cause } = exchange;
   const { store, base } = scope;
   if (store.export === undefined) return unsupported("export");
-  const named = readQuery(query, ["history", "limit", "after"]);
+  const named = readQuery(query, ["history", "dataOnly", "limit", "after"]);
   if (!named.ok) return named;
-  const history = readFlag("history", named.value.history);
-  if (!history.ok) return history;
+  const mode = readMode(named.value);
+  if (!mode.ok) return mode;
   const limit = readPositive("limit", named.value.limit);
   if (!limit.ok) return limit;
   const after = readCursor(named.value.after);
@@ -56,7 +56,8 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
   const unconditional = refuseConditional(request);
   if (!unconditional.ok) return unconditional;
   const opened = await store.export({
-    history: history.value,
+    mode: mode.value,
+    home: base.href,
     ...(limit.value === undefined ?
       {}
     : { limit: Math.min(limit.value, SEGMENT_MAXIMUM) }),
@@ -64,7 +65,7 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
   });
   if (!opened.ok) return opened;
   const segment = opened.value;
-  const opening = encodeLines(openingOf(segment, base, history.value));
+  const opening = encodeLines(openingOf(segment, base, mode.value));
   if (limit.value === undefined)
     return ok(
       serveStream({
@@ -96,27 +97,54 @@ export async function serveExport(exchange: Exchange): Promise<Answer> {
   );
 }
 
-const openingOf = (
+function readMode(
+  flags: Readonly<{
+    history?: string | undefined;
+    dataOnly?: string | undefined;
+  }>,
+): Result<ExportMode, Fault> {
+  const history = readFlag("history", flags.history);
+  if (!history.ok) return history;
+  const dataOnly = readFlag("dataOnly", flags.dataOnly);
+  if (!dataOnly.ok) return dataOnly;
+  if (history.value && dataOnly.value)
+    return invalid("A file of current data alone holds no history");
+  return ok(
+    dataOnly.value ? "data-only"
+    : history.value ? "history"
+    : "current",
+  );
+}
+
+function openingOf(
   { opening }: ExportSegment,
   base: URL,
-  history: boolean,
-): ReadonlyArray<ExportBegin> =>
-  opening === undefined ?
-    []
-  : [
+  mode: ExportMode,
+): ReadonlyArray<ExportOpening> {
+  if (opening === undefined) return [];
+  const { cursor, changes, requirements } = opening;
+  const at = {
+    scope: base.href,
+    cursor,
+    ...(changes === undefined ?
+      {}
+    : { changeEpoch: changes.epoch, changeOrdinal: changes.ordinal }),
+  };
+  return [
+    mode === "data-only" ?
       {
+        kind: "data-export-begin",
+        ...at,
+        requirements: requireDefined(requirements, "What the data requires"),
+      }
+    : {
         kind: "export-begin",
-        scope: base.href,
-        cursor: opening.cursor,
-        ...(opening.changes === undefined ?
-          {}
-        : {
-            changeEpoch: opening.changes.epoch,
-            changeOrdinal: opening.changes.ordinal,
-          }),
-        ...(history ? { history } : {}),
+        ...at,
+        ...(mode === "history" ? { history: true } : {}),
       },
-    ];
+  ];
+}
+
 const endOf = (count: number): ExportEnd => ({
   kind: "export-end",
   count,

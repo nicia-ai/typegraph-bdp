@@ -191,7 +191,9 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           success(await store.revisions({ id, limit })).cursor,
           "History cursor missing",
         );
-        const opened = success(await store.export({ history: true, limit: 1 }));
+        const opened = success(
+          await store.export({ mode: "history", limit: 1 }),
+        );
         for await (const batch of opened.records) expect(batch).toBeDefined();
         const closing = opened.closing();
         const backup: PageCursor = requireDefined(
@@ -214,12 +216,12 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
           scope: await other.revisions({ id, limit, after: history }),
           altered: await store.revisions({ id, limit, after: altered }),
           history: await store.export({
-            history: false,
+            mode: "current",
             limit: 1,
             after: backup,
           }),
           export: await store.export({
-            history: true,
+            mode: "history",
             limit: 1,
             after: history,
           }),
@@ -272,7 +274,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
         { id: { id: "b" }, type: "example/note", body: {} },
       ] as const;
       const restore = {
-        history: false,
+        mode: "current",
         records,
         dryRun: false,
         conflict: "fail",
