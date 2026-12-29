@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import { z } from "zod";
 
-import { resourceSchema } from "../../src/contracts.ts";
+import { PROTOCOL_VERSION, resourceSchema } from "../../src/contracts.ts";
 import { replySchema } from "../../src/contracts/calls.ts";
 import {
   changeEventSchema,
@@ -16,6 +16,7 @@ import {
   core,
   createNote,
   getJson,
+  getPage,
   isNote,
   postJson,
   show,
@@ -23,6 +24,7 @@ import {
   successOf,
 } from "./conformance-client.ts";
 import type { ConformanceScope } from "./conformance-harnesses.ts";
+import { requestCases } from "./conformance-request-cases.ts";
 import {
   bodyOf,
   callPath,
@@ -33,6 +35,7 @@ import {
   jsonOf,
   linesOf,
   nextOf,
+  PAGE_TYPE,
 } from "./http-fixture.ts";
 
 // The shared HTTP cases, each keyed by its evidence ID. A case runs on every
@@ -42,46 +45,37 @@ import {
 const MARKDOWN_TYPE = "text/markdown; charset=utf-8";
 const rows = z.array(resourceSchema);
 const asMarkdown = { headers: { accept: "text/markdown" } };
-const descriptorSchema = z.looseObject({
-  version: z.string(),
-  links: z.looseObject({
-    serviceMeta: z.string(),
-    changes: z.string().optional(),
-  }),
-});
 
 const operationIds = (scope: ConformanceScope): ReadonlyArray<string> =>
-  scope.profile.operations
+  [...scope.profile.operations, ...(scope.profile.ownOperations ?? [])]
     .map((name) => `sys/packages/${name}`)
     .toSorted(compareCodePoints);
 
 const rootDescriptor: Case = async (scope) => {
-  const reply = await getJson(scope, "");
-  const descriptor = await bodyOf(reply, descriptorSchema);
-  expect(descriptor.version).toBe("0.2.3-rc.7.0");
-  expect(descriptor.links.serviceMeta).toBe(`${scope.base}-/capabilities`);
-  expect(descriptor.links.changes).toBe(
-    "changes" in scope.profile.capabilities.basis ?
-      `${scope.base}-/changes`
-    : undefined,
+  const descriptor = await bodyOf(
+    await getJson(scope, ""),
+    z.looseObject({ version: z.string() }),
   );
+  expect(descriptor.version).toBe(PROTOCOL_VERSION);
+  expect(descriptor).not.toHaveProperty("links");
 };
 
 const defaultMarkdown: Case = async (scope) => {
-  for (const path of ["", "-/capabilities", "-/types", scope.sample.id]) {
+  const paths = ["", "-/capabilities", "-/types", "-/operations"];
+  const expected = (path: string) => ({ path, type: MARKDOWN_TYPE });
+  const offersList = "list" in scope.profile.capabilities.intrinsics;
+  const discovery = [...paths, ...(offersList ? ["-/list"] : [])];
+  for (const path of [...discovery, scope.sample.id]) {
     const reply = await scope.send(path);
-    expect({ path, type: reply.headers.get("content-type") }).toStrictEqual({
-      path,
-      type: MARKDOWN_TYPE,
-    });
+    expect({ path, type: reply.headers.get("content-type") }).toStrictEqual(
+      expected(path),
+    );
   }
-  const offersList = "list" in scope.profile.capabilities.basis;
-  for (const path of ["", ...(offersList ? ["-/list"] : [])]) {
+  for (const path of [...discovery, scope.sample.id]) {
     const reply = await scope.send(path, { headers: { accept: "*/*" } });
-    expect({ path, type: reply.headers.get("content-type") }).toStrictEqual({
-      path,
-      type: "application/json",
-    });
+    expect({ path, type: reply.headers.get("content-type") }).toStrictEqual(
+      expected(path),
+    );
   }
 };
 
@@ -89,9 +83,16 @@ const rootOverview: Case = async (scope) => {
   const overview = await scope.send("", asMarkdown);
   expect(overview.headers.get("content-type")).toBe(MARKDOWN_TYPE);
   const text = await overview.text();
-  expect(text).toContain(`(${scope.base}-/capabilities)`);
-  expect(text).toContain(`(${scope.base}-/types)`);
-  expect(text).toContain(`(${scope.base}-/operations)`);
+  const { about, ...inline } = await bodyOf(
+    await getJson(scope, ""),
+    z.looseObject({ about: z.string().optional() }),
+  );
+  expect(frontMatterOf(text)).toStrictEqual(
+    about === undefined ? inline : (
+      { ...inline, $bdp: { bodyProperty: "about" } }
+    ),
+  );
+  expect(text.slice(text.indexOf("\n---\n") + 5)).toBe(about ?? "");
 };
 
 const capabilitiesDocument: Case = async (scope) => {
@@ -114,7 +115,7 @@ const capabilitiesDocument: Case = async (scope) => {
 
 const operationsIndex: Case = async (scope) => {
   const listed = await bodyOf(await getJson(scope, "-/operations"), rows);
-  // RC7 orders neither index.
+  // The contract orders neither index.
   expect(
     listed.map(({ id }) => id.id).toSorted(compareCodePoints),
   ).toStrictEqual(operationIds(scope));
@@ -148,7 +149,7 @@ const showMedia: Case = async (scope) => {
   }).toStrictEqual({
     type: MARKDOWN_TYPE,
     link: `<${scope.base}>; rel="service"`,
-    vary: "Accept",
+    vary: "Accept, BDP-Version, BDP-Request-Metadata",
   });
   expect(await markdown.text()).toMatch(/^---\n/u);
   const json = await show(scope, scope.sample.id);
@@ -156,10 +157,24 @@ const showMedia: Case = async (scope) => {
     id: scope.sample.id,
     type: scope.sample.type,
   });
-  await expectProblem(
-    await scope.send(scope.sample.id, { headers: { accept: "text/csv" } }),
-    { status: 406, code: "not-acceptable" },
-  );
+  for (const [accept, type] of [
+    ["text/markdown, application/json;q=0.5", MARKDOWN_TYPE],
+    ["*/*, text/markdown;q=0", JSON_TYPE],
+    // What a browser sends when a link is followed.
+    ["text/html,application/xhtml+xml,*/*;q=0.8", MARKDOWN_TYPE],
+  ] as const) {
+    const reply = await scope.send(scope.sample.id, { headers: { accept } });
+    expect({ accept, type: reply.headers.get("content-type") }).toStrictEqual({
+      accept,
+      type,
+    });
+  }
+  for (const accept of ["text/csv", "text/html"])
+    await expectProblem(
+      await scope.send(scope.sample.id, { headers: { accept } }),
+      { status: 406, code: "not-acceptable" },
+      accept,
+    );
 };
 
 const problemShape: Case = async (scope) => {
@@ -170,7 +185,7 @@ const problemShape: Case = async (scope) => {
     code: "resource-not-found",
     title: "resource not found",
     status: 404,
-    retry: "never",
+    retry: "after-state-change",
   });
   await expectProblem(missing, { status: 404, code: "resource-not-found" });
 };
@@ -199,7 +214,8 @@ const actionFence: Case = async (scope) => {
       { status: 404, code: "resource-not-found" },
       path,
     );
-  await expectProblem(await scope.send("a%2Fb"), {
+  // Nothing decoded becomes a fence.
+  await expectProblem(await scope.send("%2D/list"), {
     status: 400,
     code: "invalid-parameter",
   });
@@ -219,7 +235,7 @@ const methodAllow: Case = async (scope) => {
   expect(refused.headers.get("allow")).toBe("OPTIONS, GET, HEAD");
   await expectProblem(refused, {
     status: 405,
-    code: "capability-not-supported",
+    code: "method-not-allowed",
   });
 };
 
@@ -257,26 +273,32 @@ const unversionedPin: Case = async (scope) => {
 };
 
 const listWindow: Case = async (scope) => {
-  const whole = await bodyOf(await getJson(scope, "-/list"), rows);
-  const ids = whole.map(({ id }) => id.id);
+  const everything = await bodyOf(
+    await getJson(scope, "-/list?includeSystem=true"),
+    rows,
+  );
+  const ids = everything.map(({ id }) => id.id);
   expect(ids).toContain(scope.sample.id);
+  expect(ids).toContain("sys/packages/model/Bead");
   expect(ids).toStrictEqual(ids.toSorted(compareCodePoints));
   expect(new Set(ids).size).toBe(ids.length);
-  const walked: string[] = [];
-  for (;;) {
-    const after = walked.at(-1);
-    const window = await bodyOf(
-      await getJson(
-        scope,
-        `-/list?limit=2${after === undefined ? "" : `&after=${encodeURIComponent(after)}`}`,
-      ),
-      rows,
+  const idsAt = async (query: string) =>
+    (await bodyOf(await getJson(scope, `-/list${query}`), rows)).map(
+      ({ id }) => id.id,
     );
-    expect(window.length).toBeLessThanOrEqual(2);
-    if (window.length === 0) break;
-    walked.push(...window.map(({ id }) => id.id));
-  }
-  expect(walked).toStrictEqual(ids);
+  const own = ids.filter((id) => !id.startsWith("sys/"));
+  expect(await idsAt("")).toStrictEqual(own);
+  expect(await idsAt("?limit=0")).toStrictEqual(own);
+  expect(await idsAt("?limit=3&includeSystem=true")).toStrictEqual(
+    ids.slice(0, 3),
+  );
+  expect(await idsAt(`?limit=${"9".repeat(40)}`)).toStrictEqual(own);
+  for (const query of ["?limit=-1", "?limit=x", "?after=a", "?includeSystem=1"])
+    await expectProblem(
+      await getJson(scope, `-/list${query}`),
+      { status: 400, code: "invalid-parameter" },
+      query,
+    );
 };
 
 const callReply: Case = async (scope) => {
@@ -488,11 +510,12 @@ const tombstone: Case = async (scope) => {
 };
 
 const changesTransaction: Case = async (scope) => {
-  const head = (await linesOf(await scope.send("-/changes"), changeEventSchema))
-    .length;
+  const before = await scope.send("-/changes");
+  const epoch = before.headers.get("bdp-change-epoch") ?? "";
+  const head = (await linesOf(before, changeEventSchema)).length;
   await createNote(scope, "logged");
   const events = await linesOf(
-    await scope.send(`-/changes?after=${String(head)}`),
+    await scope.send(`-/changes?epoch=${epoch}&after=${String(head)}`),
     changeEventSchema,
   );
   expect(events.map(({ kind }) => kind)).toStrictEqual([
@@ -516,23 +539,90 @@ const changesTransaction: Case = async (scope) => {
     head + 2,
     head + 3,
   ]);
+  const edited = resourceSchema.parse(
+    successOf(
+      await core(scope, "update", {
+        target: { id: scope.idOf("logged") },
+        body: { kind: "merge", value: { title: "Edited" } },
+      }),
+    ),
+  );
+  const [, updated] = await linesOf(
+    await scope.send(`-/changes?epoch=${epoch}&after=${String(head + 3)}`),
+    changeEventSchema,
+  );
+  // An update carries the whole of what it left, never a patch.
+  expect(updated).toMatchObject({
+    kind: "updated",
+    subject: edited.id,
+    content: {
+      kind: "full",
+      representation: { type: edited.type, body: { title: "Edited" } },
+    },
+  });
 };
 
 const changesSse: Case = async (scope) => {
   await createNote(scope, "streamed");
-  const all = await linesOf(await scope.send("-/changes"), changeEventSchema);
-  const stream = await scope.send("-/changes?limit=2", {
-    headers: { accept: "text/event-stream", "last-event-id": "1" },
-  });
+  const whole = await scope.send("-/changes");
+  const epoch = whole.headers.get("bdp-change-epoch") ?? "";
+  const all = await linesOf(whole, changeEventSchema);
+  const resumed = (lastEventId: string) =>
+    scope.send("-/changes?limit=2", {
+      headers: { accept: "text/event-stream", "last-event-id": lastEventId },
+    });
+  const stream = await resumed(`${epoch}:1`);
   expect(stream.headers.get("content-type")).toBe("text/event-stream");
+  expect(stream.headers.get("bdp-change-epoch")).toBe(epoch);
   const text = await stream.text();
-  expect(text).toMatch(
-    /^: keepalive\n\nid: 2\ndata: .+\n\nid: 3\ndata: .+\n\n$/u,
-  );
+  expect(
+    [...text.matchAll(/^id: (.+)$/gmu)].map(([, eventId]) => eventId),
+  ).toStrictEqual([`${epoch}:2`, `${epoch}:3`]);
   const delivered = [...text.matchAll(/^data: (.+)$/gmu)].map(([, data]) =>
     jsonOf(data ?? "", changeEventSchema),
   );
   expect(delivered).toStrictEqual(all.slice(1, 3));
+  for (const malformed of ["1", `${epoch}:`, `${epoch}:x`, ":1"])
+    await expectProblem(
+      await resumed(malformed),
+      { status: 400, code: "invalid-parameter" },
+      malformed,
+    );
+};
+
+const changesEpoch: Case = async (scope) => {
+  const whole = await scope.send("-/changes");
+  const epoch = whole.headers.get("bdp-change-epoch") ?? "";
+  const events = await linesOf(whole, changeEventSchema);
+  expect(new Set(events.map((event) => event.epoch))).toStrictEqual(
+    new Set([epoch]),
+  );
+  const head = events.length;
+  const refused = async (query: string, status: number, code: string) =>
+    expectProblem(
+      await scope.send(`-/changes?${query}`),
+      { status, code },
+      query,
+    );
+  await refused("after=1", 400, "invalid-parameter");
+  await refused("epoch=&after=1", 400, "invalid-parameter");
+  await refused(
+    `epoch=${epoch}&after=${String(head + 1)}`,
+    400,
+    "invalid-parameter",
+  );
+  // Another log's checkpoint is stale whatever its position.
+  await refused(
+    `epoch=another&after=${String(head + 1)}`,
+    410,
+    "cursor-expired",
+  );
+  expect(
+    await linesOf(
+      await scope.send(`-/changes?epoch=${epoch}&after=${String(head)}`),
+      changeEventSchema,
+    ),
+  ).toStrictEqual([]);
 };
 
 const exportRound: Case = async (scope) => {
@@ -597,7 +687,7 @@ const importReport: Case = async (scope) => {
       headers: { "content-type": JSONL_TYPE },
       body: '{"kind":"export-end","count":0}\n',
     }),
-    { status: 400, code: "malformed-request" },
+    { status: 400, code: "invalid-parameter" },
   );
 };
 
@@ -626,26 +716,30 @@ const importHistory: Case = async (scope) => {
 };
 
 const exportSnapshot: Case = async (scope) => {
-  const { basis } = scope.profile.capabilities;
+  const { intrinsics } = scope.profile.capabilities;
   const file = await linesOf(await scope.send("-/export"), z.looseObject({}));
   expect(file[0]).toMatchObject({ kind: "export-begin" });
   expect(file[0]?.["history"]).not.toBe(true);
   // A file names a place in the change log only where there is one.
-  expect("changeOrdinal" in (file[0] ?? {})).toBe("changes" in basis);
+  expect("changeOrdinal" in (file[0] ?? {})).toBe("changes" in intrinsics);
   expect(file.at(-1)).toStrictEqual({
     kind: "export-end",
     count: file.length - 2,
   });
   const ids = file.slice(1, -1).map((line) => resourceSchema.parse(line).id.id);
   expect(ids).toContain(scope.sample.id);
-  for (const [feature, query] of [
-    ["history", "history=true"],
-    ["continuation", "limit=1"],
+  for (const [feature, query, expected] of [
+    [
+      "history",
+      "history=true",
+      { status: 501, code: "capability-not-supported" },
+    ],
+    ["continuation", "limit=1", { status: 400, code: "invalid-parameter" }],
   ] as const)
-    if (basis["export"]?.[feature] !== true)
+    if (intrinsics["export"]?.[feature] !== true)
       await expectProblem(
         await scope.send(`-/export?${query}`),
-        { status: 400, code: "invalid-parameter" },
+        expected,
         query,
       );
 };
@@ -741,28 +835,29 @@ async function walk(
     // Without a preference the next page keeps the format of this one.
     const retried = await bodyOf(await scope.send(page.next), pageSchema);
     reply = await scope.send(page.next);
+    expect(reply.headers.get("content-type")).toBe(PAGE_TYPE);
     expect(await reply.clone().json()).toStrictEqual(retried);
   }
 }
 
 const formatControl: Case = async (scope) => {
   for (const path of ["", "-/capabilities", scope.sample.id]) {
-    const chosen = await scope.send(`${path}?format=json`, asMarkdown);
+    const chosen = await scope.send(`${path}?bdp-format=json`, asMarkdown);
     expect(chosen.headers.get("content-type")).toBe(JSON_TYPE);
     expect(await chosen.json()).toStrictEqual(
       await (await getJson(scope, path)).json(),
     );
   }
-  for (const query of ["?format=", "?format=json&format=json"])
+  for (const [query, status, code] of [
+    ["?bdp-format=", 400, "invalid-parameter"],
+    ["?bdp-format=json&bdp-format=json", 400, "invalid-parameter"],
+    ["?format=json", 400, "invalid-parameter"],
+    ["?bdp-format=JSON", 406, "not-acceptable"],
+    ["?bdp-format=sse", 406, "not-acceptable"],
+  ] as const)
     await expectProblem(
       await scope.send(`${scope.sample.id}${query}`),
-      { status: 400, code: "invalid-parameter" },
-      query,
-    );
-  for (const query of ["?format=JSON", "?format=sse"])
-    await expectProblem(
-      await scope.send(`${scope.sample.id}${query}`),
-      { status: 406, code: "not-acceptable" },
+      { status, code },
       query,
     );
 };
@@ -771,40 +866,56 @@ const indexPages: Case = async (scope) => {
   for (const path of ["-/types", "-/operations"]) {
     const whole = await bodyOf(await getJson(scope, path), rows);
     expect(
-      await walk(scope, await getJson(scope, `${path}?pageSize=5`), 5),
+      await walk(scope, await getPage(scope, `${path}?bdp-page-size=5`), 5),
     ).toStrictEqual(whole);
   }
-  const markdown = await scope.send("-/types?pageSize=1&format=markdown");
-  expect(markdown.headers.get("content-type")).toBe(MARKDOWN_TYPE);
-  const text = await markdown.text();
-  const { next } = pageSchema.parse(frontMatterOf(text));
-  expect(next).toMatch(/\?format=markdown$/u);
-  expect(text.endsWith(`[Next page](${next ?? ""})\n`)).toBe(true);
+  // A size alone asks for pages a person reads.
+  for (const query of ["", "&bdp-format=markdown"]) {
+    const markdown = await scope.send(`-/types?bdp-page-size=1${query}`);
+    expect(markdown.headers.get("content-type")).toBe(MARKDOWN_TYPE);
+    const text = await markdown.text();
+    const { next = "" } = pageSchema.parse(frontMatterOf(text));
+    expect(next.endsWith("?bdp-format=markdown")).toBe(query !== "");
+    expect(text.endsWith(`[Next page](${next})\n`)).toBe(true);
+    expect((await scope.send(next)).headers.get("content-type")).toBe(
+      MARKDOWN_TYPE,
+    );
+    await expectProblem(
+      await scope.send(`${next.split("?")[0] ?? ""}?bdp-format=json`),
+      { status: 406, code: "not-acceptable" },
+    );
+  }
   for (const path of [
-    "-/types?pageSize=0",
-    "-/types?pageSize=1&pageSize=1",
-    `${scope.sample.id}?pageSize=1`,
+    "-/types?bdp-page-size=0",
+    "-/types?bdp-page-size=1&bdp-page-size=1",
+    `${scope.sample.id}?bdp-page-size=1`,
+    "-/types?bdp-page-size=1&bdp-format=jsonl",
   ])
     await expectProblem(
       await scope.send(path),
       { status: 400, code: "invalid-parameter" },
       path,
     );
-  await expectProblem(await scope.send("-/types?pageSize=1&format=jsonl"), {
-    status: 406,
-    code: "not-acceptable",
-  });
+  // A size past every bound still means the largest page.
+  const largest = await getPage(
+    scope,
+    `-/types?bdp-page-size=${"9".repeat(40)}`,
+  );
+  expect(largest.status).toBe(200);
   await expectProblem(await scope.send("-/pages/bm90LWEtdG9rZW4"), {
-    status: 410,
-    code: "cursor-expired",
+    status: 404,
+    code: "resource-not-found",
   });
 };
 
 const listPages: Case = async (scope) => {
-  const whole = await bodyOf(await getJson(scope, "-/list"), rows);
+  const whole = await bodyOf(
+    await getJson(scope, "-/list?includeSystem=true"),
+    rows,
+  );
   const paged = await walk(
     scope,
-    await getJson(scope, "-/list?pageSize=3&limit=7"),
+    await getPage(scope, "-/list?bdp-page-size=3&limit=7&includeSystem=true"),
     3,
   );
   expect(paged).toStrictEqual(whole.slice(0, 7));
@@ -821,9 +932,9 @@ const listPredicates: Case = async (scope) => {
   expect(
     await walk(
       scope,
-      await getJson(
+      await getPage(
         scope,
-        `-/list?type=${encodeURIComponent(type)}&pageSize=1`,
+        `-/list?type=${encodeURIComponent(type)}&bdp-page-size=1`,
       ),
       1,
     ),
@@ -844,33 +955,25 @@ const listPredicates: Case = async (scope) => {
     );
 };
 
-const logPages: Case = async (scope) => {
-  await createNote(scope, "paged");
-  successOf(await core(scope, "delete", { target: { id: "paged" } }));
-  for (const [path, schema] of [
-    ["paged/-/revisions", resourceSchema],
-    ["-/changes", changeEventSchema],
-  ] as const) {
-    const whole = await linesOf(
-      await scope.send(path, { headers: { accept: JSONL_TYPE } }),
-      schema,
+// Only what a page can be read of offers one.
+const unpagedCollections: Case = async (scope) => {
+  for (const path of [
+    `${scope.sample.id}/-/revisions`,
+    "-/changes",
+    "-/export",
+  ]) {
+    await expectProblem(
+      await scope.send(`${path}?bdp-page-size=1`),
+      { status: 400, code: "invalid-parameter" },
+      path,
     );
-    expect(
-      await walk(scope, await getJson(scope, `${path}?pageSize=1`), 1),
-    ).toStrictEqual(whole);
+    for (const accept of [PAGE_TYPE, "text/markdown"])
+      await expectProblem(
+        await scope.send(path, { headers: { accept } }),
+        { status: 406, code: "not-acceptable" },
+        `${path} ${accept}`,
+      );
   }
-};
-
-const exportPages: Case = async (scope) => {
-  const whole = await linesOf(await scope.send("-/export"), z.unknown());
-  for (const size of [1, 2, 100])
-    expect(
-      await walk(
-        scope,
-        await getJson(scope, `-/export?pageSize=${String(size)}`),
-        size,
-      ),
-    ).toStrictEqual(whole);
 };
 
 const callPages: Case = async (scope) => {
@@ -883,20 +986,27 @@ const callPages: Case = async (scope) => {
     .array(z.unknown())
     .parse(successOf(await call(scope, callPath("list"), request)));
   const paged = (accept: string) =>
-    postJson(scope, `${callPath("list")}?pageSize=1`, request, accept);
-  const first = await paged("*/*");
+    postJson(scope, `${callPath("list")}?bdp-page-size=1`, request, accept);
+  const first = await paged(PAGE_TYPE);
   // What the Call settled is what its pages deliver, whatever happens since.
   await createNote(scope, "result/a-later-one");
   expect(await walk(scope, first, 1)).toStrictEqual(whole);
-  await expectProblem(await paged(JSONL_TYPE), {
-    status: 406,
-    code: "not-acceptable",
-  });
+  // A size needs a page or Markdown asked for by name.
+  for (const accept of [JSONL_TYPE, JSON_TYPE, "*/*"])
+    await expectProblem(
+      await paged(accept),
+      { status: 400, code: "invalid-parameter" },
+      accept,
+    );
+  // Reading on must never run a write again, so a write has no pages.
   await expectProblem(
-    await postJson(scope, `${callPath("create")}?pageSize=1`, {
-      arguments: { ...scope.note, body: {} },
-    }),
-    { status: 400, code: "invalid-parameter" },
+    await postJson(
+      scope,
+      callPath("create"),
+      { arguments: { ...scope.note, body: {} } },
+      PAGE_TYPE,
+    ),
+    { status: 406, code: "not-acceptable" },
   );
 };
 
@@ -1059,12 +1169,12 @@ const memoryLinks: Case = async (scope) => {
 
 export const cases: Readonly<Record<string, Case>> = {
   ...callCases,
+  ...requestCases,
   "suite.format-control": formatControl,
   "suite.index-pages": indexPages,
   "suite.list-pages": listPages,
   "suite.list-predicates": listPredicates,
-  "suite.log-pages": logPages,
-  "suite.export-pages": exportPages,
+  "suite.unpaged-collections": unpagedCollections,
   "suite.call-pages": callPages,
   "suite.group-count": groupCounts,
   "suite.root-descriptor": rootDescriptor,
@@ -1093,6 +1203,7 @@ export const cases: Readonly<Record<string, Case>> = {
   "suite.tombstone": tombstone,
   "suite.changes-transaction": changesTransaction,
   "suite.changes-sse": changesSse,
+  "suite.changes-epoch": changesEpoch,
   "suite.export": exportRound,
   "suite.import": importReport,
   "suite.import-history": importHistory,

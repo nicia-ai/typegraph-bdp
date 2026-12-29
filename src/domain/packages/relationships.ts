@@ -1,9 +1,9 @@
-import type {
-  BeadSchema,
-  RecordSchema,
-  TypeRef,
+import {
+  type DeclaredType,
+  memberIdOf,
+  type RecordSchema,
+  type TypeRef,
 } from "../../contracts/model.ts";
-import { assertNever } from "../../result.ts";
 import { canonicalJson, toJson } from "../json.ts";
 import { RELATIONSHIP_TAG, type ResolvedTags } from "./extension.ts";
 import {
@@ -21,6 +21,7 @@ import {
   typeRefOf,
 } from "./lowering.ts";
 import { invalidPackage, type ValueMember } from "./namespace.ts";
+import { typeKey } from "./schemas.ts";
 
 // A managed relationship: a value stored in its owner, with the policy every
 // occurrence of it and of its descendants obeys.
@@ -31,16 +32,16 @@ type RelationshipPolicy = Readonly<{
   acyclic: boolean;
 }>;
 export type Relationship = Readonly<{
-  type: TypeRef;
+  type: DeclaredType;
   abstract: boolean;
   // The relationship itself, then its ancestors below the sentinel. Each is a
   // family whose own policy covers this one's occurrences.
-  families: ReadonlyArray<TypeRef>;
+  families: ReadonlyArray<DeclaredType>;
   schema: RecordSchema;
   // How a stored link of an abstract family names its concrete relationship.
   tags?: ResolvedTags;
-  source: TypeRef;
-  target: TypeRef;
+  source: DeclaredType;
+  target: DeclaredType;
   policy: RelationshipPolicy;
 }>;
 
@@ -51,12 +52,12 @@ const DEFAULT_POLICY: RelationshipPolicy = {
   reflexive: false,
   acyclic: false,
 };
-const POLICY_KEYS = {
+export const POLICY_KEYS = {
   unique: "extern.bdp.unique",
   reflexive: "extern.bdp.reflexive",
   acyclic: "extern.bdp.acyclic",
 } as const;
-const ON_DELETE = "extern.bdp.onDelete";
+export const ON_DELETE = "extern.bdp.onDelete";
 
 function flag(instance: Instance, name: string): boolean | undefined {
   const value = instance.scoped.declaration.$metadata?.[name];
@@ -96,7 +97,7 @@ const isWeaker = (
 // The bead type a relationship endpoint constrains its resource to.
 function endpoint(
   input: Readonly<{ instance: Instance; name: string; property: Scoped }>,
-): TypeRef {
+): DeclaredType {
   const { instance, name, property } = input;
   const [argument] = property.declaration.arguments ?? [];
   const target =
@@ -175,9 +176,15 @@ export function installRelationship(
       ...schema,
       properties: schema.properties.map((property) => {
         if (property.name === SOURCE)
-          return { ...property, type: { kind: "ref", to: sourceType } };
+          return {
+            ...property,
+            type: { kind: "ref", to: memberIdOf(sourceType) },
+          };
         if (property.name === TARGET)
-          return { ...property, type: { kind: "ref", to: targetType } };
+          return {
+            ...property,
+            type: { kind: "ref", to: memberIdOf(targetType) },
+          };
         return property;
       }),
     },
@@ -227,12 +234,7 @@ export function resolveTags(
   return new Map(
     Object.entries(spellings).map(([tag, member]) => {
       const { authority } = family.type;
-      const chosen = relationships.get(
-        typeKey({
-          type: member,
-          ...(authority === undefined ? {} : { authority }),
-        }),
-      );
+      const chosen = relationships.get(typeKey({ type: member, authority }));
       if (
         chosen === undefined ||
         chosen.abstract ||
@@ -247,40 +249,6 @@ export function resolveTags(
       return [tag, chosen.type] as const;
     }),
   );
-}
-
-export const typeKey = ({ authority, type }: TypeRef): string =>
-  canonicalJson([authority ?? null, type]);
-
-// Every link a schema holds, wherever it stands.
-export function linksIn(
-  schema: BeadSchema,
-): ReadonlyArray<Extract<BeadSchema, { kind: "link" }>> {
-  switch (schema.kind) {
-    case "link":
-      return [schema];
-    case "record":
-      return schema.properties.flatMap(({ type }) => linksIn(type));
-    case "d-u":
-      return schema.arms.flatMap(({ payload }) =>
-        payload === undefined ? [] : linksIn(payload),
-      );
-    case "union":
-      return schema.options.flatMap(linksIn);
-    case "array":
-    case "set":
-    case "sequence":
-    case "stream":
-      return linksIn(schema.element);
-    case "any":
-    case "literal":
-    case "scalar":
-    case "json-type":
-    case "ref":
-      return [];
-    default:
-      return assertNever(schema);
-  }
 }
 
 // A compact link stores only its target, so any other required payload of the

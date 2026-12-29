@@ -1,16 +1,26 @@
 import { z } from "zod";
 
-import { type LiveResource, PROTOCOL_VERSION } from "../contracts.ts";
-import { withFrontMatter } from "../domain/markdown.ts";
-import { MODEL, modelMember } from "../domain/packages/authorities.ts";
+import {
+  type LiveResource,
+  type Metadata,
+  PROTOCOL_VERSION,
+} from "../contracts.ts";
+import type { TransferFormat } from "../contracts/model.ts";
+import { toJsonObject } from "../domain/json.ts";
+import { withFrontMatter, withVerbatimBody } from "../domain/markdown.ts";
+import { MODEL } from "../domain/packages/authorities.ts";
 import { ValidationError } from "../errors.ts";
 import { ok } from "../result.ts";
 import type { Answer, Exchange, Scope } from "./exchange.ts";
-import { negotiate } from "./formats.ts";
-import { renderCapabilities, renderIndex, renderOverview } from "./overview.ts";
+import { negotiate, type Offers } from "./formats.ts";
+import {
+  INDEX,
+  type Index,
+  renderCapabilities,
+  renderIndex,
+} from "./overview.ts";
 import { readQuery } from "./query.ts";
 import { encodeJson, encodeLines, serveDocument } from "./responses.ts";
-import { scopeActionUrl } from "./route.ts";
 
 export const scopeUrlSchema = z
   .url()
@@ -38,62 +48,53 @@ export function scopeBase(baseUrl: string | URL): URL {
 }
 
 // The public description of a scope, the same for every caller.
-function descriptorOf({ store, base, about, authorize }: Scope): object {
-  return {
+function descriptorOf({ store, about, authorize }: Scope): Metadata {
+  return toJsonObject({
     version: PROTOCOL_VERSION,
-    ...(about === undefined ? {} : { about }),
     ...(store.scope === undefined ? {} : { scope: store.scope }),
+    ...(about === undefined ? {} : { about }),
     ...(authorize === undefined ?
       {}
     : { authentication: { methods: [{ scheme: "Bearer", flow: "manual" }] } }),
-    links: {
-      serviceMeta: scopeActionUrl(base, "capabilities"),
-      ...(store.changes === undefined ?
-        {}
-      : { changes: scopeActionUrl(base, "changes") }),
-    },
-  };
+  });
 }
 
-// `GET /` answers anyone. Its overview links to an index only for a caller who
-// may read it.
-export async function serveRoot(exchange: Exchange): Promise<Answer> {
-  const { scope, request, url } = exchange;
-  const query = readQuery(url, []);
-  if (!query.ok) return query;
-  const format = negotiate(request, ["json", "markdown"], "markdown");
+const DISCOVERY: Offers = { formats: ["markdown", "json"] };
+
+// `GET /` answers anyone, and everyone alike.
+export function serveRoot({
+  scope,
+  request,
+  query,
+  preference,
+}: Exchange): Answer {
+  const none = readQuery(query, []);
+  if (!none.ok) return none;
+  const format = negotiate(preference, DISCOVERY);
   if (!format.ok) return format;
   const descriptor = descriptorOf(scope);
-  if (format.value === "json")
-    return ok(
-      serveDocument(request, { format: "json", text: encodeJson(descriptor) }),
-    );
-  const admitted = (await scope.authorize?.(request)) === undefined;
-  const { base, about } = scope;
-  const text = withFrontMatter(
-    descriptor,
-    renderOverview({
-      version: PROTOCOL_VERSION,
-      about,
-      links: [
-        { label: "Capabilities", url: scopeActionUrl(base, "capabilities") },
-        ...(admitted ?
-          [
-            { label: "Types", url: scopeActionUrl(base, "types") },
-            { label: "Operations", url: scopeActionUrl(base, "operations") },
-          ]
-        : []),
-      ],
+  return ok(
+    serveDocument(request, {
+      format: format.value,
+      text:
+        format.value === "json" ?
+          encodeJson(descriptor)
+        : withVerbatimBody(descriptor, "about"),
+      headers: { "cache-control": "no-cache" },
     }),
   );
-  return ok(serveDocument(request, { format: "markdown", text }));
 }
 
 // The features and limits of this scope: the record itself, never a resource.
-export function serveCapabilities({ scope, request, url }: Exchange): Answer {
-  const query = readQuery(url, []);
-  if (!query.ok) return query;
-  const format = negotiate(request, ["json", "markdown"], "markdown");
+export function serveCapabilities({
+  scope,
+  request,
+  query,
+  preference,
+}: Exchange): Answer {
+  const none = readQuery(query, []);
+  if (!none.ok) return none;
+  const format = negotiate(preference, DISCOVERY);
   if (!format.ok) return format;
   const { capabilities } = scope.store;
   return ok(
@@ -115,38 +116,30 @@ export const serviceLink = ({
   link: `<${base.href}>; rel="service"`,
 });
 
-export const INDEXES = ["types", "operations"] as const;
-type Index = (typeof INDEXES)[number];
-const INDEXED_TYPE = {
-  types: modelMember.beadType,
-  operations: modelMember.operation,
-} as const satisfies Readonly<Record<Index, string>>;
-
 export const membersOf = (
   { store }: Scope,
   index: Index,
 ): ReadonlyArray<LiveResource> =>
   store.descriptors.filter(
     ({ type, authority }) =>
-      authority === MODEL && type === INDEXED_TYPE[index],
+      authority === MODEL && type === INDEX[index].member,
   );
 
 // The installed types or operations, as links or as whole descriptors.
 export function serveIndex(
-  { scope, request, url }: Exchange,
-  index: Index,
+  { scope, request, query }: Exchange,
+  input: Readonly<{ index: Index; format: TransferFormat }>,
 ): Answer {
-  const query = readQuery(url, []);
-  if (!query.ok) return query;
-  const format = negotiate(request, ["json", "jsonl", "markdown"], "markdown");
-  if (!format.ok) return format;
+  const none = readQuery(query, []);
+  if (!none.ok) return none;
+  const { index, format } = input;
   const members = membersOf(scope, index);
   return ok(
     serveDocument(request, {
-      format: format.value,
+      format,
       text:
-        format.value === "json" ? encodeJson(members)
-        : format.value === "jsonl" ? encodeLines(members)
+        format === "json" ? encodeJson(members)
+        : format === "jsonl" ? encodeLines(members)
         : withFrontMatter(
             members,
             renderIndex(index, { members, base: scope.base.href }),

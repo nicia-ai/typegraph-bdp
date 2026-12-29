@@ -16,37 +16,20 @@ function glob(pattern: string, text: string): boolean {
   return compiled.value(text);
 }
 
-// Patterns built from pieces whose meaning does not depend on their neighbors.
+// Pieces whose meaning does not depend on their neighbors, each beside what the
+// native engine calls it. An I-Regexp has no anchors and no class escapes.
 const piece = fc.constantFrom(
-  "a",
-  "b",
-  ".",
-  "[ab]",
-  "[^a]",
-  "\\d",
-  "\\w",
-  "\\b",
-  "\\B",
-  "\\p{L}",
-  "\\u0061",
-  "\\u{1F600}",
-  "\\uD83D\\uDE00",
-  "\\x62",
-  "\\.",
+  ...["a", "b", ".", "[ab]", "[^a]", "[a-c.]", "\\p{L}", "\\P{Lu}", "\\."],
   "^",
   "$",
 );
-const atom = fc.constantFrom("a", "b", ".", "[ab1]", "\\w", "(?:ab|b)", "(a|)");
-const quantifier = fc.constantFrom(
-  "",
-  "*",
-  "+",
-  "?",
-  "{2}",
-  "{1,3}",
-  "{0,}",
-  "*?",
-);
+const native = (pattern: string): RegExp =>
+  new RegExp(
+    `^(?:${pattern.replaceAll(/(?<!\[)[\^$]/gu, String.raw`\$&`)})$`,
+    "u",
+  );
+const atom = fc.constantFrom("a", "b", ".", "[ab1]", "(ab|b)", "(a|)");
+const quantifier = fc.constantFrom("", "*", "+", "?", "{2}", "{1,3}", "{0,}");
 const patternText = fc
   .array(
     fc.oneof(
@@ -68,7 +51,7 @@ describe("linear-time patterns", () => {
         expect(
           regex(pattern, text),
           `/${pattern}/ on ${JSON.stringify(text)}`,
-        ).toBe(new RegExp(pattern, "u").test(text));
+        ).toBe(native(pattern).test(text));
       }),
       { numRuns: propertyRuns({ ci: 2000, local: 500 }) },
     );
@@ -76,17 +59,29 @@ describe("linear-time patterns", () => {
 
   it("matches a pathological pattern without backtracking", () => {
     const started = performance.now();
-    expect(regex("^(a+)+$", `${"a".repeat(5000)}!`)).toBe(false);
+    expect(regex("(a+)+", `${"a".repeat(5000)}!`)).toBe(false);
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it.each([
-    ["(a)\\1", "Backreferences"],
-    ["(?<n>a)\\k<n>", "Backreferences"],
-    ["(?=a)", "Lookaround"],
-    ["(?<!a)b", "Lookaround"],
-    ["(", "not a regular expression"],
-    ["(?:a{1000}){1000}", "too large"],
+    ...[
+      "(a)\\1",
+      "(?:a)",
+      "(?=a)",
+      "(?<!a)b",
+      "(",
+      "a)",
+      "[",
+      "[]",
+      "[b-a]",
+      "\\d",
+      "\\b",
+      "\\p{Greek}",
+      "a{2,1}",
+      "a*?",
+      "*",
+    ].map((pattern) => [pattern, "not an I-Regexp"]),
+    ["(a{1000}){1000}", "too large"],
     ["a{100000}", "too large"],
   ])("refuses %s", (pattern, reason) => {
     const compiled = compileRegex(pattern);
@@ -94,13 +89,23 @@ describe("linear-time patterns", () => {
   });
 
   it.each([
+    ["cat", "cat", true],
+    ["cat", "catalog", false],
+    ["^cat$", "^cat$", true],
+    ["a|b", "ab", false],
+    [".", "\n", false],
+  ])("matches the whole text of %s against %j", (pattern, text, expected) => {
+    expect(regex(pattern, text)).toBe(expected);
+  });
+
+  it.each([
     ["*.md", "notes/plan.md", true],
     ["*.md", "plan.mdx", false],
     ["plan-?", "plan-1", true],
     ["plan-?", "plan-12", false],
-    ["[a-c]x", "bx", true],
-    ["[!a-c]x", "bx", false],
-    ["[]]", "]", true],
+    ["*", "a\n/b", true],
+    ["[a-c]x", "bx", false],
+    ["[a-c]x", "[a-c]x", true],
     ["\\*", "*", true],
     ["\\*", "a", false],
     ["a.c", "abc", false],
@@ -111,7 +116,7 @@ describe("linear-time patterns", () => {
     expect(glob(pattern, text)).toBe(expected);
   });
 
-  it.each(["[a", "a\\", "[z-a]"])("refuses the glob %s", (pattern) => {
+  it.each(["a\\", "\\"])("refuses the glob %s", (pattern) => {
     expect(compileGlob(pattern).ok).toBe(false);
   });
 });

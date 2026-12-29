@@ -2,8 +2,8 @@ import type { Condition, QueryExpr } from "../contracts/conditions.ts";
 import { DEFAULT_TYPE_MATCH } from "../contracts/conditions.ts";
 import { assertNever } from "../result.ts";
 import type { Catalog } from "./packages/catalog.ts";
-import { typeKey } from "./packages/relationships.ts";
 import { passesTypeTest, resolveTypeTest } from "./packages/resolution.ts";
+import { typeKey } from "./packages/schemas.ts";
 
 // The types a query can match, by key, so a store reads no others. Nothing is
 // ruled out where the answer is undefined: a query says what it matches, and
@@ -71,6 +71,9 @@ function typesNamed(
   const test = resolveTypeTest(catalog, condition.type);
   if (!test.ok) return undefined;
   const { match = DEFAULT_TYPE_MATCH } = condition;
+  // The names below an ad hoc one are known only to the store.
+  if (match === "is-a" && test.value.type.authority === undefined)
+    return undefined;
   return new Set([
     typeKey(test.value.type),
     ...[...catalog.types.values()]

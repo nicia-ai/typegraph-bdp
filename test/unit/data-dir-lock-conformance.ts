@@ -62,9 +62,9 @@ const processActions = {
   crash: ["Crash", "Restart"],
 } as const satisfies ActionsOf<keyof Pick<LockSimulation, "crash">>;
 
-// The legacy protocol: open("wx") then write the pid, read an empty holder as
+// The protocol this one replaced: open("wx") then write the pid, read an empty holder as
 // pid 0 and so as dead, reclaim by unlinking, and release unconditionally.
-const legacyCreate = [
+const pidlessCreate = [
   {
     before: `THEN /\\ lock' = token[p]\n          /\\ Go(p, "held")`,
     after: `THEN /\\ lock' = Unreadable\n          /\\ Go(p, "write")`,
@@ -75,16 +75,16 @@ const legacyCreate = [
   },
   { before: "\\/ Close(p)", after: "\\/ Write(p) \\/ Close(p)" },
 ] as const;
-const legacyEvict = {
+const racingEvict = {
   before: `  /\\ lock' = None\n  /\\ Go(p, "tidy")`,
   after: `  /\\ lock' = None\n  /\\ Go(p, IF chain[p] = <<>> THEN "publish" ELSE "tidy")`,
 } as const;
-const legacyReclaim = [
+const racingReclaim = [
   {
     before: "     ELSE /\\ IF chain[p] = <<>>",
     after: `     ELSE IF TRUE THEN Go(p, "evict") /\\ UNCHANGED <<locals, owner, next>>\n     ELSE /\\ IF chain[p] = <<>>`,
   },
-  legacyEvict,
+  racingEvict,
 ] as const;
 const unreadableIsDead = {
   before: 'ELSE IF lock = Unreadable THEN Settle(p, "refused")',
@@ -108,25 +108,25 @@ const mutations = [
   {
     // (a) A holder that has created the lock but not yet written its pid is read as dead.
     name: "AtMostOneHolder",
-    ...requireDefined(legacyCreate[0], "legacy create"),
-    alongside: [...legacyCreate.slice(1), unreadableIsDead, legacyEvict],
+    ...requireDefined(pidlessCreate[0], "pidless create"),
+    alongside: [...pidlessCreate.slice(1), unreadableIsDead, racingEvict],
   },
   {
     // (b) Two reclaimers read the same dead pid; the second unlinks the first's fresh lock.
     name: "AtMostOneHolder",
-    ...legacyReclaim[0],
-    alongside: [legacyReclaim[1]],
+    ...racingReclaim[0],
+    alongside: [racingReclaim[1]],
   },
   {
     name: "LiveHolderKept",
-    ...legacyReclaim[0],
-    alongside: [legacyReclaim[1]],
+    ...racingReclaim[0],
+    alongside: [racingReclaim[1]],
   },
   {
     // (c) After (b), the first holder's release unlinks the second's lock.
     name: "ReleaseOwnOnly",
     ...unguardedRelease,
-    alongside: legacyReclaim,
+    alongside: racingReclaim,
   },
   {
     // rename(2) would replace an existing lock instead of failing like link(2).

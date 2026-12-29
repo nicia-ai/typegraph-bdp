@@ -1,6 +1,7 @@
 {
   "model.LocalName": [],
-  "model.TypeRef": [
+  "model.NameSegment": [],
+  "model.MemberId": [
     "model.Authority",
     "model.PathString"
   ],
@@ -9,6 +10,10 @@
   ],
   "model.AbsoluteUri": [],
   "model.PathString": [],
+  "model.TypeTest": [
+    "model.Authority",
+    "model.PathString"
+  ],
   "model.Markdown": [],
   "model.Relationship": [],
   "model.Content": [],
@@ -17,8 +22,9 @@
     "model.JsonSchemaSource",
     "model.LocalName",
     "model.Markdown",
+    "model.MemberId",
     "model.Metadata",
-    "model.TypeRef",
+    "model.NameSegment",
     "model.integer"
   ],
   "model.integer": [],
@@ -57,7 +63,7 @@
   ],
   "model.LocalNode__model.BeadExpression": [
     "model.BeadExpression",
-    "model.TypeRef"
+    "model.TypeTest"
   ],
   "model.GraphExpression": [
     "model.LocalNode__model.GraphExpression",
@@ -65,31 +71,61 @@
   ],
   "model.LocalNode__model.GraphExpression": [
     "model.GraphExpression",
-    "model.TypeRef"
+    "model.TypeTest"
   ],
   "model.Traversal__model.GraphExpression": [
     "model.GraphExpression",
     "model.PathString"
   ],
   "model.Bead": [],
-  "model.BeadType": [
+  "model.Type": [
     "model.Authority",
     "model.BeadSchema",
     "model.Markdown",
     "model.PathString",
-    "model.TypeRef"
+    "model.ResourceRef"
   ],
   "model.PackageMember": [
     "model.Authority",
     "model.Markdown",
-    "model.PathString"
+    "model.PathString",
+    "model.ResourceRef"
+  ],
+  "model.GraphType": [
+    "model.Authority",
+    "model.BeadSchema",
+    "model.Markdown",
+    "model.MemberId",
+    "model.PathString",
+    "model.ResourceRef"
+  ],
+  "model.BeadType": [
+    "model.Authority",
+    "model.BeadSchema",
+    "model.Markdown",
+    "model.MemberId",
+    "model.PathString",
+    "model.ResourceRef"
+  ],
+  "model.RelationshipType": [
+    "model.Authority",
+    "model.BeadSchema",
+    "model.Markdown",
+    "model.MemberId",
+    "model.PathString",
+    "model.ResourceRef"
   ],
   "model.Operation": [
     "model.Authority",
     "model.Markdown",
     "model.PathString",
+    "model.ResourceRef",
     "model.SemVer",
     "model.Signature"
+  ],
+  "model.PackageDefinition": [
+    "model.Authority",
+    "model.Markdown"
   ],
   "model.Package": [
     "model.Authority",
@@ -113,6 +149,7 @@
     "model.ResourceId"
   ],
   "core.Provenance": [
+    "core.CreationEvidence",
     "core.Principal",
     "core.Timestamp",
     "model.Metadata",
@@ -124,6 +161,11 @@
   ],
   "core.IdentityBasis": [],
   "core.Timestamp": [],
+  "core.CreationEvidence": [
+    "core.Principal",
+    "core.Timestamp",
+    "model.Metadata"
+  ],
   "core.StorageClass": [],
   "core.Filter": [
     "core.listCondition"
@@ -131,7 +173,7 @@
   "core.listCondition": [
     "core.FieldPath",
     "core.listCondition",
-    "model.TypeRef"
+    "model.TypeTest"
   ],
   "core.FieldPath": [],
   "core.SortKey": [
@@ -170,14 +212,27 @@
   "core.RevisionModel": [],
   "core.IdModel": [],
   "core.Problem": [
+    "core.ImportReport",
     "core.ProblemCode",
     "model.AbsoluteUri",
     "model.integer"
   ],
   "core.ProblemCode": [],
+  "core.ImportReport": [
+    "core.ImportConflict",
+    "core.Ordinal",
+    "model.integer"
+  ],
+  "core.ImportConflict": [
+    "core.Ordinal",
+    "core.ref__any",
+    "model.Rev"
+  ],
+  "core.Ordinal": [
+    "model.integer"
+  ],
   "core.ServiceDescriptor": [
     "core.Authentication",
-    "core.ServiceLinks",
     "core.SupportedVersion",
     "model.BdpScope",
     "model.Markdown",
@@ -191,6 +246,7 @@
   ],
   "core.Authentication": [
     "core.DeviceBearer",
+    "core.LoginUrl",
     "core.ManualBearer"
   ],
   "core.ManualBearer": [
@@ -200,13 +256,8 @@
   "core.DeviceBearer": [
     "core.LoginUrl"
   ],
-  "core.ServiceLinks": [
-    "core.AbsoluteHttpUrl"
-  ],
   "core.Cursor": [],
-  "core.Ordinal": [
-    "model.integer"
-  ],
+  "core.Epoch": [],
   "core.ChangeEvent": [
     "core.CallEnter",
     "core.CallLeave",
@@ -217,6 +268,7 @@
   "core.Created": [
     "core.CallId",
     "core.Cause",
+    "core.Epoch",
     "core.Ordinal",
     "core.Resource",
     "core.Timestamp",
@@ -228,6 +280,7 @@
   "core.ResourceChange": [
     "core.CallId",
     "core.Cause",
+    "core.Epoch",
     "core.Ordinal",
     "core.Timestamp",
     "core.Transaction",
@@ -238,6 +291,7 @@
   "core.ChangeEnvelope": [
     "core.CallId",
     "core.Cause",
+    "core.Epoch",
     "core.Ordinal",
     "core.Timestamp"
   ],
@@ -247,6 +301,7 @@
     "core.CallId",
     "core.Cause",
     "core.ChangeContent",
+    "core.Epoch",
     "core.Ordinal",
     "core.Timestamp",
     "core.Transaction",
@@ -257,7 +312,8 @@
   "core.ChangeContent": [
     "core.JsonPatch",
     "core.Provenance",
-    "core.Resource"
+    "core.Resource",
+    "model.Rev"
   ],
   "core.JsonPatch": [
     "core.JsonPatchOp"
@@ -266,6 +322,7 @@
   "core.Deleted": [
     "core.CallId",
     "core.Cause",
+    "core.Epoch",
     "core.Ordinal",
     "core.Provenance",
     "core.Timestamp",
@@ -277,9 +334,11 @@
   "core.CallEnter": [
     "core.CallId",
     "core.Cause",
+    "core.Epoch",
     "core.Ordinal",
     "core.Timestamp",
-    "core.ref__model.Operation"
+    "core.ref__model.Operation",
+    "model.TransferFormat"
   ],
   "core.ref__model.Operation": [
     "model.ResourceRef"
@@ -287,9 +346,11 @@
   "core.CallLeave": [
     "core.CallId",
     "core.Cause",
+    "core.Epoch",
     "core.Ordinal",
     "core.Outcome__any__any",
-    "core.Timestamp"
+    "core.Timestamp",
+    "model.TransferFormat"
   ],
   "core.Outcome__any__any": [
     "core.Problem",
@@ -301,7 +362,8 @@
     "core.CallerProvenance",
     "core.Cause",
     "core.IdempotencyKey",
-    "core.RequestMetadata"
+    "core.RequestMetadata",
+    "model.TransferFormat"
   ],
   "core.CallerProvenance": [
     "core.CallerPrincipal",
@@ -322,29 +384,43 @@
   "core.ExportBegin": [
     "core.AbsoluteHttpUrl",
     "core.Cursor",
-    "core.Ordinal"
+    "core.Epoch",
+    "core.Ordinal",
+    "model.Metadata"
+  ],
+  "core.DataOnlyLimits": [
+    "model.integer"
+  ],
+  "core.DataRequirement": [
+    "model.Authority",
+    "model.SemVer"
+  ],
+  "core.DataExportBegin": [
+    "core.AbsoluteHttpUrl",
+    "core.Cursor",
+    "core.DataRequirement",
+    "core.Epoch",
+    "core.Ordinal",
+    "model.Metadata"
   ],
   "core.ExportRecord": [
+    "core.DataExportBegin",
     "core.ExportBegin",
     "core.ExportEnd",
     "core.Resource"
   ],
   "core.ExportEnd": [
+    "model.Metadata",
     "model.integer"
   ],
   "core.ImportPolicy": [],
-  "core.ImportConflict": [
-    "core.Ordinal",
-    "core.ref__any",
-    "model.Rev"
-  ],
-  "core.ImportReport": [
-    "core.ImportConflict",
-    "core.Ordinal",
+  "core.ImportProgress": [
+    "model.AbsoluteUri",
     "model.integer"
   ],
   "core.Capabilities": [
-    "core.BasisCapabilities",
+    "core.IntrinsicCapabilities",
+    "core.PageCapabilities",
     "core.ScopeCapabilities",
     "model.ParameterDeclaration"
   ],
@@ -354,10 +430,15 @@
     "core.RevisionModel",
     "core.StorageClass"
   ],
-  "core.BasisCapabilities": [
-    "core.ReadLimits"
+  "core.IntrinsicCapabilities": [
+    "core.DataOnlyLimits",
+    "core.ReadLimits",
+    "model.integer"
   ],
   "core.ReadLimits": [
+    "model.integer"
+  ],
+  "core.PageCapabilities": [
     "model.integer"
   ],
   "core.Alias": [
@@ -796,6 +877,77 @@
   "core.list.limits": [
     "core.ListLimits"
   ],
+  "core.types.arguments": [],
+  "core.rep__model.GraphType": [
+    "core.Provenance",
+    "core.StorageClass",
+    "core.Timestamp",
+    "core.Transaction",
+    "model.Authority",
+    "model.GraphType",
+    "model.Metadata",
+    "model.PathString",
+    "model.ResourceId"
+  ],
+  "core.types.success": [
+    "core.rep__model.GraphType"
+  ],
+  "core.types.responseItem": [
+    "core.rep__model.GraphType"
+  ],
+  "core.operations.arguments": [],
+  "core.rep__model.Operation": [
+    "core.Provenance",
+    "core.StorageClass",
+    "core.Timestamp",
+    "core.Transaction",
+    "model.Authority",
+    "model.Metadata",
+    "model.Operation",
+    "model.PathString",
+    "model.ResourceId"
+  ],
+  "core.operations.success": [
+    "core.rep__model.Operation"
+  ],
+  "core.operations.responseItem": [
+    "core.rep__model.Operation"
+  ],
+  "core.unpinned__any": [
+    "model.Rev",
+    "model.Scope"
+  ],
+  "core.revisions.arguments": [
+    "core.Cursor",
+    "core.unpinned__any",
+    "model.integer"
+  ],
+  "core.revisions.success": [
+    "core.Resource"
+  ],
+  "core.revisions.responseItem": [
+    "core.Resource"
+  ],
+  "core.changes.arguments": [
+    "core.Epoch",
+    "core.Ordinal",
+    "model.integer"
+  ],
+  "core.changes.success": [],
+  "core.changes.responseItem": [
+    "core.ChangeEvent"
+  ],
+  "core.unpinned__model.Operation": [
+    "model.Rev",
+    "model.Scope"
+  ],
+  "core.invoke.arguments": [
+    "core.Request",
+    "core.unpinned__model.Operation"
+  ],
+  "core.invoke.success": [
+    "core.Reply"
+  ],
   "core.export.arguments": [],
   "core.export.success": [
     "core.ExportRecord"
@@ -821,9 +973,6 @@
   ],
   "core.create.success": [
     "core.rep__any"
-  ],
-  "core.unpinned__any": [
-    "model.Scope"
   ],
   "core.Edit__any": [
     "core.JsonPatch"

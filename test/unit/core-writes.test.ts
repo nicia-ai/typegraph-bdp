@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { TypeGraphStore } from "../../src/adapters/typegraph.ts";
 import { LIMITS } from "../../src/contracts.ts";
+import { callRequestSchema } from "../../src/contracts/calls.ts";
 import {
   type Implementation,
   succeed,
@@ -20,7 +21,9 @@ import {
 } from "./core-calls.ts";
 import {
   acmeAuthority,
+  acmePackage,
   CLOSED_AT,
+  SET1_IMPORTS,
   TRACKER_DEFINITION,
   trackerPackage,
 } from "./host-package.ts";
@@ -29,6 +32,7 @@ import { storageEngines, success, withStore } from "./storage-engines.ts";
 // Core's writes against installed types: what a schema, a relationship policy
 // and a registered operation each add to the generic transition.
 
+const ANY_STRING: unknown = expect.any(String);
 const exact = (value: string) => ({ kind: "exact", value });
 const to = (id: string) => ({ target: { id } });
 
@@ -72,7 +76,7 @@ describe("a write of an installed type", () => {
       expect(task.body).toStrictEqual({
         state: "open",
         title: "t",
-        blocks: [{ source: task.id, target: { id: "e" } }],
+        blocks: [{ target: { id: "e" } }],
       });
     });
   });
@@ -109,8 +113,15 @@ describe("a write of an installed type", () => {
         core(store, "create", { type: "note", body: {}, requestedId });
       for (const id of ["sys", "sys/x", "sys/packages/acme/Ticket"])
         expect(problemCode(await at(exact(id)))).toBe("invalid-parameter");
-      const prefixed = resourceOf(await at({ kind: "prefix", value: "a/b" }));
-      expect(prefixed.id.id).toMatch(/^a\/b\/[^/]+$/u);
+      // A prefix is taken as it is written, separator included.
+      for (const value of ["xy_", "parentid.", "notes/", "notes"]) {
+        const { id } = resourceOf(await at({ kind: "prefix", value }));
+        expect(id.id.slice(0, value.length)).toBe(value);
+        expect(id.id.slice(value.length)).toMatch(/^[\w-]+$/u);
+      }
+      expect(problemCode(await at({ kind: "prefix", value: "" }))).toBe(
+        "invalid-parameter",
+      );
       expect(
         problemCode(
           await at({ kind: "prefix", value: "x".repeat(LIMITS.idLength) }),
@@ -125,6 +136,120 @@ describe("a write of an installed type", () => {
       const reply = success(await merge(store, "e", { title: "e" }));
       expect(reply.transaction).toBeUndefined();
       expect(resourceOf(ok(reply))).toStrictEqual(before);
+    });
+  });
+});
+
+describe("a write of an ad hoc type", () => {
+  it("keeps the name without an authority, and arbitrary keys below the top", async () => {
+    await withStore(opened(), async (store) => {
+      const body = { title: "n", deep: { "a/b": 1, "": 2, "@": 3 } };
+      const made = resourceOf(await create(store, "game/wizard", "w", body));
+      expect(made).toMatchObject({ type: "game/wizard", body });
+      const edited = resourceOf(await merge(store, "w", { title: "m" }));
+      for (const resource of [made, edited])
+        expect(resource).not.toHaveProperty("authority");
+      expect(edited).toMatchObject({
+        type: "game/wizard",
+        body: { ...body, title: "m" },
+      });
+    });
+  });
+
+  it.each([
+    ["a null body", null],
+    ["a scalar", 1],
+    ["an array", []],
+    ["an empty key", { "": 1 }],
+    ["a key with a separator", { "a/b": 1 }],
+    ["a key that is a fence", { "-": 1 }],
+    ["a key that names a revision", { "a@b": 1 }],
+  ])("refuses %s and keeps nothing", async (_name, body) => {
+    await withStore(opened(), async (store) => {
+      expect(
+        problemCode(
+          await core(store, "create", {
+            type: "note",
+            body,
+            requestedId: exact("n"),
+          }),
+        ),
+      ).toBe("validation-failed");
+      expect((await store.get({ id: idOf("n") })).ok).toBe(false);
+    });
+  });
+
+  it("is adopted by an installed type only by name, whole or not at all", async () => {
+    await withStore(opened(), async (store) => {
+      const before = resourceOf(await create(store, "note", "n", { extra: 1 }));
+      const adopt = (operations: ReadonlyArray<object>) =>
+        core(store, "update", {
+          target: { id: "n" },
+          type: "Saga",
+          body: { kind: "jsonpatch", operations },
+        });
+      expect(problemCode(await adopt([]))).toBe("validation-failed");
+      expect(success(await store.get({ id: idOf("n") }))).toStrictEqual(before);
+      expect(
+        resourceOf(await adopt([{ op: "remove", path: "/extra" }])),
+      ).toMatchObject({
+        type: "Saga",
+        authority: acmeAuthority("1.0.0"),
+      });
+    });
+  });
+});
+
+describe("a state equal under its schema", () => {
+  const holder = acmePackage({
+    definition: {
+      imports: SET1_IMPORTS,
+      beadTypes: {
+        Holder: {
+          properties: {
+            tags: { type: "set", items: { type: "string" } },
+            near: { type: "core.ref", arguments: [{ type: "any" }] },
+            order: { type: "array", items: { type: "string" } },
+            open: { type: "any" },
+            either: {
+              anyOf: [
+                { type: "string" },
+                { type: "set", items: { type: "string" } },
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+  const body = {
+    tags: ["a", "b", "c"],
+    near: { id: "x" },
+    order: ["a", "b"],
+    open: [1, { a: 1, b: 2 }],
+    either: ["a", "b"],
+  };
+  it.each([
+    ["a set in another order", { tags: ["c", "a", "b"] }, true],
+    ["a set in one alternative", { either: ["b", "a"] }, true],
+    ["a null scope", { near: { scope: null, id: "x" } }, true],
+    ["a number spelled apart", { open: [1.0, { b: 2, a: 1 }] }, true],
+    ["another set", { tags: ["a", "b"] }, false],
+    ["a pin", { near: { id: "x", rev: "r" } }, false],
+    ["an array in another order", { order: ["b", "a"] }, false],
+    ["open JSON in another order", { open: [{ a: 1, b: 2 }, 1] }, false],
+  ])("holds for %s or not", async (_name, value, equal) => {
+    await withStore(engine.open({ packages: [holder] }), async (store) => {
+      valueOf(
+        await core(store, "create", {
+          type: "Holder",
+          body,
+          requestedId: exact("h"),
+        }),
+      );
+      const reply = success(await merge(store, "h", value));
+      expect(reply.outcome.kind).toBe("success");
+      expect(reply.transaction === undefined).toBe(equal);
     });
   });
 });
@@ -195,7 +320,12 @@ describe("a managed relationship", () => {
           "referential-integrity",
         );
       expect(valueOf(await remove(store, "t", { dryRun: true }))).toStrictEqual(
-        { affected: [{ id: "t" }], cascadeRequired: false, dryRun: true },
+        {
+          affected: [{ id: "t" }],
+          affectedToken: ANY_STRING,
+          cascadeRequired: false,
+          dryRun: true,
+        },
       );
       expect(success(await store.get({ id: idOf("t") })).body).toBeTruthy();
       valueOf(await remove(store, "t"));
@@ -239,6 +369,83 @@ describe("a managed relationship", () => {
         expect(problemCode(await alias("two", target))).toBe(
           "validation-failed",
         );
+      expect(problemCode(await alias("two", { id: "nowhere" }))).toBe(
+        "referential-integrity",
+      );
+      // Nor may what an alias names become an alias itself.
+      valueOf(await create(store, "Saga", "other"));
+      expect(
+        problemCode(
+          await core(store, "update", {
+            target: { id: "e" },
+            type: "core/Alias",
+            body: { kind: "replace", value: { target: { id: "other" } } },
+          }),
+        ),
+      ).toBe("referential-integrity");
+      // A pin holds to what its target was, whatever that has become since.
+      const { id: was } = resourceOf(await create(store, "Saga", "past"));
+      valueOf(await alias("pinned", { id: "past", rev: was.rev }));
+      const { id: now } = resourceOf(
+        await core(store, "update", {
+          target: { id: "past" },
+          type: "core/Alias",
+          body: { kind: "replace", value: { target: { id: "other" } } },
+        }),
+      );
+      expect(
+        problemCode(await alias("two", { id: "past", rev: now.rev })),
+      ).toBe("validation-failed");
+      // A read answers with the alias, never with what it names.
+      expect(
+        resourceOf(await core(store, "show", { target: { id: "one" } })),
+      ).toMatchObject({
+        id: { id: "one" },
+        body: { target: { id: "e" } },
+      });
+      // Retirement leaves an alias as it is, and it can still be edited.
+      valueOf(await remove(store, "e"));
+      valueOf(
+        await core(store, "update", {
+          target: { id: "one" },
+          metadata: { kind: "merge", value: { kept: true } },
+        }),
+      );
+    });
+  });
+
+  it("stores a reference that spells out this scope as one that does not", async () => {
+    const home = "https://home.example/bdp/";
+    await withStore(opened(), async (store) => {
+      valueOf(await create(store, "Saga", "e"));
+      const write = async (member: string, args: object) => {
+        const called = success(
+          await store.call.call({
+            home,
+            operation: idOf(`sys/packages/core/${member}`),
+            request: callRequestSchema.parse({ arguments: args }),
+            format: "json",
+          }),
+        );
+        return resourceOf(ok(called.reply)).body;
+      };
+      const local = { scope: home, id: "e" };
+      expect(
+        await write("create", {
+          type: "Ticket",
+          body: { title: "t", epic: local, blocks: [{ target: local }] },
+          requestedId: exact("t"),
+        }),
+      ).toMatchObject({ epic: { id: "e" }, blocks: [{ target: { id: "e" } }] });
+      expect(
+        await write("update", {
+          target: { scope: home, id: "t" },
+          body: {
+            kind: "jsonpatch",
+            operations: [{ op: "add", path: "/seeAlso", value: local }],
+          },
+        }),
+      ).toMatchObject({ seeAlso: { id: "e" } });
     });
   });
 });

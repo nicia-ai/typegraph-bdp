@@ -4,6 +4,7 @@ import { asNodeId } from "@nicia-ai/typegraph";
 import { z } from "zod";
 
 import { type Fault, type Resource, resourceSchema } from "../../contracts.ts";
+import { epochSchema } from "../../contracts/transfer.ts";
 import { toJson } from "../../domain/json.ts";
 import type { Descriptor } from "../../domain/packages/descriptors.ts";
 import type { Installation } from "../../engine/installation.ts";
@@ -36,6 +37,10 @@ export async function scopeState(tx: GraphTransaction): Promise<ScopeState> {
   );
 }
 
+// Names this dataset wherever it is served.
+export const scopeIdentity = ({ scope }: ScopeState): string =>
+  `urn:uuid:${scope}`;
+
 // Publishes a commit: every snapshot taken afterwards includes the ordinal.
 export async function advanceScope(
   tx: GraphTransaction,
@@ -56,6 +61,7 @@ export async function openScope(
       {
         key: randomUUID(),
         scope: randomUUID(),
+        epoch: epochSchema.parse(randomUUID()),
         ordinal: 0,
         catalog: catalog.digest,
         definitions: JSON.stringify(installed),

@@ -7,8 +7,9 @@ import {
   callFrameSchema,
   type ChangeEvent,
   changeEventSchema,
+  type Epoch,
 } from "../../contracts/transfer.ts";
-import type { Origin } from "../../domain/computed.ts";
+import type { Origins } from "../../domain/computed.ts";
 import { toJson } from "../../domain/json.ts";
 import type { Catalog } from "../../domain/packages/catalog.ts";
 import { localTarget, occurrencesOf } from "../../domain/references.ts";
@@ -20,25 +21,20 @@ import {
   type GraphTransaction,
   nodeProps,
   NOT_SUPERSEDED,
-  orderKey,
   type Reference,
-  type ResourceHead,
-  resourceProps,
-  type ResourceRow,
   type Revision,
   revisionProps,
   type RevisionRow,
 } from "../../graph.ts";
 import { parseJsonWith } from "../../parsing.ts";
 import { assertNever, requireDefined } from "../../result.ts";
-import { parseStored } from "./state.ts";
+import { parseStored, scopeState } from "./state.ts";
 
 // The append-only revision log, the heads it leaves current and the references
 // those heads hold. A revision's ordinal is its event's place in the changes.
 
 const SCAN_BATCH = 200;
 
-const headNode = (id: string) => asNodeId<typeof ResourceHead>(id);
 const revisionNode = (id: string, rev: string) =>
   asNodeId<typeof Revision>(compositeId(id, rev));
 
@@ -58,13 +54,23 @@ export async function readHead(
   tx: GraphTransaction,
   id: string,
 ): Promise<Resource | undefined> {
-  const node = await tx.nodes.BdpResource.getById(headNode(id));
-  if (node === undefined) return undefined;
-  const { head } = nodeProps(resourceProps, node);
-  return requireDefined(
-    await readRevision(tx, { id, rev: head }),
-    "A head names a missing revision",
-  );
+  const head = await headRow(tx, id);
+  return head === undefined ? undefined : parseStored(head.representation);
+}
+
+async function headRow(
+  tx: GraphTransaction,
+  id: string,
+): Promise<RevisionRow | undefined> {
+  const [row] = await tx
+    .query()
+    .from("BdpRevision", "r")
+    .whereNode("r", (r) => r.resourceId.eq(id))
+    .orderBy("r", "ordinal", "desc")
+    .limit(1)
+    .select(({ r }) => r)
+    .execute();
+  return row === undefined ? undefined : nodeProps(revisionProps, row);
 }
 
 export async function referrersOf(
@@ -77,72 +83,61 @@ export async function referrersOf(
   return nodes.map(({ ownerId }) => ownerId);
 }
 
-// Live resources after an ID, in the byte order of their IDs.
-export async function liveAfter(
-  tx: GraphTransaction,
-  input: Readonly<{ after: string; limit: number }>,
-): Promise<ReadonlyArray<LiveResource>> {
-  const rows = await tx
-    .query()
-    .from("BdpResource", "r")
-    .whereNode("r", (r) => r.presence.eq("live"))
-    .whereNode("r", (r) => r.orderKey.gt(orderKey(input.after)))
-    .orderBy("r", "orderKey", "asc")
-    .limit(input.limit)
-    .select(({ r }) => ({ id: r.resourceId, head: r.head }))
-    .execute();
-  const nodes = await tx.nodes.BdpRevision.getByIds(
-    rows.map(({ id, head }) => revisionNode(id, head)),
-  );
-  return nodes.map((node) => {
-    const resource = parseStored(
-      nodeProps(
-        revisionProps,
-        requireDefined(node, "A head names a missing revision"),
-      ).representation,
-    );
-    return requireDefined(
-      isLive(resource) ? resource : undefined,
-      "A live head names a tombstone",
-    );
-  });
-}
-
+// Every resource current now, or when the log ended at `through`, in the order
+// their identities were created.
 export async function everyLive(
   tx: GraphTransaction,
+  through?: number,
 ): Promise<ReadonlyArray<LiveResource>> {
   const found: LiveResource[] = [];
-  for (let after = ""; ; after = found.at(-1)?.id.id ?? "") {
-    const batch = await liveAfter(tx, { after, limit: SCAN_BATCH });
-    found.push(...batch);
-    if (batch.length < SCAN_BATCH) return found;
+  for (let afterOrigin = 0; ;) {
+    const rows = await headRows(tx, {
+      afterOrigin,
+      through,
+      limit: SCAN_BATCH,
+    });
+    found.push(...rows.map(liveOf));
+    afterOrigin = rows.at(-1)?.origin ?? afterOrigin;
+    if (rows.length < SCAN_BATCH) return found;
   }
 }
 
-// The first revision of every identity, in the order they were created. Its
-// provenance is parsed only for a reader that asks.
-export async function originsOf(
-  tx: GraphTransaction,
-): Promise<ReadonlyMap<string, Origin>> {
+function liveOf({ representation }: RevisionRow): LiveResource {
+  const resource = parseStored(representation);
+  return requireDefined(
+    isLive(resource) ? resource : undefined,
+    "A live head names a tombstone",
+  );
+}
+
+// Where every identity stands in the order they were created.
+export async function originsOf(tx: GraphTransaction): Promise<Origins> {
   const rows = await tx
     .query()
-    .from("BdpRevision", "v")
-    .whereNode("v", (v) => v.change.eq("created"))
-    .orderBy("v", "ordinal", "asc")
-    .select(({ v }) => ({
-      id: v.resourceId,
-      ordinal: v.ordinal,
-      representation: v.representation,
-    }))
+    .from("BdpRevision", "r")
+    .whereNode("r", (r) => r.supersededAt.eq(NOT_SUPERSEDED))
+    .select(({ r }) => ({ id: r.resourceId, origin: r.origin }))
     .execute();
-  const origins = new Map<string, Origin>();
-  for (const { id, ordinal, representation } of rows)
-    if (!origins.has(id))
-      origins.set(id, {
-        order: ordinal,
-        provenance: () => parseStored(representation).provenance,
-      });
-  return origins;
+  return new Map(rows.map(({ id, origin }) => [id, origin] as const));
+}
+
+// Names the period of existence an identity is in, by the revision that began
+// it. A replaced log can hold the same revision, so the epoch is part of it.
+export async function incarnationOf(
+  tx: GraphTransaction,
+  id: string,
+): Promise<string | undefined> {
+  const [began] = await tx
+    .query()
+    .from("BdpRevision", "v")
+    .whereNode("v", (v) => v.resourceId.eq(id).and(v.change.eq("created")))
+    .orderBy("v", "ordinal", "desc")
+    .limit(1)
+    .select(({ v }) => ({ revision: v.revision }))
+    .execute();
+  return began === undefined ? undefined : (
+      compositeId((await scopeState(tx)).epoch, began.revision)
+    );
 }
 
 // What ties an event to the Call behind it.
@@ -151,7 +146,6 @@ const correlationSchema = z
     cause: z.string(),
     callId: z.string(),
     causedBy: z.string().optional(),
-    calledBy: z.string().optional(),
   })
   .partial()
   .readonly();
@@ -182,7 +176,7 @@ export async function appendCommits(
       ordinal += 1;
       const { id, rev } = resource.id;
       const revision = requireDefined(rev, "A stored revision needs a token");
-      const origin = await moveHead(tx, { resource, revision, ordinal });
+      const origin = await supersede(tx, id, ordinal);
       await tx.nodes.BdpRevision.create(
         {
           resourceId: id,
@@ -204,34 +198,17 @@ export async function appendCommits(
   return ordinal;
 }
 
-// Answers with the ordinal of the identity's first revision.
-async function moveHead(
+// Ends the revision an identity stands at, and answers with the ordinal of its
+// first one.
+async function supersede(
   tx: GraphTransaction,
-  input: Readonly<{ resource: Resource; revision: string; ordinal: number }>,
+  id: string,
+  ordinal: number,
 ): Promise<number> {
-  const { resource, revision, ordinal } = input;
-  const { id } = resource.id;
-  const presence = isLive(resource) ? "live" : "retired";
-  const prior = await tx.nodes.BdpResource.getById(headNode(id));
-  if (prior === undefined) {
-    await tx.nodes.BdpResource.create(
-      {
-        resourceId: id,
-        orderKey: orderKey(id),
-        origin: ordinal,
-        head: revision,
-        presence,
-      } satisfies ResourceRow,
-      { id: headNode(id) },
-    );
-    return ordinal;
-  }
-  await tx.nodes.BdpRevision.update(revisionNode(id, prior.head), {
+  const prior = await headRow(tx, id);
+  if (prior === undefined) return ordinal;
+  await tx.nodes.BdpRevision.update(revisionNode(id, prior.revision), {
     supersededAt: ordinal,
-  });
-  await tx.nodes.BdpResource.update(headNode(id), {
-    head: revision,
-    presence,
   });
   return prior.origin;
 }
@@ -299,22 +276,27 @@ export async function revisionRows(
   return rows.map((row) => nodeProps(revisionProps, row));
 }
 
-// The live revisions current at `through`, in the order their identities were
+// The live revisions current now, or at `through`, in the order their identities were
 // created, which an edit leaves alone.
 export async function headRows(
   tx: GraphTransaction,
-  input: Readonly<{ afterOrigin: number; through: number; limit: number }>,
+  input: Readonly<{
+    afterOrigin: number;
+    through: number | undefined;
+    limit: number;
+  }>,
 ): Promise<ReadonlyArray<RevisionRow>> {
   const { afterOrigin, through, limit } = input;
   const rows = await tx
     .query()
     .from("BdpRevision", "r")
-    .whereNode("r", (r) => r.origin.gt(afterOrigin))
     .whereNode("r", (r) =>
-      r.ordinal
-        .lte(through)
-        .and(r.supersededAt.gt(through))
-        .and(r.change.neq("deleted")),
+      r.origin.gt(afterOrigin).and(r.change.neq("deleted")),
+    )
+    .whereNode("r", (r) =>
+      through === undefined ?
+        r.supersededAt.eq(NOT_SUPERSEDED)
+      : r.ordinal.lte(through).and(r.supersededAt.gt(through)),
     )
     .orderBy("r", "origin", "asc")
     .limit(limit)
@@ -346,13 +328,18 @@ async function frameRows(
   });
 }
 
-function eventOf(row: RevisionRow): ChangeEvent {
+function eventOf(row: RevisionRow, epoch: Epoch): ChangeEvent {
   const resource = parseStored(row.representation);
-  const correlation = parseJsonWith(row.correlation, correlationSchema);
+  const parsed = parseJsonWith(row.correlation, correlationSchema);
+  const correlation = requireDefined(
+    parsed.ok ? parsed.value : undefined,
+    "A stored correlation is invalid",
+  );
   const envelope = {
+    epoch,
     ordinal: row.ordinal,
     at: row.at,
-    ...(correlation.ok ? correlation.value : {}),
+    ...correlation,
     transaction: row.transaction,
     lastInTransaction: row.lastInTransaction,
     subject: resource.id,
@@ -388,11 +375,16 @@ function eventOf(row: RevisionRow): ChangeEvent {
 // The events after an ordinal, resource changes and call frames as one order.
 export async function eventsAfter(
   tx: GraphTransaction,
-  input: Readonly<{ after: number; through: number; limit: number }>,
+  input: Readonly<{
+    epoch: Epoch;
+    after: number;
+    through: number;
+    limit: number;
+  }>,
 ): Promise<ReadonlyArray<ChangeEvent>> {
   const revisions = await revisionRows(tx, input);
   const frames = await frameRows(tx, input);
-  return [...revisions.map(eventOf), ...frames]
+  return [...revisions.map((row) => eventOf(row, input.epoch)), ...frames]
     .toSorted((left, right) => left.ordinal - right.ordinal)
     .slice(0, input.limit);
 }

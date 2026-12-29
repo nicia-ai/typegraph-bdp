@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-import { type JsonValue, jsonValueSchema } from "../contracts.ts";
-import { type TypeRef, typeRefSchema } from "./model.ts";
+import {
+  type JsonValue,
+  jsonValueSchema,
+  RESOURCE_FIELDS,
+} from "../contracts.ts";
+import { type TypeTest, typeTestSchema } from "./model.ts";
 
 // The predicate language Core filters and Stdlib queries share.
 
@@ -12,7 +16,14 @@ const MATCH_MODES = ["substring", "glob", "regex"] as const;
 type MatchMode = (typeof MATCH_MODES)[number];
 
 // Each segment names a member, starting at the resource envelope.
-export const fieldPathSchema = z.array(z.string()).min(1).readonly();
+export const fieldPathSchema = z
+  .array(z.string())
+  .min(1)
+  .refine(
+    ([root = ""]) => RESOURCE_FIELDS.has(root),
+    "A field path starts at a field of the resource envelope",
+  )
+  .readonly();
 type FieldPath = z.infer<typeof fieldPathSchema>;
 
 const COMPARE_OPERATORS = ["eq", "ne", "lt", "le", "gt", "ge", "in"] as const;
@@ -43,7 +54,7 @@ export type Condition =
     }>
   | Readonly<{
       kind: "is-type";
-      type: TypeRef;
+      type: TypeTest;
       match?: TypeMatch | undefined;
     }>
   | Readonly<{ kind: "not"; condition: Condition }>;
@@ -93,7 +104,7 @@ const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
     z
       .strictObject({
         kind: z.literal("is-type"),
-        type: typeRefSchema,
+        type: typeTestSchema,
         match: z.enum(TYPE_MATCHES).optional(),
       })
       .readonly(),

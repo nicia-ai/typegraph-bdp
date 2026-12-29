@@ -26,35 +26,44 @@ const sha1 = z.string().regex(/^[0-9a-f]{40}$/u);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // Conditions under which an implementation cannot run a check that applies to it.
-const limitSchema = z.enum(["concurrent-stores", "absent-accept"]);
+const limitSchema = z.enum([
+  "concurrent-stores",
+  "absent-accept",
+  "empty-headers",
+  "read-receipts",
+  "record-bodies",
+]);
 type Limit = z.infer<typeof limitSchema>;
 
 // What a check or clause requires of a scope, in terms of what it serves: a
-// scope trait `scope.revisionModel=versioned`, an intrinsic `basis:changes` or
-// one of its features `basis:changes.sse`, or an operation listed in its index,
+// scope trait `scope.revisionModel=versioned`, an intrinsic `intrinsic:changes` or
+// one of its features `intrinsic:changes.sse`, or an operation listed in its index,
 // `operation:core/create`. Alternatives separated by `|` meet a requirement
 // together.
-const TERM = String.raw`scope\.[A-Za-z]+(?:=[A-Za-z0-9-]+)?|basis:[a-z]+(?:\.[A-Za-z]+)?|operation:[a-z]+\/[a-z][A-Za-z]*`;
+const TERM = String.raw`scope\.[A-Za-z]+(?:=[A-Za-z0-9-]+)?|intrinsic:[a-z]+(?:\.[A-Za-z]+)?|operation:[a-z]+\/[a-z][A-Za-z]*`;
 const requirementSchema = z
   .string()
   .regex(new RegExp(`^(?:${TERM})(?:\\|(?:${TERM}))*$`, "u"));
 
 // What an implementation serves, which the shared suite checks against what
 // each harness's scope reflects.
+const operationNames = z
+  .array(z.string().regex(/^[a-z]+\/[a-z][A-Za-z]*$/u))
+  .readonly();
 const profileSchema = z
   .strictObject({
     name: nonblank,
     capabilities: z
       .strictObject({
         scope: z.record(z.string(), jsonValueSchema).readonly(),
-        basis: z
+        intrinsics: z
           .record(z.string(), z.record(z.string(), jsonValueSchema).readonly())
           .readonly(),
       })
       .readonly(),
-    operations: z
-      .array(z.string().regex(/^[a-z]+\/[a-z][A-Za-z]*$/u))
-      .readonly(),
+    operations: operationNames,
+    // Those of the implementation's own package, which BDP does not publish.
+    ownOperations: operationNames.optional(),
     limits: z.partialRecord(limitSchema, nonblank).readonly(),
     // An environment variable without which this implementation's checks are not collected.
     gate: z
@@ -116,9 +125,9 @@ function meetsTerm(profile: Profile, wanted: string): boolean {
   const { capabilities, operations } = profile;
   if (wanted.startsWith("operation:"))
     return operations.includes(wanted.slice("operation:".length));
-  if (wanted.startsWith("basis:")) {
-    const [name = "", feature] = wanted.slice("basis:".length).split(".");
-    const intrinsic = Object.entries(capabilities.basis).find(
+  if (wanted.startsWith("intrinsic:")) {
+    const [name = "", feature] = wanted.slice("intrinsic:".length).split(".");
+    const intrinsic = Object.entries(capabilities.intrinsics).find(
       ([key]) => key === name,
     )?.[1];
     if (intrinsic === undefined) return false;

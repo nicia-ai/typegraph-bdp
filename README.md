@@ -1,14 +1,14 @@
 # Beads Protocol on TypeGraph
 
-An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.7.0`, pinned at
-[`dc7cbc32`](https://github.com/gastownhall/bdp/tree/dc7cbc3238adb678e2677e87ba95629de08aa5bf) (profile
+An independent TypeScript implementation of the Beads Protocol (BDP) `0.2.3-rc.8.1.2`, pinned at
+[`d69a6d4e`](https://github.com/gastownhall/bdp/tree/d69a6d4e0e889c91dc8ab1833f101620b5d81f65) (profile
 `rc7-model-experiment`). It serves a single HTTP scope per process.
 
 | Mode | Scope | Offers |
 | --- | --- | --- |
-| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export and import, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount); the Annotation, Issue and Memory packages; and any host package's types and operations |
+| `sqlite`, `pglite`, `postgres` | Durable, versioned, permanent IDs | Show, List, revisions, the change log as JSON Lines or SSE, the type and operation indexes, export, import whole or in segments, and Calls to Core (create, update, delete, list, show, export, import) and Stdlib (query, search, graph, count, groupCount); the Annotation, Issue and Memory packages; and any host package's types and operations |
 | Cloudflare Worker | Durable, versioned, permanent IDs | The same, from a SQLite-backed Durable Object; the [control plane](./docs/control-plane.md) hosts any number of them |
-| `nicia` | Unversioned, reusable IDs | Show of a Brain record by point read, with a Nicia Brain receipt on each read |
+| `nicia` | Unversioned, reusable IDs | Show and List of a Brain's records, each read with a Nicia Brain receipt; Core create, update and delete where the Brain's policy admits the write; and proposals for the writes it wants reviewed |
 | Graph scope (package only) | Unversioned, reusable IDs | Your own TypeGraph graph, read-only or writable: each node and edge kind is a bead type, with Core and Stdlib operations, export, import and your own packages |
 
 The versioned modes run the same TypeGraph scope on different engines: a SQLite file, an embedded PGlite
@@ -35,21 +35,21 @@ export BDP_SQLITE_PATH="$PWD/provider.db"
 pnpm start sqlite
 ```
 
-In a second terminal in the checkout, create an issue with a Core create Call and read it back. The Call answers `200`
-with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The first read returns
-the issue's representation, because curl accepts any type; the second asks for Markdown, which a reader that sends no
-`Accept` gets by default.
+In a second terminal in the checkout, create a note with a Core create Call and read it back. The Call answers `200`
+with a JSON Reply whose outcome holds the new resource and whose `transaction` names the commit. The first read
+returns Markdown, the default for any reader that does not ask for something else; the second asks for the note's JSON
+representation.
 
 ```bash
 base=http://127.0.0.1:8787/
 curl --fail-with-body "${base}sys/packages/core/create/-/call" \
-  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
+  --json '{"arguments":{"type":"note","body":{"title":"First note"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 curl --fail-with-body "${base}demo-1"
-curl --fail-with-body "${base}demo-1?format=markdown"
+curl --fail-with-body "${base}demo-1?bdp-format=json"
 ```
 
 To check persistence, stop the server with Ctrl-C and rerun `pnpm start sqlite` in the first terminal. Keep the same
-scope URL and database path. Back in the second terminal, read the saved issue and run the read-only probe against it.
+scope URL and database path. Back in the second terminal, read the saved note and run the read-only probe against it.
 
 ```bash
 curl --fail-with-body "${base}demo-1"
@@ -57,12 +57,14 @@ node scripts/probe-bdp-core.mjs "$base" demo-1
 ```
 
 A browser or a script that can't set `Accept` can name the format in the URL instead. List takes `type` and
-`body.{field}` predicates, and any list, index, history, change log or export can be read a page at a time. Each page
-is a document whose `next` is the URL of the page after it.
+`body.{field}` predicates, and any list, index or sequence a safe Call returns can be read a page at a time. Each page
+is a document whose `next` is the URL of the page after it. An operation that is safe and takes only simple arguments
+can be called with a `GET` too.
 
 ```bash
-curl --fail-with-body "${base}demo-1?format=json"
-curl --fail-with-body "${base}-/list?type=issue&body.title=First%20issue&pageSize=20&format=json"
+curl --fail-with-body "${base}demo-1?bdp-format=json"
+curl --fail-with-body "${base}-/list?type=note&body.title=First%20note&bdp-page-size=20&bdp-format=page"
+curl --fail-with-body "${base}sys/packages/core/list/-/call?limit=5"
 ```
 
 Creating `demo-1` a second time answers `409` with a Reply whose outcome is the `identity-taken` fault, because the
@@ -77,14 +79,16 @@ pnpm spec
 
 `pnpm check` builds the package, checks types, lint, formatting, unused dependencies, the pinned BDP artifacts and
 their obligation ledger, and runs the test suite. `pnpm spec` runs the standalone model checks for the resource
-lifecycle, paged reads, racing Calls, the PGlite data directory lock and the control-plane store. [Verification details](./docs/testing.md)
+lifecycle, paged reads, racing Calls, the PGlite data directory lock, the Nicia gateway's reply log and the
+control-plane store, and a segmented import. [Verification details](./docs/testing.md)
 
 ## Run the Nicia gateway
 
 Set `BDP_BASE_URL`, `BDP_TOKEN`, `NICIA_API_ORIGIN`, `NICIA_BRAIN`, `NICIA_BRAIN_ID`, and `NICIA_BRAIN_KEY` in the
 environment, then run `pnpm start nicia`. `NICIA_BRAIN` is the Brain handle and `NICIA_BRAIN_ID` is its opaque ID.
 The launcher verifies that the configured Brain key can reach that ID before it accepts requests. Use a Brain key with
-the `read` capability. [Nicia record and receipt contract](./docs/nicia-integration.md)
+the `read` capability, `write` to change records, and `review` to see and decide proposals. Set `NICIA_REPLY_LOG` to a
+SQLite file path to accept idempotency keys. [How a Brain maps to BDP](./docs/nicia-integration.md)
 
 ## Run a scope on Cloudflare Workers
 
@@ -113,7 +117,7 @@ pnpm dev
 BDP_TOKEN=$(sed -n 's/^BDP_TOKEN=//p' .dev.vars)
 curl --fail-with-body -H "Authorization: Bearer $BDP_TOKEN" \
   http://localhost:8787/sys/packages/core/create/-/call \
-  --json '{"arguments":{"type":"issue","body":{"title":"First issue"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
+  --json '{"arguments":{"type":"note","body":{"title":"First note"},"requestedId":{"kind":"exact","value":"demo-1"}}}'
 BDP_PROBE_TOKEN=$BDP_TOKEN node scripts/probe-bdp-core.mjs http://localhost:8787/ demo-1
 ```
 
@@ -153,15 +157,19 @@ The shared handler applies these limits on every runtime, so a Worker holds them
 | Limit | Value | Refusal |
 | --- | --- | --- |
 | Call request body | 1 MiB, from `Content-Length` or by counting the bytes as they stream | `413 request-too-large` |
-| Import body | 32 MiB, counted the same way | `413 request-too-large` |
+| Import body | 32 MiB and 100,000 records a request, counted the same way | `413 request-too-large` |
+| Segmented import, and a data-only file | 128 MiB in all. Each segment's URL lasts 24 hours | `422 limit-exceeded`, `410 cursor-expired` |
+| Stored resource | 1.9 MB as stored, with its JSON escaped, in a TypeGraph store | A `limit-exceeded` fault |
 | JSON nesting | 128 arrays or objects, in a body, a JSON parameter, or the value an edit would produce | `400` |
 | Resource ID | 256 UTF-16 code units, in a path or a requested ID, including the segment allocated under a prefix | `400 invalid-parameter` |
 | Resource type | 256 UTF-16 code units | `400 validation-failed` |
-| Window | 200 resources a List or revisions window | Clamped to 200 |
-| Page | 200 items a `pageSize` page, of any read | Clamped to 200 |
-| Stdlib result | 1000 resources or hits, as a `limit` or a whole result; graph walks to depth 32 | `400 invalid-parameter` for a `limit` or depth past it; a `limit-exceeded` fault for a whole result past it |
+| Revisions window | 200 revisions | Clamped to 200 |
+| Page | 200 items | Clamped to 200 |
+| Call result | 1000 resources or hits as a `limit`; graph walks to depth 32 | `400 invalid-parameter` |
+| Whole Stdlib or package result | 1000 resources or hits, when no `limit` is given | A `limit-exceeded` fault |
 
-The ID and type lengths keep every storage index entry under PostgreSQL's B-tree limit.
+List and Core `list` return every match when no `limit` is given. The ID and type lengths keep every storage index
+entry under PostgreSQL's B-tree limit.
 
 ## Built-in packages
 
@@ -221,7 +229,8 @@ Without `authorize` the scope is open, and with `access: "write"` anyone who rea
   superclass finds it. `kinds` exposes only some of them.
 - **Resources.** A record is `{kind}/{key}`, listed once under its own kind. A key that BDP cannot address, such as
   `..`, is neither listed nor served, and nor is an edge that joins one.
-- **Operations.** Both kinds of access offer Show, List, query, search, graph, count, groupCount and a whole-file export.
+- **Operations.** Both kinds of access offer Show, List, query, search, graph, count, groupCount and a whole-file export,
+  of data alone if asked.
   `access: "write"` adds create, update, delete and an atomic import. Writes go through TypeGraph's collections in one
   serializable transaction, so your schemas, unique constraints, cardinalities and `onDelete` policies decide what is
   stored. A write that breaks one is refused and leaves nothing behind.

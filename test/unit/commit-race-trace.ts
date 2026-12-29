@@ -57,7 +57,8 @@ const SHARED = "shared";
 const SEED = "seed";
 const raceType = "race-trace";
 const raceKey = "race-shared-key";
-const authorSchema = z.enum([...raceCallers, SHARED]);
+const authorSchema = z.object({ by: z.enum([...raceCallers, SHARED]) });
+const bodyBy = (by: string) => ({ by });
 const injected = new AppError(
   "internal",
   "Race injected at the pre-commit boundary",
@@ -79,7 +80,7 @@ function invoke(
     send(store, coreOperation("create"), {
       arguments: {
         type: raceType,
-        body,
+        body: bodyBy(body),
         requestedId: { kind: "exact", value: id },
       },
       idempotencyKey: raceKey,
@@ -92,7 +93,7 @@ function invoke(
     case "guarded-update":
       return core(store, "update", {
         target: { id: TARGET },
-        body: { kind: "replace", value: caller },
+        body: { kind: "replace", value: bodyBy(caller) },
         ifRevision: requireDefined(seed, "The race has no seed").id.rev,
       });
     default:
@@ -117,7 +118,7 @@ async function readDurable(store: TypeGraphStore, scenario: Scenario) {
   const seeds = scenario === "guarded-update" ? 1 : 0;
   const commits = written
     .slice(seeds)
-    .map(({ body }) => authorSchema.parse(body));
+    .map(({ body }) => authorSchema.parse(body).by);
   for (const id of [TARGET, ...raceCallers]) {
     const expected = written.filter((resource) => resource.id.id === id);
     const history = await store.revisions({ ...fullPage, id: idOf(id) });
@@ -181,7 +182,7 @@ export async function traceRacingCommits(options: RaceOptions): Promise<
             valueOf(
               await core(bootstrap, "create", {
                 type: raceType,
-                body: SEED,
+                body: bodyBy(SEED),
                 requestedId: { kind: "exact", value: TARGET },
               }),
             ),

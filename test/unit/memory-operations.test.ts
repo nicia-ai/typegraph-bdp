@@ -155,7 +155,7 @@ describe.each(storageEngines)("memory operations in $name", (engine) => {
       await withScope(engine, async ({ store }) => {
         const report = success(
           await store.import({
-            history: false,
+            mode: "current",
             conflict: "fail",
             dryRun: false,
             records,
@@ -316,7 +316,7 @@ describe.each(storageEngines)("memory operations in $name", (engine) => {
       const last = LIMITS.resultMaximum;
       const report = success(
         await store.import({
-          history: false,
+          mode: "current",
           conflict: "fail",
           dryRun: false,
           records: Array.from({ length: last + 1 }, (_, index) =>

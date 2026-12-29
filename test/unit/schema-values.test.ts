@@ -1,12 +1,11 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
 import { type JsonValue, jsonValueSchema } from "../../src/contracts.ts";
 import type { BeadSchema, RecordSchema } from "../../src/contracts/model.ts";
-import { typeKey } from "../../src/domain/packages/relationships.ts";
-import { valueProblem } from "../../src/domain/packages/value.ts";
-import { relationshipSchemas } from "../../src/domain/references.ts";
+import { typeKey } from "../../src/domain/packages/schemas.ts";
+import { comparable, valueProblem } from "../../src/domain/packages/value.ts";
+import { localized } from "../../src/domain/references.ts";
 import { requireDefined } from "../../src/result.ts";
 import {
   acmeAuthority,
@@ -14,7 +13,6 @@ import {
   catalogOf,
   SET1_IMPORTS,
 } from "./host-package.ts";
-import { jsonOf } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
 
 // What an installed declaration admits, as Core checks a body against it.
@@ -101,7 +99,7 @@ const problemOf = (value: JsonValue) =>
   valueProblem({
     schema: sample.schema,
     value,
-    relationships: relationshipSchemas(catalog),
+    schemas: catalog.schemas,
     at: "body",
   });
 
@@ -189,7 +187,7 @@ describe("checking a value against an installed type", () => {
         const problem = valueProblem({
           schema: record,
           value: jsonValueSchema.parse({ v: value }),
-          relationships: relationshipSchemas(catalog),
+          schemas: catalog.schemas,
         });
         expect(problem === undefined).toBe(typeof value === "string");
       }),
@@ -197,31 +195,111 @@ describe("checking a value against an installed type", () => {
     );
   });
 
-  it("agrees with the JSON Schema it publishes for a recursive type", () => {
+  it("installs a recursive type as a name for a finite schema", () => {
     const tree = sample.schema.properties.find(({ name }) => name === "tree");
     const schema: BeadSchema = requireDefined(tree, "tree is declared").type;
-    expect(schema.kind).toBe("json-type");
-    const published =
-      schema.kind === "json-type" && schema.jsonSchema.kind === "inline" ?
-        z.fromJSONSchema(
-          jsonOf(schema.jsonSchema.text, z.record(z.string(), z.unknown())),
-        )
-      : undefined;
-    for (const value of [
-      { name: "r", children: [] },
-      {
-        name: "r",
-        children: [{ name: "c", children: [{ name: "d", children: [] }] }],
-      },
-      { name: "r" },
-      { name: "r", children: [{ name: "c", children: [], extra: 1 }] },
-    ])
-      expect(published?.safeParse(value).success).toBe(
-        valueProblem({
-          schema,
-          value,
-          relationships: relationshipSchemas(catalog),
-        }) === undefined,
-      );
+    expect(schema).toMatchObject({
+      kind: "type-ref",
+      id: { memberName: "Tree" },
+    });
+    for (const [value, fits] of [
+      [{ name: "r", children: [] }, true],
+      [
+        {
+          name: "r",
+          children: [{ name: "c", children: [{ name: "d", children: [] }] }],
+        },
+        true,
+      ],
+      [{ name: "r" }, false],
+      [{ name: "r", children: [{ name: "c", children: [], extra: 1 }] }, false],
+    ] as const)
+      expect(
+        valueProblem({ schema, value, schemas: catalog.schemas }) === undefined,
+      ).toBe(fits);
+  });
+});
+
+describe("a value written as one alternative of a union", () => {
+  const HOME = "https://home.example/bdp/";
+  type Held = Readonly<{ schema: BeadSchema; value: JsonValue }>;
+  const wrapped = fc.array(fc.constantFrom("union", "array"), { maxLength: 4 });
+  // What a value is under any depth of unions and arrays.
+  const wrap = (layers: ReadonlyArray<string>, inner: Held): Held =>
+    layers.reduce<Held>(
+      ({ schema, value }, layer) =>
+        layer === "array" ?
+          { schema: { kind: "array", element: schema }, value: [value] }
+        : {
+            schema: {
+              kind: "union",
+              options: [{ kind: "scalar", of: "bool" }, schema],
+            },
+            value,
+          },
+      inner,
+    );
+
+  it("equals the same set in any order, however deep the alternative", () => {
+    const numbers = fc.uniqueArray(fc.integer({ min: 0, max: 50 }));
+    const shuffled = numbers.chain((items) =>
+      fc.tuple(
+        fc.constant(items),
+        fc.shuffledSubarray(items, {
+          minLength: items.length,
+          maxLength: items.length,
+        }),
+      ),
+    );
+    const set: BeadSchema = {
+      kind: "set",
+      element: { kind: "scalar", of: "number" },
+    };
+    fc.assert(
+      fc.property(wrapped, shuffled, (layers, [left, right]) => {
+        const one = wrap(layers, { schema: set, value: left });
+        const other = wrap(layers, { schema: set, value: right });
+        expect(
+          comparable(catalog.schemas, one.schema, one.value),
+        ).toStrictEqual(comparable(catalog.schemas, other.schema, other.value));
+      }),
+      { numRuns: propertyRuns({ ci: 200, local: 500 }) },
+    );
+  });
+
+  it("spells every reference to its own scope one way, and no other", () => {
+    const scope = fc.constantFrom(
+      undefined,
+      null,
+      HOME,
+      "uri",
+      "https://other.example/",
+    );
+    fc.assert(
+      fc.property(
+        wrapped,
+        scope,
+        fc.stringMatching(/^[a-z]+$/u),
+        (layers, at, id) => {
+          const reference = at === undefined ? { id } : { scope: at, id };
+          const { schema, value } = wrap(layers, {
+            schema: { kind: "ref" },
+            value: reference,
+          });
+          const local = at === undefined || at === null || at === HOME;
+          const spelled = localized({ ...catalog, home: HOME }, schema, value);
+          expect(spelled).toStrictEqual(
+            wrap(layers, {
+              schema: { kind: "ref" },
+              value: local ? { id } : reference,
+            }).value,
+          );
+          expect(
+            localized({ ...catalog, home: HOME }, schema, spelled),
+          ).toStrictEqual(spelled);
+        },
+      ),
+      { numRuns: propertyRuns({ ci: 200, local: 500 }) },
+    );
   });
 });

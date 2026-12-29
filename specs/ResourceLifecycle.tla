@@ -80,8 +80,10 @@ Update(id, value, expected, condition, absent, fail) ==
   /\ request' = [BlankRequest EXCEPT !.verb = "update", !.id = id, !.value = value,
                  !.expected = expected, !.condition = condition, !.absent = absent, !.fail = fail]
   /\ IF ~Live(id)
-     THEN IF absent = "refuse" \/ expected # 0 \/ condition # 0
+     THEN IF absent = "refuse" \/ condition # 0 \/ (expected # 0 /\ Head(id) = 0)
           THEN Settle(Absent(id), FALSE, fail)
+          ELSE IF expected # 0 /\ expected # Head(id)
+          THEN Settle(Fault("revision-mismatch"), FALSE, fail)
           ELSE Effect(id, value, FALSE, fail)
      ELSE IF absent = "require" THEN Settle(Fault("precondition-failed"), FALSE, fail)
      ELSE IF expected # 0 /\ expected # Head(id) THEN Settle(Fault("revision-mismatch"), FALSE, fail)
@@ -99,12 +101,12 @@ Delete(id, expected, condition, dryRun, fail) ==
      ELSE Effect(id, 0, FALSE, fail)
 
 \* A current-state import is no Call, so it logs its effect without frames. It
-\* never revives an identity, and overwrites a live one only when asked.
+\* overwrites a live identity or revives a retired one only when asked.
 Import(id, value, replace, fail) ==
   /\ request' = [BlankRequest EXCEPT !.verb = "import", !.id = id, !.value = value,
                  !.replace = replace, !.fail = fail]
   /\ IF Live(id) /\ Body(id) = value THEN Refuse(Fault("unchanged"))
-     ELSE IF Head(id) > 0 /\ ~(Live(id) /\ replace) THEN Refuse(Fault("conflict"))
+     ELSE IF Head(id) > 0 /\ ~replace THEN Refuse(Fault("conflict"))
      ELSE /\ Head(id) < MaxRev
           /\ IF fail THEN Rollback
              ELSE /\ history' = [history EXCEPT ![id] = Append(@, value)]
@@ -211,13 +213,15 @@ KeyBindsReplyStep ==
 CreateNeverReusesStep ==
   (request'.verb = "create" /\ ~Bound /\ reply'.code = "ok") => Head(request'.id) = 0
 
-\* Only an unguarded upsert acts on an identity that holds nothing live, and an
-\* upsert that requires absence acts on nothing else.
+\* Only an upsert acts on an identity that holds nothing live, and the one guard
+\* it can carry there is the retirement it has seen. An upsert that requires
+\* absence acts on nothing else.
 AbsenceIsExplicitStep ==
   (request'.verb \in {"update", "delete"} /\ reply'.code = "ok") =>
     /\ ~Live(request'.id) =>
          /\ request'.absent # "refuse"
-         /\ request'.expected = 0 /\ request'.condition = 0
+         /\ request'.condition = 0
+         /\ request'.expected # 0 => Head(request'.id) > 0
     /\ Live(request'.id) => request'.absent # "require"
 
 GuardsHoldStep ==
@@ -231,7 +235,7 @@ UnchangedIsSilentStep ==
 
 ImportNeverOverwritesStep ==
   (request'.verb = "import" /\ history' # history) =>
-    Head(request'.id) = 0 \/ (Live(request'.id) /\ request'.replace)
+    Head(request'.id) = 0 \/ request'.replace
 
 ReadStep ==
   request'.verb = "get" =>

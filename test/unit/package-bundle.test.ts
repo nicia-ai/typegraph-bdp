@@ -63,20 +63,35 @@ const TAGGED_ONLY_IN_BUNDLE: Readonly<Record<string, string>> = {
 // its schema. The YAML leaves that spelling to the DependencyTypeName union.
 const DEPENDENCY_TAG = "kind";
 
-// The bundle lists what a BeadType computes and drops what any other type does.
-const SERVED_ONLY = "model.BeadType";
+// The bundle lists what a graph type computes and drops what any other does.
+const SERVED_ONLY = [
+  "model.BeadType",
+  "model.GraphType",
+  "model.RelationshipType",
+];
 
 // The bundle constrains this name with a pattern its YAML omits.
-const CONSTRAINED_ONLY_IN_BUNDLE = "model.AbsoluteUri";
+const UNCONSTRAINED = "model.AbsoluteUri";
+const SPELLED_ELSEWISE: ReadonlySet<string> = new Set([
+  UNCONSTRAINED,
+  // The bundle repeats the schema of `rev` beside the null that narrows it.
+  "core.unpinned__any",
+  "core.unpinned__model.Operation",
+]);
+
+// The bundle uses one definition for the stored and the read form of these.
+const READ_AS_STORED = ["model.GraphType", "model.Operation"];
+const readForm = (name: string): string => `${name}__read`;
 
 function emitted(): Readonly<Record<string, unknown>> {
   const spaces = new Map<string, Namespace>();
+  const shared = { installed: spaces, schemas: new Map() };
   const emitter = createSchemaEmitter();
   const operationSchemas: Record<string, unknown> = {};
   for (const source of packages) {
     const distribution: BoundDistribution =
       boundDistributionSchema.parse(source);
-    const space = openNamespace(distribution, spaces);
+    const space = openNamespace(distribution, shared);
     spaces.set(space.authority, space);
     for (const member of space.members.values()) {
       const root = { space, module: member.module, bindings: new Map() };
@@ -91,7 +106,7 @@ function emitted(): Readonly<Record<string, unknown>> {
           success,
           limits,
           responseItem:
-            success?.type === "sequence" ?
+            success?.type === "sequence" || success?.type === "stream" ?
               (success.items ?? success.arguments?.[0])
             : undefined,
           requestItem: Object.values(parameters).find(
@@ -121,8 +136,17 @@ describe("the pinned package bundle", () => {
 
   it("names the definitions upstream names", () => {
     expect(Object.keys(ours).toSorted()).toEqual(
-      Object.keys(bundle).toSorted(),
+      [...Object.keys(bundle), ...READ_AS_STORED.map(readForm)].toSorted(),
     );
+  });
+
+  it.each(READ_AS_STORED)("reads %s in the bundle's one form", (name) => {
+    const { required, ...stored } = upstream(name);
+    // Only the bundle's one form requires what a graph type computes.
+    const read = required?.filter((item) => item !== "supertypes");
+    expect(ours[readForm(name)]).toEqual({
+      anyOf: [{ ...stored, ...(read === undefined ? {} : { required: read }) }],
+    });
   });
 
   // A package that does not import Core's `ref<T>` spells the same reference with
@@ -130,7 +154,7 @@ describe("the pinned package bundle", () => {
   const inlineReference = createSchemaEmitter().schemaOf({
     space: openNamespace(
       boundDistributionSchema.parse(requireDefined(packages[0], "Model")),
-      new Map(),
+      { installed: new Map(), schemas: new Map() },
     ),
     module: [],
     bindings: new Map(),
@@ -139,6 +163,10 @@ describe("the pinned package bundle", () => {
   const referencesAlike = (value: JsonValue): JsonValue => {
     if (Array.isArray(value)) return value.map(referencesAlike);
     if (!isJsonObject(value)) return value;
+    const stored = READ_AS_STORED.find(
+      (name) => value["$ref"] === `#/$defs/${readForm(name)}`,
+    );
+    if (stored !== undefined) return { $ref: `#/$defs/${stored}` };
     if (
       canonicalJson(value) === canonicalJson(inlineReference) ||
       (typeof value["$ref"] === "string" &&
@@ -163,8 +191,8 @@ describe("the pinned package bundle", () => {
     upstream(name).properties?.[DEPENDENCY_TAG] !== undefined;
   const projectedAlike = Object.keys(bundle).filter(
     (name) =>
-      name !== CONSTRAINED_ONLY_IN_BUNDLE &&
-      name !== SERVED_ONLY &&
+      !SPELLED_ELSEWISE.has(name) &&
+      !SERVED_ONLY.includes(name) &&
       !isDependency(name) &&
       TAGGED_ONLY_IN_BUNDLE[name] === undefined,
   );
@@ -175,18 +203,20 @@ describe("the pinned package bundle", () => {
     );
   });
 
-  it(`projects ${SERVED_ONLY} without its computed supertypes`, () => {
-    const { supertypes, ...properties } =
-      upstream(SERVED_ONLY).properties ?? {};
-    expect(supertypes).toBeDefined();
-    expect(ours[SERVED_ONLY]).toEqual({
-      ...upstream(SERVED_ONLY),
-      properties,
-      required: upstream(SERVED_ONLY).required?.filter(
-        (item) => item !== "supertypes",
-      ),
-    });
-  });
+  it.each(SERVED_ONLY)(
+    "projects %s without its computed supertypes",
+    (name) => {
+      const { supertypes, ...properties } = upstream(name).properties ?? {};
+      expect(supertypes).toBeDefined();
+      expect(ours[name]).toEqual({
+        ...upstream(name),
+        properties,
+        required: upstream(name).required?.filter(
+          (item) => item !== "supertypes",
+        ),
+      });
+    },
+  );
 
   it.each(Object.keys(bundle).filter(isDependency))(
     "projects %s, whose external name only the bundle spells",
@@ -203,10 +233,10 @@ describe("the pinned package bundle", () => {
     },
   );
 
-  it(`projects ${CONSTRAINED_ONLY_IN_BUNDLE}, which only the bundle constrains`, () => {
-    const { pattern, ...declared } = upstream(CONSTRAINED_ONLY_IN_BUNDLE);
+  it(`projects ${UNCONSTRAINED}, which only the bundle constrains`, () => {
+    const { pattern, ...declared } = upstream(UNCONSTRAINED);
     expect(pattern).toBe("^[A-Za-z][A-Za-z0-9+.-]*:");
-    expect(ours[CONSTRAINED_ONLY_IN_BUNDLE]).toEqual(declared);
+    expect(ours[UNCONSTRAINED]).toEqual(declared);
   });
 
   it.each(Object.entries(TAGGED_ONLY_IN_BUNDLE))(

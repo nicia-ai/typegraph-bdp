@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { resourceSchema } from "../../src/contracts.ts";
+import { PROTOCOL_VERSION, resourceSchema } from "../../src/contracts.ts";
 import { bodyOf, expectProblem } from "./http-fixture.ts";
 import {
   CREATE_PATH,
@@ -28,7 +28,8 @@ const endpointPattern = new RegExp(`^${SERVICE_URL}(${UUID})/$`, "u");
 const invalidParameter = { status: 400, code: "invalid-parameter" } as const;
 const JSON_ACCEPT = { headers: { accept: "application/json" } };
 const descriptorSchema = z.looseObject({
-  links: z.looseObject({ serviceMeta: z.string() }),
+  version: z.string(),
+  scope: z.string(),
 });
 const gone = { status: 404, code: "resource-not-found" } as const;
 const storeRequest = (body: string): RequestInit => ({
@@ -88,7 +89,7 @@ describe("control plane Worker", () => {
         await nodeFetch(runtime.fetch, refusedToken)(`${endpoint}-/list`),
       );
     // The descriptor answers anyone; a protected capabilities document
-    // challenges, as RC7's service-descriptor-root allows.
+    // challenges, as service-descriptor-root allows.
     expect((await nodeFetch(runtime.fetch)(endpoint)).status).toBe(200);
     await expectBearerRefusal(
       await nodeFetch(runtime.fetch)(`${endpoint}-/capabilities`),
@@ -102,7 +103,7 @@ describe("control plane Worker", () => {
       JSON_ACCEPT,
     );
     expect(await bodyOf(discovery, descriptorSchema)).toMatchObject({
-      links: { serviceMeta: `${endpoint}-/capabilities` },
+      version: PROTOCOL_VERSION,
     });
 
     const first = await openStore();
@@ -147,7 +148,7 @@ describe("control plane Worker", () => {
     expect(listing.headers.get("allow")).toBe("OPTIONS, POST");
     await expectProblem(listing, {
       status: 405,
-      code: "capability-not-supported",
+      code: "method-not-allowed",
     });
     await expectProblem(await authorized(STORES_URL, storeRequest("")), {
       status: 400,
@@ -182,7 +183,7 @@ describe("control plane Worker", () => {
     expect(read.headers.get("allow")).toBe("OPTIONS, DELETE");
     await expectProblem(read, {
       status: 405,
-      code: "capability-not-supported",
+      code: "method-not-allowed",
     });
 
     const deleted = await authorized(storeUrl, { method: "DELETE" });
@@ -393,7 +394,7 @@ describe("control plane service URL", () => {
           JSON_ACCEPT,
         );
         expect(await bodyOf(discovery, descriptorSchema)).toMatchObject({
-          links: { serviceMeta: `${store.endpoint}-/capabilities` },
+          version: PROTOCOL_VERSION,
         });
         const outside = new URL("/elsewhere/", service).href;
         for (const path of ["stores", `${store.id}/`])

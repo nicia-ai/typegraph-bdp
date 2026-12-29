@@ -30,14 +30,14 @@ export async function send(
   const result = await call.call({
     operation,
     request: callRequestSchema.parse(request),
-    negotiate: () => ok("json"),
+    format: "json",
   });
   return result.ok ? ok(result.value.reply) : result;
 }
 
 export const core = (
   store: Caller,
-  member: "create" | "update" | "delete" | "list",
+  member: "create" | "update" | "delete" | "list" | "show",
   args: Readonly<Record<string, unknown>>,
 ): Promise<Result<Reply, Fault>> =>
   send(store, coreOperation(member), { arguments: args });
@@ -82,7 +82,9 @@ export async function exported(
   store: Required<Pick<BdpStore, "export">>,
   history: boolean,
 ): Promise<ReadonlyArray<Resource>> {
-  const segment = success(await store.export({ history }));
+  const segment = success(
+    await store.export({ mode: history ? "history" : "current" }),
+  );
   const records: Resource[] = [];
   for await (const batch of segment.records) records.push(...batch);
   return records;

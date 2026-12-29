@@ -1,25 +1,32 @@
-import type { Fault } from "../contracts.ts";
+import { type Fault, PROTOCOL_VERSION } from "../contracts.ts";
 import { type FaultReporter, reportToConsole } from "../errors.ts";
 import { assertNever, ok, type Result } from "../result.ts";
 import type { BdpStore } from "../store.ts";
 import { serveCall } from "./calls.ts";
-import { serveChanges } from "./changes.ts";
+import { serveCollection } from "./collections.ts";
 import { preflight, withReplyHeaders } from "./cors.ts";
+import { scopeBase, serveCapabilities, serveRoot } from "./discovery.ts";
 import {
-  scopeBase,
-  serveCapabilities,
-  serveIndex,
-  serveRoot,
-} from "./discovery.ts";
-import type { Answer, Authorize, Exchange, Scope } from "./exchange.ts";
-import { controlFormat } from "./formats.ts";
-import { asksForPages } from "./page-position.ts";
-import { continuePages, startPages } from "./pages.ts";
-import { invalid } from "./query.ts";
-import { serveList, serveResource, serveRevisions } from "./reads.ts";
+  type Answer,
+  type Authorize,
+  type Exchange,
+  type Intake,
+  type Scope,
+  withNamedFormat,
+} from "./exchange.ts";
+import {
+  readMetadata,
+  readVersion,
+  refuseImportKey,
+  VERSION_HEADER,
+} from "./metadata.ts";
+import { continuePages } from "./pages.ts";
+import { readPairs } from "./query.ts";
+import { serveResource } from "./reads.ts";
 import { refusal, serverFailure, wrongMethod } from "./responses.ts";
 import { parseRoute, type Route } from "./route.ts";
-import { serveExport, serveImport } from "./transfer.ts";
+import { openSnapshots } from "./snapshots.ts";
+import { continueImport, serveImport } from "./transfer.ts";
 
 export type BdpHandlerOptions = Readonly<{
   store: BdpStore;
@@ -41,114 +48,130 @@ export function createBdpHandler(options: BdpHandlerOptions): BdpHandler {
     about: options.about,
     authorize: options.authorize,
     reportFault: options.reportFault ?? reportToConsole,
+    snapshots: openSnapshots(),
   };
   return async (request) =>
-    finishReply(scope, request, await settle(scope, request));
+    finishReply(scope, request, await respond(scope, request));
 }
 
-async function settle(scope: Scope, request: Request): Promise<Response> {
-  const cause = crypto.randomUUID();
-  try {
-    return await respond(scope, request, cause);
-  } catch (error) {
-    scope.reportFault({ error, cause });
-    return serverFailure(error);
-  }
-}
+type FixedRoute = Exclude<Route, Readonly<{ kind: "call" }>>;
 
-const READS: ReadonlyArray<string> = ["GET", "HEAD"];
-const WRITES: ReadonlyArray<string> = ["POST"];
+const methodsAt = ({ kind }: FixedRoute): ReadonlyArray<string> =>
+  kind === "import" || kind === "imports" ? ["POST"] : ["GET", "HEAD"];
 
-const methodsAt = ({ kind }: Route): ReadonlyArray<string> =>
-  kind === "import" || kind === "call" ? WRITES : READS;
-
-// Preflights carry no credentials, so they are answered before authorization,
-// and so is discovery. Everything else learns nothing until it is admitted.
-async function respond(
-  scope: Scope,
-  request: Request,
-  cause: string,
-): Promise<Response> {
+async function respond(scope: Scope, request: Request): Promise<Response> {
+  // Preflights carry no credentials, so they are answered before anything else.
   if (request.method === "OPTIONS") return preflight();
+  const cause = crypto.randomUUID();
   const url = new URL(request.url);
   const route = parseRoute({
     pathname: url.pathname,
     basePath: scope.base.pathname,
   });
+  const version = readVersion(request, route.ok ? route.value : undefined);
+  if (!version.ok) return refusal(version.error);
+  const response = await answer({ scope, request, url, cause }, route).catch(
+    (error: unknown) => {
+      scope.reportFault({ error, cause });
+      return serverFailure(error);
+    },
+  );
+  response.headers.set(VERSION_HEADER, PROTOCOL_VERSION);
+  return response;
+}
+
+// Discovery at the root answers anyone. Everything else learns nothing until it
+// is admitted.
+async function answer(
+  intake: Intake,
+  route: Result<Route, Fault>,
+): Promise<Response> {
+  const { scope, request } = intake;
   if (!(route.ok && route.value.kind === "root")) {
     const blocked = await scope.authorize?.(request);
-    if (blocked !== undefined) return blocked;
+    if (blocked !== undefined) return new Response(blocked.body, blocked);
   }
   if (!route.ok) return refusal(route.error);
+  if (route.value.kind === "call")
+    return replyTo(await serveCall(intake, route.value.id));
   const methods = methodsAt(route.value);
   if (!methods.includes(request.method))
     return wrongMethod(["OPTIONS", ...methods]);
-  const metadata = refuseMetadata(request);
-  if (!metadata.ok) return refusal(metadata.error);
-  const control = controlFormat({ request, url });
-  if (!control.ok) return refusal(control.error);
-  const answer = await dispatch(
-    { scope, cause, ...control.value },
-    route.value,
+  const exchange = openExchange(intake, route.value);
+  return replyTo(
+    exchange.ok ? await dispatch(exchange.value, route.value) : exchange,
   );
-  return answer.ok ? answer.value : refusal(answer.error);
 }
 
-const METADATA_FIELD = "bdp-meta-";
+const replyTo = (served: Answer): Response =>
+  served.ok ? served.value : refusal(served.error);
 
-// The capabilities declare no service metadata, so every field that claims to
-// carry some is unknown.
-function refuseMetadata(request: Request): Result<undefined, Fault> {
-  const field = [...request.headers.keys()].find((name) =>
-    name.startsWith(METADATA_FIELD),
-  );
-  return field === undefined ?
-      ok(undefined)
-    : invalid(`Undeclared service metadata: ${field}`);
+function openExchange(
+  intake: Intake,
+  { kind }: FixedRoute,
+): Result<Exchange, Fault> {
+  const { request, url } = intake;
+  if (kind !== "import") {
+    const refused = refuseImportKey(request);
+    if (!refused.ok) return refused;
+  }
+  const metadata = readMetadata(request);
+  if (!metadata.ok) return metadata;
+  const pairs = readPairs(url.search, "literal");
+  if (!pairs.ok) return pairs;
+  if (request.method === "POST")
+    return ok({
+      ...intake,
+      query: pairs.value,
+      preference: { accept: request.headers.get("accept") },
+    });
+  return withNamedFormat(intake, pairs.value);
 }
 
 // HEAD runs as GET; `finishReply` drops the body.
-function dispatch(exchange: Exchange, route: Route): Answer | Promise<Answer> {
-  if (asksForPages(exchange, route)) return startPages(exchange, route);
+function dispatch(
+  exchange: Exchange,
+  route: FixedRoute,
+): Answer | Promise<Answer> {
   switch (route.kind) {
-    case "page":
-      return continuePages(exchange, route.token);
     case "root":
       return serveRoot(exchange);
     case "capabilities":
       return serveCapabilities(exchange);
-    case "types":
-    case "operations":
-      return serveIndex(exchange, route.kind);
-    case "list":
-      return serveList(exchange);
-    case "changes":
-      return serveChanges(exchange);
-    case "export":
-      return serveExport(exchange);
-    case "import":
-      return serveImport(exchange);
     case "show":
       return serveResource(exchange, route.id);
+    case "types":
+    case "operations":
+    case "list":
     case "revisions":
-      return serveRevisions(exchange, route.id);
-    case "call":
-      return serveCall(exchange, route.id);
+    case "changes":
+    case "export":
+      return serveCollection(exchange, route);
+    case "pages":
+      return continuePages(exchange, route.token);
+    case "import":
+      return serveImport(exchange);
+    case "imports":
+      return continueImport(exchange, route.token);
     default:
       return assertNever(route);
   }
 }
 
-// What an authenticating scope answers may depend on the caller, so nothing of
-// it may be shared.
+// A successful read may be kept, and is checked again each time it is used.
+// What an authenticating scope answers may depend on the caller, so no shared
+// cache may keep it at all.
 async function finishReply(
   scope: Scope,
   request: Request,
   response: Response,
 ): Promise<Response> {
   const headers = withReplyHeaders(new Headers(response.headers));
-  if (scope.authorize !== undefined)
-    headers.set("cache-control", "private, no-store");
+  if (!headers.has("cache-control"))
+    headers.set(
+      "cache-control",
+      scope.authorize === undefined ? "no-cache" : "private, no-cache",
+    );
   const { status } = response;
   if (request.method !== "HEAD")
     return new Response(response.body, { status, headers });

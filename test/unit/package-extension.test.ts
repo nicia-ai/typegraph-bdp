@@ -1,23 +1,20 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { isLive, resourceSchema } from "../../src/contracts.ts";
+import { isLive, type JsonValue, resourceSchema } from "../../src/contracts.ts";
 import type { Catalog } from "../../src/domain/packages/catalog.ts";
 import { distributionSchema } from "../../src/domain/packages/distribution.ts";
 import type {
   ComputeProperty,
   PackageExtension,
 } from "../../src/domain/packages/extension.ts";
-import { typeKey } from "../../src/domain/packages/relationships.ts";
+import { typeKey } from "../../src/domain/packages/schemas.ts";
 import {
   parseTypeApplication,
   type TypeApplication,
 } from "../../src/domain/packages/type-expression.ts";
 import { valueProblem } from "../../src/domain/packages/value.ts";
-import {
-  occurrencesOf,
-  relationshipSchemas,
-} from "../../src/domain/references.ts";
+import { occurrencesOf } from "../../src/domain/references.ts";
 import { type HostPackage, succeed } from "../../src/engine/implementation.ts";
 import { err, ok, requireDefined } from "../../src/result.ts";
 import {
@@ -172,7 +169,7 @@ describe("a link of an abstract relationship", () => {
       valueProblem({
         schema,
         value: node(link).body,
-        relationships: relationshipSchemas(catalog),
+        schemas: catalog.schemas,
       });
     expect(
       occurrencesOf(catalog, node({ kind: "near" })).map(
@@ -275,7 +272,11 @@ it("types a representation by every concrete type installed beneath it", () => {
     },
     operations: { read: { prepare: () => err({ code: "invalid-parameter" }) } },
   });
-  const { package: name, version, authority: imported } = shapes.distribution;
+  const { package: name, version } = shapes.distribution;
+  const imported = requireDefined(
+    shapes.distribution.authority,
+    "acme authority",
+  );
   const other: HostPackage = {
     distribution: distributionSchema.parse({
       package: "other",
@@ -291,26 +292,37 @@ it("types a representation by every concrete type installed beneath it", () => {
     }),
     operations: {},
   };
-  // The properties each option of the represented body lists.
-  const bodiesOf = ({ operations }: Catalog) => {
+  const problemIn = (
+    { operations, schemas }: Catalog,
+    representation: JsonValue,
+  ): string | undefined => {
     const success = [...operations.values()].find(
       ({ member }) => member === "read",
     )?.body.signature.success;
-    const body =
-      success?.kind === "record" ?
-        success.properties.find((property) => property.name === "body")?.type
-      : undefined;
-    const options = body?.kind === "union" ? body.options : [body];
-    return options.map((option) =>
-      option?.kind === "record" ?
-        option.properties.map((property) => property.name)
-      : [],
-    );
+    return valueProblem({
+      schema: requireDefined(success, "read has no result"),
+      value: representation,
+      schemas,
+    });
   };
-  // Square and Tile read alike, so one option stands for both.
-  expect(bodiesOf(catalogOf(shapes))).toEqual([["area", "side"]]);
-  expect(bodiesOf(catalogOf(shapes, other))).toEqual([
-    ["area", "side"],
-    ["area", "r"],
-  ]);
+  const square = {
+    id: { id: "s" },
+    type: "Square",
+    authority: imported,
+    body: { area: 4, side: 2 },
+  };
+  const circle = {
+    id: { id: "c" },
+    type: "Circle",
+    authority: "urn:other",
+    body: { area: 3, r: 1 },
+  };
+  expect(problemIn(catalogOf(shapes), square)).toBeUndefined();
+  expect(problemIn(catalogOf(shapes), { ...square, body: { r: 1 } })).toMatch(
+    /body\/r is not declared/u,
+  );
+  expect(problemIn(catalogOf(shapes), circle)).toMatch(
+    /a representation of Shape/u,
+  );
+  expect(problemIn(catalogOf(shapes, other), circle)).toBeUndefined();
 });

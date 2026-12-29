@@ -48,7 +48,7 @@
     "format": "prettier --cache --write .",
     "format:check": "prettier --cache --check .",
     "deadcode": "knip",
-    "spec": "everystate specs/ResourceLifecycle.tla && everystate specs/Pagination.tla && everystate specs/CommitRace.tla && everystate specs/DataDirLock.tla && everystate specs/StoreLifecycle.tla",
+    "spec": "everystate specs/ResourceLifecycle.tla && everystate specs/Pagination.tla && everystate specs/ImportTransfer.tla && everystate specs/CommitRace.tla && everystate specs/DataDirLock.tla && everystate specs/ReplyClaim.tla && everystate specs/StoreLifecycle.tla",
     "spec:lock": "node scripts/spec-lock.mjs",
     "test": "vitest run",
     "fix": "prettier --write . && eslint --fix . && markdownlint-cli2 --fix",

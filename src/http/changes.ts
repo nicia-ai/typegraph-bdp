@@ -1,12 +1,25 @@
 import type { Fault, PageLimit } from "../contracts.ts";
-import { type ChangeEvent, changeEventSchema } from "../contracts/transfer.ts";
-import { ok, type Result } from "../result.ts";
+import type { TransferFormat } from "../contracts/model.ts";
+import {
+  type ChangeEvent,
+  changeEventSchema,
+  type Epoch,
+  epochSchema,
+} from "../contracts/transfer.ts";
+import { invalid } from "../domain/fault.ts";
+import { AppError } from "../errors.ts";
+import { err, ok, type Result } from "../result.ts";
 import type { ChangeBatch, ChangeLog } from "../store.ts";
 import type { Answer, Exchange } from "./exchange.ts";
-import { negotiate } from "./formats.ts";
-import { readLimit, readPosition, readQuery, windowOf } from "./query.ts";
+import {
+  type Pairs,
+  readPosition,
+  readPositive,
+  readQuery,
+  windowOf,
+} from "./query.ts";
 import { unsupported } from "./reads.ts";
-import { serveStream } from "./responses.ts";
+import { refuseConditional, serveStream } from "./responses.ts";
 
 // `GET /-/changes`: every event after an ordinal, as JSON Lines through the
 // head the read began at, or as server-sent events that go on to follow new
@@ -15,6 +28,9 @@ import { serveStream } from "./responses.ts";
 const KEEPALIVE_MS = 15_000;
 const KEEPALIVE = ": keepalive\n\n";
 
+const EPOCH_HEADER = "BDP-Change-Epoch";
+const RESUME_HEADER = "Last-Event-ID";
+
 type Walk = Readonly<{
   log: ChangeLog;
   first: ChangeBatch;
@@ -22,38 +38,83 @@ type Walk = Readonly<{
   limit: number;
 }>;
 
-export async function serveChanges(exchange: Exchange): Promise<Answer> {
-  const { scope, request, url, cause } = exchange;
+// Where a reader left off, and in which log.
+type Checkpoint = Readonly<{ epoch: Epoch | undefined; after: number }>;
+
+function readChangesStart(
+  query: Pairs,
+): Result<Checkpoint & Readonly<{ limit: number | undefined }>, Fault> {
+  const named = readQuery(query, ["epoch", "after", "limit"]);
+  if (!named.ok) return named;
+  const limit = readPositive("limit", named.value.limit);
+  if (!limit.ok) return limit;
+  const after = readPosition("after", named.value.after);
+  if (!after.ok) return after;
+  const epoch = epochSchema.optional().safeParse(named.value.epoch);
+  if (!epoch.success) return invalid("epoch must be an epoch token");
+  return ok({
+    epoch: epoch.data,
+    after: after.value ?? 0,
+    limit: limit.value,
+  });
+}
+
+// A reconnecting reader resumes past the last event it saw, whatever position
+// its original URL named.
+function readResume(raw: string): Result<Checkpoint, Fault> {
+  const split = raw.indexOf(":");
+  const epoch = epochSchema.safeParse(raw.slice(0, Math.max(split, 0)));
+  const after = readPosition(RESUME_HEADER, raw.slice(split + 1));
+  return epoch.success && after.ok && after.value !== undefined ?
+      ok({ epoch: epoch.data, after: after.value })
+    : invalid(`${RESUME_HEADER} is an epoch, a colon and an ordinal`);
+}
+
+// Whether what was read carries on from a checkpoint. Ordinals of two logs are
+// never compared.
+function checkContinuity(
+  { epoch, head }: Pick<ChangeBatch, "epoch" | "head">,
+  from: Checkpoint,
+): Result<undefined, Fault> {
+  if (from.epoch === undefined && from.after > 0)
+    return invalid("A positive after needs the epoch it was read in");
+  if (from.epoch !== undefined && from.epoch !== epoch)
+    return err({
+      code: "cursor-expired",
+      detail: "The change log was replaced. Take a new baseline",
+    });
+  return from.after > head ?
+      invalid("after is beyond the end of the log")
+    : ok(undefined);
+}
+
+export async function serveChanges(
+  exchange: Exchange,
+  format: TransferFormat,
+): Promise<Answer> {
+  const { scope, request, query, cause } = exchange;
   const { changes: log } = scope.store;
   if (log === undefined) return unsupported("changes");
-  const query = readQuery(url, ["after", "limit"]);
-  if (!query.ok) return query;
-  const limit = readLimit(query.value.limit);
-  if (!limit.ok) return limit;
-  const format = negotiate(request, ["jsonl", "sse"]);
-  if (!format.ok) return format;
-  const after = readStart({
-    request,
-    after: query.value.after,
-    resumable: format.value === "sse",
-  });
-  if (!after.ok) return after;
-  const { limit: window, value: position } = {
-    limit: limit.value ?? Number.POSITIVE_INFINITY,
-    value: after.value,
-  };
-  const walk: Walk = {
-    log,
-    first: await log.read({ after: position, limit: windowFor(window) }),
-    after: position,
-    limit: window,
-  };
+  const start = readChangesStart(query);
+  if (!start.ok) return start;
+  const unconditional = refuseConditional(request);
+  if (!unconditional.ok) return unconditional;
+  const { limit = Number.POSITIVE_INFINITY, ...opened } = start.value;
+  const seen = format === "sse" ? request.headers.get(RESUME_HEADER) : null;
+  const from = seen === null ? ok(opened) : readResume(seen);
+  if (!from.ok) return from;
+  const { after } = from.value;
+  const first = await log.read({ after, limit: windowFor(limit) });
+  const continuous = checkContinuity(first, from.value);
+  if (!continuous.ok) return continuous;
+  const walk: Walk = { log, first, after, limit };
   const left = new AbortController();
   const signal = AbortSignal.any([request.signal, left.signal]);
   return ok(
     serveStream({
-      format: format.value,
-      chunks: format.value === "sse" ? followed(walk, signal) : caughtUp(walk),
+      format,
+      headers: { [EPOCH_HEADER]: first.epoch },
+      chunks: format === "sse" ? followed(walk, signal) : caughtUp(walk),
       reportFault: (error) => {
         scope.reportFault({ error, cause });
       },
@@ -64,26 +125,16 @@ export async function serveChanges(exchange: Exchange): Promise<Answer> {
   );
 }
 
-// A reconnecting reader resumes past the last event it saw, whatever position
-// its original URL named.
-function readStart(
-  input: Readonly<{
-    request: Request;
-    after: string | undefined;
-    resumable: boolean;
-  }>,
-): Result<number, Fault> {
-  const { request, after, resumable } = input;
-  const opened = readPosition("after", after);
-  if (!opened.ok) return opened;
-  const seen =
-    resumable ?
-      readPosition(
-        "Last-Event-ID",
-        request.headers.get("last-event-id") ?? undefined,
-      )
-    : ok(undefined);
-  return seen.ok ? ok(seen.value ?? opened.value ?? 0) : seen;
+// A log replaced under a reader ends its stream short, and is never spliced on.
+async function readOn(
+  log: ChangeLog,
+  epoch: Epoch,
+  input: Parameters<ChangeLog["read"]>[0],
+): Promise<ChangeBatch> {
+  const batch = await log.read(input);
+  if (batch.epoch !== epoch)
+    throw new AppError("internal", "The change log was replaced mid-stream");
+  return batch;
 }
 
 const windowFor = (remaining: number): PageLimit =>
@@ -103,7 +154,7 @@ async function* batches(
     position = batch.items.at(-1)?.ordinal ?? position;
     if (remaining <= 0 || batch.items.length === 0 || position >= batch.head)
       return position;
-    batch = await log.read({
+    batch = await readOn(log, first.epoch, {
       after: position,
       limit: windowFor(remaining),
       through: batch.head,
@@ -114,7 +165,7 @@ async function* batches(
 const lineOf = (event: ChangeEvent): string =>
   `${JSON.stringify(changeEventSchema.parse(event))}\n`;
 const messageOf = (event: ChangeEvent): string =>
-  `id: ${String(event.ordinal)}\ndata: ${JSON.stringify(changeEventSchema.parse(event))}\n\n`;
+  `id: ${event.epoch}:${String(event.ordinal)}\ndata: ${JSON.stringify(changeEventSchema.parse(event))}\n\n`;
 
 async function* caughtUp(walk: Walk): AsyncGenerator<string, void> {
   for await (const events of batches(walk)) yield events.map(lineOf).join("");
@@ -142,6 +193,9 @@ async function* followed(
       yield KEEPALIVE;
       spoke = Date.now();
     }
-    first = await log.read({ after, limit: windowFor(limit) });
+    first = await readOn(log, first.epoch, {
+      after,
+      limit: windowFor(limit),
+    });
   }
 }

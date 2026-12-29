@@ -5,17 +5,22 @@ import type { WriteGuards } from "../domain/resource-lifecycle.ts";
 import { err, ok, type Result } from "../result.ts";
 import type { RevisionModel, Workspace } from "./workspace.ts";
 
-// A revision guard asks an unversioned scope for a comparison it cannot make.
-export const refusedGuard = (
+// What only revisions can answer: which one is current, and whether a resource
+// is still the one a preview saw.
+export function refusedGuard(
   revisionModel: RevisionModel,
-  { ifRevision }: Readonly<{ ifRevision?: unknown }>,
-): Fault | undefined =>
-  revisionModel === "unversioned" && ifRevision !== undefined ?
-    {
-      code: "capability-not-supported",
-      detail: "This scope keeps no revisions, so it offers no ifRevision guard",
-    }
-  : undefined;
+  guards: Readonly<{ ifRevision?: unknown; ifAffected?: unknown }>,
+): Fault | undefined {
+  const [guard] = (["ifRevision", "ifAffected"] as const).filter(
+    (name) => guards[name] !== undefined,
+  );
+  return revisionModel === "unversioned" && guard !== undefined ?
+      {
+        code: "capability-not-supported",
+        detail: `This scope keeps no revisions, so it offers no ${guard} guard`,
+      }
+    : undefined;
+}
 
 // A guard tests the resource as a read in this transaction would show it.
 export async function compileGuards(

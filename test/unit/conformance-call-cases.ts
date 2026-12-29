@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { resourceSchema } from "../../src/contracts.ts";
 import { operationBodySchema } from "../../src/contracts/model.ts";
+import { importReportSchema } from "../../src/contracts/transfer.ts";
 import {
   type Case,
   core,
@@ -14,10 +15,12 @@ import {
   stdlib,
   successOf,
 } from "./conformance-client.ts";
+import type { ConformanceScope } from "./conformance-harnesses.ts";
 import {
   bodyOf,
   callPath,
   expectProblem,
+  JSON_TYPE,
   JSONL_TYPE,
   jsonOf,
 } from "./http-fixture.ts";
@@ -62,6 +65,11 @@ const callArguments: Case = async (scope) => {
         },
       },
       "malformed-request",
+    ],
+    [{ arguments: {}, calledBy: "parent" }, "invalid-parameter"],
+    [
+      { arguments: {}, calledBy: "parent", causedBy: "other" },
+      "invalid-parameter",
     ],
     [{ arguments: { scope: FOREIGN } }, "invalid-parameter"],
     [{ arguments: { scope: null } }, "invalid-parameter"],
@@ -273,19 +281,95 @@ const writeRefusals: Case = async (scope) => {
   });
 };
 
-const boundOperations: Case = async (scope) => {
-  for (const member of ["export", "import"] as const)
+const SPECIALIZED = [
+  "types",
+  "operations",
+  "revisions",
+  "changes",
+  "export",
+  "import",
+  "invoke",
+] as const;
+
+const callBound = async (scope: ConformanceScope) => {
+  const replies: Readonly<{ call: string; reply: Response }>[] = [];
+  for (const member of SPECIALIZED)
     if (scope.profile.operations.includes(`core/${member}`))
-      await expectProblem(
-        await postJson(scope, callPath(member), { arguments: {} }),
-        { status: 501, code: "capability-not-supported" },
-        member,
-      );
-  await expectProblem(
-    await postJson(scope, callPath("show"), { arguments: {} }),
-    { status: 501, code: "capability-not-supported" },
-    "show",
-  );
+      for (const method of ["POST", "GET"])
+        replies.push({
+          call: `${method} ${member}`,
+          reply: await scope.send(callPath(member), {
+            method,
+            ...(method === "POST" ?
+              { headers: { "content-type": JSON_TYPE }, body: "{" }
+            : {}),
+          }),
+        });
+  return replies;
+};
+
+const emptyAllow: Case = async (scope) => {
+  for (const { call, reply } of [
+    ...(await callBound(scope)),
+    {
+      call: "a sample",
+      reply: await scope.send(`${scope.sample.id}/-/call`),
+    },
+  ])
+    expect({ call, allow: reply.headers.get("allow") }).toStrictEqual({
+      call,
+      allow: "",
+    });
+};
+
+const boundOperations: Case = async (scope) => {
+  for (const { call, reply } of await callBound(scope))
+    await expectProblem(
+      reply,
+      { status: 405, code: "method-not-allowed" },
+      call,
+    );
+  // A readable resource that is no operation takes no Call either.
+  await expectProblem(await scope.send(`${scope.sample.id}/-/call`), {
+    status: 405,
+    code: "method-not-allowed",
+  });
+};
+
+// Invoke describes the Call of every operation, so its own forwards nothing:
+// neither the inner request's effect nor a claim on its key.
+const invokeItself: Case = async (scope) => {
+  const id = scope.idOf("forwarded");
+  const note = { ...scope.note, body: { once: true } };
+  const request = {
+    arguments: { ...note, requestedId: { kind: "exact", value: id } },
+    ...(scope.profile.capabilities.scope["revisionModel"] === "versioned" ?
+      { idempotencyKey: "forwarded-key" }
+    : {}),
+  };
+  const target = { id: callPath("create").replace(/\/-\/call$/u, "") };
+  for (const body of [
+    { arguments: { target, request } },
+    { target, request },
+    request,
+  ])
+    await expectProblem(
+      await postJson(scope, callPath("invoke"), body),
+      { status: 405, code: "method-not-allowed" },
+      JSON.stringify(body),
+    );
+  await expectProblem(await getJson(scope, id), {
+    status: 404,
+    code: "resource-not-found",
+  });
+  const direct = await postJson(scope, callPath("create"), {
+    ...request,
+    arguments: {
+      ...note,
+      requestedId: { kind: "exact", value: scope.idOf("direct") },
+    },
+  });
+  expect(direct.status).toBe(200);
 };
 
 const roundTrip: Case = async (scope) => {
@@ -337,6 +421,72 @@ const importRefusals: Case = async (scope) => {
   });
 };
 
+// A sender's notes on the framing, one of them a count that would mislead.
+const importAnnotations: Case = async (scope) => {
+  const histories =
+    scope.profile.capabilities.intrinsics["import"]?.["history"] === true ?
+      ["false", "true"]
+    : ["false"];
+  for (const history of histories) {
+    const read = async (): Promise<ReadonlyArray<string>> =>
+      (await (await scope.send(`-/export?history=${history}`)).text())
+        .trimEnd()
+        .split("\n");
+    const lines = await read();
+    const annotated = (metadata: {
+      opening?: unknown;
+      closing?: unknown;
+    }): string =>
+      lines
+        .map((line, index) => {
+          const value =
+            index === 0 ? metadata.opening
+            : index === lines.length - 1 ? metadata.closing
+            : undefined;
+          return value === undefined ? line : (
+              `${line.slice(0, -1)},"metadata":${JSON.stringify(value)}}`
+            );
+        })
+        .map((line) => `${line}\n`)
+        .join("");
+    const send = (body: string, query: string) =>
+      scope.send(`-/import?${query}`, {
+        method: "POST",
+        headers: { "content-type": JSONL_TYPE, accept: JSON_TYPE },
+        body,
+      });
+    const opening = {
+      "example.org": { transferId: "t7", count: 0, nested: [null, {}] },
+    };
+    const closing = { "example.org": null, count: 0 };
+    const replay = "conflict=replace";
+    const plain = await bodyOf(
+      await send(annotated({}), replay),
+      importReportSchema,
+    );
+    for (const metadata of [
+      { opening },
+      { closing },
+      { opening, closing },
+      { opening: {}, closing: {} },
+    ])
+      expect(
+        await bodyOf(
+          await send(annotated(metadata), replay),
+          importReportSchema,
+        ),
+      ).toStrictEqual(plain);
+    expect((await read()).slice(1)).toStrictEqual(lines.slice(1));
+    for (const malformed of [null, true, 1, "note", []])
+      for (const metadata of [{ opening: malformed }, { closing: malformed }])
+        await expectProblem(
+          await send(annotated(metadata), replay),
+          { status: 400, code: "malformed-request" },
+          JSON.stringify(metadata),
+        );
+  }
+};
+
 export const callCases: Readonly<Record<string, Case>> = {
   "suite.call-arguments": callArguments,
   "suite.list-bounds": listBounds,
@@ -345,6 +495,9 @@ export const callCases: Readonly<Record<string, Case>> = {
   "suite.search-hits": searchHits,
   "suite.write-refusals": writeRefusals,
   "suite.bound-operations": boundOperations,
+  "suite.empty-allow": emptyAllow,
+  "suite.invoke-itself": invokeItself,
   "suite.round-trip": roundTrip,
+  "suite.import-annotations": importAnnotations,
   "suite.import-refusals": importRefusals,
 };

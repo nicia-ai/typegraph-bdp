@@ -7,6 +7,7 @@ import {
   LIMITS,
   type LiveResource,
   type Metadata,
+  type Resource,
   type ResourceRef,
   type Selector,
 } from "../contracts.ts";
@@ -18,9 +19,11 @@ import {
   listArgumentsSchema,
   queryArgumentsSchema,
   searchArgumentsSchema,
+  showArgumentsSchema,
 } from "../contracts/calls.ts";
 import type { QueryExpr, SortKey } from "../contracts/conditions.ts";
 import { candidateTypes } from "../domain/candidates.ts";
+import { invalid } from "../domain/fault.ts";
 import { toJson, toJsonObject, valueAt } from "../domain/json.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import {
@@ -29,12 +32,12 @@ import {
   type QueryTest,
 } from "../domain/predicate.ts";
 import { declaredPaths } from "../domain/references.ts";
+import { isReservedId } from "../domain/resource-id.ts";
 import { rank } from "../domain/search.ts";
-import { projectResource } from "../domain/selector.ts";
 import { sortResources } from "../domain/sort.ts";
 import { type Edge, neighborsIn, referenceGraph } from "../domain/traversal.ts";
 import { parseWith } from "../parsing.ts";
-import { err, ok, type Result } from "../result.ts";
+import { ok, requireDefined, type Result } from "../result.ts";
 import {
   faulted,
   type Implementation,
@@ -44,38 +47,17 @@ import {
   succeed,
 } from "./implementation.ts";
 import type { TypeKeys } from "./presenting.ts";
+import { selectResource } from "./selection.ts";
 import { walkGraph } from "./walk.ts";
 
 // Core's list and Stdlib's reads. Each compiles its whole predicate before
 // dispatch and then reads one snapshot of the current resources.
 
-const invalid = (
-  detail: string,
-  stdlibReason?: Fault["stdlibReason"],
-): Result<never, Fault> =>
-  err({
-    code: "invalid-parameter",
-    detail,
-    ...(stdlibReason === undefined ? {} : { stdlibReason }),
-  });
-
-// No installed type names an expandable reference, so every name is refused.
-function checkSelector(
-  selector: Selector | undefined,
-): Result<Selector | undefined, Fault> {
-  const [expansion] = selector?.expand ?? [];
-  return expansion === undefined ?
-      ok(selector)
-    : invalid(`${expansion} cannot be expanded`);
-}
-
 const selected = (
-  resource: LiveResource,
+  { catalog, read }: Pick<OperationContext, "catalog" | "read">,
+  resource: Resource,
   selector: Selector | undefined,
-): JsonValue =>
-  selector === undefined ?
-    toJsonObject(resource)
-  : projectResource(resource, selector);
+): Promise<Metadata> => selectResource({ catalog, resource, selector, read });
 
 const tooMany = (what: string, maximum: number): Settlement =>
   faulted({
@@ -83,24 +65,21 @@ const tooMany = (what: string, maximum: number): Settlement =>
     detail: `The complete result holds more than ${maximum} ${what}`,
   });
 
-// Delivers every match up to the caller's limit, or a fault in place of a
-// result the installed maximum would cut short.
-function deliver(
+// Delivers every match up to the caller's limit.
+async function deliver(
+  context: OperationContext,
   input: Readonly<{
     matches: ReadonlyArray<LiveResource>;
     sort: ReadonlyArray<SortKey> | undefined;
     limit: number | undefined;
     select: Selector | undefined;
   }>,
-): Settlement {
+): Promise<Settlement> {
   const { matches, sort = [], limit, select } = input;
-  if (limit === undefined && matches.length > LIMITS.resultMaximum)
-    return tooMany("resources", LIMITS.resultMaximum);
-  return succeed(
-    sortResources(matches, sort)
-      .slice(0, limit)
-      .map((resource) => selected(resource, select)),
-  );
+  const shown: Metadata[] = [];
+  for (const resource of sortResources(matches, sort).slice(0, limit))
+    shown.push(await selected(context, resource, select));
+  return succeed(shown);
 }
 
 const withinMaximum = (
@@ -126,11 +105,31 @@ function parseBounded<
   if (!parsed.ok) return invalid(parsed.error);
   const limit = withinMaximum(parsed.value.limit);
   if (!limit.ok) return limit;
-  const select = checkSelector(parsed.value.select);
-  return select.ok ?
-      ok({ value: parsed.value, limit: limit.value, select: select.value })
-    : select;
+  const { select } = parsed.value;
+  return ok({ value: parsed.value, limit: limit.value, select });
 }
+
+// One resource, which the Call engine has found before it dispatches this.
+export const show: Implementation = {
+  target: (args) => showArgumentsSchema.parse(args).target,
+  prepare: ({ arguments: args }) => {
+    const parsed = parseWith(showArgumentsSchema, args);
+    if (!parsed.ok) return invalid(parsed.error);
+    const { target, select } = parsed.value;
+    return ok(async (context) =>
+      succeed(
+        await selected(
+          context,
+          requireDefined(
+            await context.read(target.id, target.rev),
+            "A Call was dispatched without its target",
+          ),
+          select,
+        ),
+      ),
+    );
+  },
+};
 
 export const list: Implementation = {
   limits: { maxLimit: LIMITS.resultMaximum },
@@ -144,9 +143,13 @@ export const list: Implementation = {
       kind: "all",
       of: (value.where ?? []).map((condition) => ({ kind: "cond", condition })),
     });
-    return ok(async ({ resources }) =>
-      deliver({
-        matches: (await resources(types)).filter(test.value),
+    return ok(async (context) =>
+      deliver(context, {
+        matches: (await context.resources(types)).filter(
+          (resource) =>
+            (value.includeSystem === true || !isReservedId(resource.id.id)) &&
+            test.value(resource),
+        ),
         sort: value.sort,
         // Zero asks for every match, as an omitted limit does.
         limit: limit === 0 ? undefined : limit,
@@ -187,14 +190,13 @@ export const query: Implementation = {
     const { value, limit, select } = bounded.value;
     const where = compileWhere(catalog, value.where);
     if (!where.ok) return where;
-    return ok(async (context) =>
-      deliver({
-        matches: await matching(context, where.value),
-        sort: value.sort,
-        limit,
-        select,
-      }),
-    );
+    return ok(async (context) => {
+      const matches = await matching(context, where.value);
+      // Unlike List, a query may not outgrow the maximum by leaving out a limit.
+      if (limit === undefined && matches.length > LIMITS.resultMaximum)
+        return tooMany("resources", LIMITS.resultMaximum);
+      return deliver(context, { matches, sort: value.sort, limit, select });
+    });
   },
 };
 
@@ -288,7 +290,7 @@ export const graph: Implementation = {
   prepare: ({ arguments: args, catalog }) => {
     const parsed = parseWith(graphArgumentsSchema, args);
     if (!parsed.ok) return invalid(parsed.error);
-    const { depth, edgeTypes = [], select } = parsed.value;
+    const { depth, edgeTypes = [] } = parsed.value;
     if (depth > LIMITS.graphDepthMaximum)
       return invalid(
         `depth is at most ${LIMITS.graphDepthMaximum}`,
@@ -301,14 +303,6 @@ export const graph: Implementation = {
         `No installed type declares the reference path ${undeclared}`,
         "query-capability-unsupported",
       );
-    for (const selector of [
-      select,
-      parsed.value.rootSelect,
-      parsed.value.neighborSelect,
-    ]) {
-      const checked = checkSelector(selector);
-      if (!checked.ok) return checked;
-    }
     return ok(runGraph(parsed.value));
   },
 };
@@ -339,20 +333,19 @@ const runGraph =
     if (edges.length > LIMITS.graphEdgesMaximum)
       return tooMany("edges", LIMITS.graphEdgesMaximum);
     const rootIds = new Set(roots.map(({ id }) => id.id));
-    return succeed({
-      nodes: nodes.map(({ resource, depth }) => {
-        const selector =
-          rootIds.has(resource.id.id) ? rootSelect : neighborSelect;
-        return {
-          resource: refJson(resource.id),
-          depth,
-          ...(selector === undefined ?
-            {}
-          : { representation: selected(resource, selector) }),
-        };
-      }),
-      edges: edges.map(edgeJson),
-    });
+    const shown: Metadata[] = [];
+    for (const { resource, depth } of nodes) {
+      const selector =
+        rootIds.has(resource.id.id) ? rootSelect : neighborSelect;
+      shown.push({
+        resource: refJson(resource.id),
+        depth,
+        ...(selector === undefined ?
+          {}
+        : { representation: await selected(context, resource, selector) }),
+      });
+    }
+    return succeed({ nodes: shown, edges: edges.map(edgeJson) });
   };
 
 const refJson = (ref: ResourceRef): JsonValue => toJson(ref) ?? null;

@@ -1,3 +1,4 @@
+import { isReservedId } from "../../domain/resource-id.ts";
 import type { Installation } from "../../engine/installation.ts";
 import type { CallTransaction, SettledCall } from "../../engine/run-call.ts";
 import { VERSIONED } from "../../engine/workspace.ts";
@@ -7,8 +8,10 @@ import {
   appendCommits,
   appendFrame,
   everyLive,
+  incarnationOf,
   originsOf,
   readHead,
+  readRevision,
   referrersOf,
 } from "./log.ts";
 import {
@@ -27,6 +30,11 @@ export const callTransactionOf = (
 ): CallTransaction => ({
   reader: {
     head: (id) => readHead(tx, id),
+    revision: async (id, rev) =>
+      isReservedId(id) ?
+        (await archivedRevisions(tx, id)).find((item) => item.id.rev === rev)
+      : readRevision(tx, { id, rev }),
+    incarnation: (id) => incarnationOf(tx, id),
     referrers: (id) => referrersOf(tx, id),
     origins: () => originsOf(tx),
     live: () => everyLive(tx),
@@ -43,13 +51,16 @@ async function recordCall(
   { catalog }: Installation,
   call: SettledCall,
 ): Promise<void> {
-  const { at, correlation, commit, outcome, streamed } = call;
-  const entered = (await scopeState(tx)).ordinal + 1;
+  const { at, correlation, commit, outcome, outputFormat } = call;
+  const { epoch, ordinal } = await scopeState(tx);
+  const entered = ordinal + 1;
   await appendFrame(tx, {
+    epoch,
     ordinal: entered,
     at,
     ...correlation,
     kind: "call-enter",
+    outputFormat,
     operation: { id: call.operation },
   });
   const last = await appendCommits(tx, {
@@ -60,13 +71,20 @@ async function recordCall(
     correlation,
   });
   await appendFrame(tx, {
+    epoch,
     ordinal: last + 1,
     at,
     ...correlation,
     kind: "call-leave",
-    ...(streamed ?
-      { streamed, outcome: { kind: "success", value: null } }
-    : { outcome }),
+    ...(outcome.kind !== "success" ? { outputFormat: "json", outcome }
+      // A streamed success leaves its items out of the record.
+    : outputFormat === "jsonl" || outputFormat === "sse" ?
+      {
+        outputFormat,
+        streamed: true,
+        outcome: { kind: "success", value: null },
+      }
+    : { outputFormat, outcome }),
   });
   await advanceScope(tx, last + 1);
 }

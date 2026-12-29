@@ -1,7 +1,7 @@
 import type { Fault, ResourceId } from "../contracts.ts";
 import { LIMITS, resourceIdSchema } from "../contracts.ts";
+import { invalid } from "../domain/fault.ts";
 import { err, ok, type Result } from "../result.ts";
-import { invalid } from "./query.ts";
 
 // The intrinsics behind the action fence: those of the scope, whose left side
 // is empty, and those of one resource.
@@ -15,48 +15,53 @@ const SCOPE_ACTIONS = [
   "import",
 ] as const;
 const RESOURCE_ACTIONS = ["revisions", "call"] as const;
+const CONTINUATIONS = ["pages", "imports"] as const;
 export type ScopeAction = (typeof SCOPE_ACTIONS)[number];
 type ResourceAction = (typeof RESOURCE_ACTIONS)[number];
+type Continuation = (typeof CONTINUATIONS)[number];
 
 export type Route =
   | Readonly<{ kind: "root" }>
-  | Readonly<{ kind: "page"; token: string }>
-  | Readonly<{ kind: ScopeAction }>
-  | Readonly<{ kind: ResourceAction; id: ResourceId }>
+  | Readonly<{ kind: Continuation; token: string }>
+  | { [Kind in ScopeAction]: Readonly<{ kind: Kind }> }[ScopeAction]
+  | {
+      [Kind in ResourceAction]: Readonly<{ kind: Kind; id: ResourceId }>;
+    }[ResourceAction]
   | Readonly<{ kind: "show"; id: ResourceId }>;
 
+const FENCE = "-";
 export const scopeActionUrl = (base: URL, action: ScopeAction): string =>
-  new URL(`-/${action}`, base).href;
-
-const PAGES = "pages/";
-export const pageUrl = (base: URL, token: string): URL =>
-  new URL(`-/${PAGES}${token}`, base);
+  new URL(`${FENCE}/${action}`, base).href;
+export const continuationUrl = (
+  base: URL,
+  kind: Continuation,
+  token: string,
+): URL => new URL(`${FENCE}/${kind}/${token}`, base);
 
 const missing = err<Fault>({ code: "resource-not-found" });
 
-function decodeResourcePath(path: string): Result<ResourceId, Fault> {
-  const segments = path.split("/");
-  if (segments.includes("-")) return missing;
+function readTarget(
+  segments: ReadonlyArray<string>,
+): Result<ResourceId, Fault> {
   try {
     const decoded = segments.map((segment) => decodeURIComponent(segment));
-    if (decoded.some((segment) => segment.includes("/")))
-      return invalid("Encode path separators as literal slashes");
-    const parsed = resourceIdSchema.safeParse(decoded.join("/"));
-    if (parsed.success) return ok(parsed.data);
-    // No resource can hold such an ID, but a client must learn it is the
-    // length it sent that is refused, not that nothing is there yet.
-    return parsed.error.issues.some((issue) => issue.code === "too_big") ?
-        invalid(
-          `A resource ID is at most ${String(LIMITS.idLength)} UTF-16 code units`,
-        )
-      : missing;
+    if (decoded.some((segment) => /[/@]/u.test(segment)))
+      return invalid("A target segment holds neither a slash nor an at sign");
+    if (decoded.some((segment) => ["", ".", "..", FENCE].includes(segment)))
+      return invalid("A target has an empty, dot or hyphen segment");
+    const id = resourceIdSchema.safeParse(decoded.join("/"));
+    return id.success ?
+        ok(id.data)
+      : invalid(
+          `A resource ID is at most ${String(LIMITS.idLength)} UTF-16 code units of well-formed text`,
+        );
   } catch (error) {
     if (!(error instanceof URIError)) throw error;
     return invalid("The resource path contains invalid percent-encoding");
   }
 }
 
-// Matches the fence on the raw path, so an encoded hyphen stays part of an ID.
+// Matches the fence on the raw path, so nothing decoded can become one.
 export function parseRoute(
   input: Readonly<{ pathname: string; basePath: string }>,
 ): Result<Route, Fault> {
@@ -64,22 +69,27 @@ export function parseRoute(
   if (pathname === basePath || `${pathname}/` === basePath)
     return ok({ kind: "root" });
   if (!pathname.startsWith(basePath)) return missing;
-  const path = pathname.slice(basePath.length - 1);
-  const fence = path.lastIndexOf("/-/");
+  const segments = pathname.slice(basePath.length).split("/");
+  const fence = segments.indexOf(FENCE);
   if (fence < 0) {
-    const id = decodeResourcePath(path.slice(1));
+    const id = readTarget(segments);
     return id.ok ? ok({ kind: "show", id: id.value }) : id;
   }
-  const name = path.slice(fence + 3);
-  if (fence === 0) {
-    const token = name.startsWith(PAGES) ? name.slice(PAGES.length) : "";
-    if (token !== "" && !token.includes("/"))
-      return ok({ kind: "page", token });
-    const action = SCOPE_ACTIONS.find((candidate) => candidate === name);
-    return action === undefined ? missing : ok({ kind: action });
+  const [name, token, ...rest] = segments.slice(fence + 1);
+  if (fence > 0) {
+    const id = readTarget(segments.slice(0, fence));
+    if (!id.ok) return id;
+    const action = RESOURCE_ACTIONS.find((candidate) => candidate === name);
+    return action === undefined || token !== undefined ?
+        missing
+      : ok({ kind: action, id: id.value });
   }
-  const action = RESOURCE_ACTIONS.find((candidate) => candidate === name);
-  if (action === undefined) return missing;
-  const id = decodeResourcePath(path.slice(1, fence));
-  return id.ok ? ok({ kind: action, id: id.value }) : id;
+  if (token !== undefined) {
+    const kind = CONTINUATIONS.find((candidate) => candidate === name);
+    return kind === undefined || token === "" || rest.length > 0 ?
+        missing
+      : ok({ kind, token });
+  }
+  const action = SCOPE_ACTIONS.find((candidate) => candidate === name);
+  return action === undefined ? missing : ok({ kind: action });
 }

@@ -3,9 +3,11 @@
 | Machine | Implementation | States | Actions | Verification |
 | --- | --- | --- | --- | --- |
 | Resource lifecycle | [Resource plan](../src/domain/resource-lifecycle.ts), [Core writes](../src/engine/core-writes.ts), [TypeGraph Calls](../src/adapters/typegraph/calls.ts) | Absent, live, retired, with immutable revision history | Create, update, delete, import, read, restart; each over a keyed or unkeyed Call | [TLA+ model](../specs/ResourceLifecycle.tla), [plan matrix](../test/unit/resource-lifecycle.test.ts), [engine traces](../test/unit/resource-lifecycle-conformance.ts) |
-| Paged reads | [TypeGraph cursors](../src/adapters/typegraph/cursor.ts), [Engine reads](../src/engine/reads.ts), [HTTP reads](../src/http/reads.ts), [change log](../src/http/changes.ts), [export](../src/http/transfer.ts) | First window, continuation bound to its read and cut, List resumed after an ID, change log resumed after an ordinal | Revisions, export, List, change log read, interleaved Call | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
+| Segmented import | [Import steps](../src/domain/import-transfer.ts), [kept transfers](../src/adapters/typegraph/import-segments.ts), [HTTP import](../src/http/transfer.ts) | Issued, settled, expired, for each step of one upload | Send a segment, send it again, close the file, expire, restart | [TLA+ model](../specs/ImportTransfer.tla), [transition matrix](../test/unit/import-transfer.test.ts), [HTTP traces](../test/unit/import-transfer-conformance.ts) |
+| Paged reads | [TypeGraph cursors](../src/adapters/typegraph/cursor.ts), [Engine reads](../src/engine/reads.ts), [HTTP reads](../src/http/reads.ts), [change log](../src/http/changes.ts), [export](../src/http/transfer.ts) | First part, continuation bound to its read and cut, change log resumed after an ordinal | Revisions, export, List, follow a page's link, change log read, interleaved Call | [TLA+ model](../specs/Pagination.tla), [HTTP traces](../test/unit/pagination-conformance.ts) |
 | Racing Calls | [Call runner](../src/engine/run-call.ts), [TypeGraph Calls](../src/adapters/typegraph/calls.ts), [Replay records](../src/replay-log.ts) | Pending Calls, durable winner, delivered reply or retryable outcome | Race keyed creates, conflicting keys or guarded updates; drop a reply, roll back, restart, retry | [TLA+ model](../specs/CommitRace.tla), [SQLite race traces](../test/unit/commit-race-conformance.ts) |
 | PGlite data directory lock | [Data directory lock](../src/adapters/typegraph/data-dir-lock.ts), [PGlite store](../src/adapters/typegraph/pglite.ts) | Free, held, stale with a dead holder, reclaim in progress through succession files | Acquire, publish, probe, succeed, verify, evict, tidy, release, crash, restart | [TLA+ model](../specs/DataDirLock.tla), [file-system traces](../test/unit/data-dir-lock-conformance.ts) |
+| Nicia reply claim | [Reply claims](../src/adapters/nicia/replies.ts), [SQLite reply log](../src/adapters/nicia/sqlite-replies.ts) | Free, claimed, settled | Look up, claim, write, settle, release before a write, cut off, ask again | [TLA+ model](../specs/ReplyClaim.tla), [gateway traces](../test/unit/reply-claim-conformance.ts) |
 | Issue claim and closing | [Issue lifecycle](../src/domain/issue-lifecycle.ts), [operations](../src/packages/issue/transitions.ts), [Core edits](../src/packages/issue/writes.ts) | Unassigned, assigned, claimed, lapsed, closed | Claim, heartbeat, release, reclaim, close, reopen, defer, reassign, restore | [Transition matrix and generated runs](../test/unit/issue-lifecycle.test.ts), [operation tests](../test/unit/issue-operations.test.ts) |
 | Control-plane store | [Store lifecycle](../src/domain/store-lifecycle.ts), [Store shell](../src/control-plane/store-shell.ts), [Store object](../src/control-plane/store.ts) | Starting, absent, opening for a start, create, or request, open, failed | Start, create, open, fail to open, request, destroy, evict | [TLA+ model](../specs/StoreLifecycle.tla), [shell traces](../test/unit/store-lifecycle-conformance.ts), [transition matrix](../test/unit/store-lifecycle.test.ts), [workerd store tests](../test/unit/control-plane.test.ts) |
 
@@ -20,8 +22,8 @@ standalone Worker's single scope is not a machine here: it caches one open, and 
 
 ## Resource lifecycle
 
-The model follows Core in BDP `0.2.3-rc.7.0`, pinned at commit
-[`dc7cbc32`](https://github.com/gastownhall/bdp/blob/dc7cbc3238adb678e2677e87ba95629de08aa5bf/specs/src/packages/core/core.lumen.md).
+The model follows Core in BDP `0.2.3-rc.8.1.2`, pinned at commit
+[`d69a6d4e`](https://github.com/gastownhall/bdp/blob/d69a6d4e0e889c91dc8ab1833f101620b5d81f65/specs/src/packages/core/core.lumen.md).
 It uses one versioned scope with permanent IDs, two resource IDs, two distinct live bodies (a tombstone is `0`), and
 one replay key. Every write is a Call: the log records `call-enter`, the write's one effect if it has one, and
 `call-leave` in one transaction, and a keyed Call saves its reply in that transaction too. A retired ID keeps its
@@ -43,19 +45,38 @@ with fixed types; installed descriptors are not written to the change log.
 
 ## Paged reads
 
-The model interleaves up to three writes across three IDs with every paged read. Revisions and export read a cut fixed
-by their first window and continue by a signed cursor that names the read; a continuation that names another read or
-target is refused. List and the change log hold no cut: a caller resumes List after an ID and the change log after an
-ordinal. Its properties: the log frames each Call's revision between its enter and leave events; a cursor is bound to
-its read and target, an export continuation also to its limit, a limit of zero is refused, and a refused read moves no
-cursor; a continuation keeps its cut however many writes land; an export is framed by its opening and closing records
-and counts what it delivered; a current-state export lists resources in the order they were created; and a List walk
-yields current resources in ID order.
+The model interleaves up to three writes across three IDs with every read a scope delivers in parts. Each part reads
+the cut the first part fixed. Revisions and export continue by a signed cursor that their caller sends back with the
+request, so a continuation that names another read or target is refused. List continues by a page's link, which holds
+the whole request and can be followed more than once. The change log is resumed after an ordinal its caller names, and
+one past its head is refused. Its properties: the log frames each Call's revision between its enter and leave events; a
+cursor is bound to its read and target, an export continuation also to its limit, a limit of zero is refused, and a
+refused read moves no cursor; a continuation keeps its cut however many writes land; an export is framed by its
+opening and closing records and counts what it delivered; a current-state export lists resources in the order they
+were created; and a List or a reading of the log holds what the log itself says it should.
 
 The HTTP trace driver continues each window with its actual `next` link, maps returned revision tokens to the change
 log, and observes window contents, link presence, `Cache-Control: no-store` and problem replies. Scripted and
 generated traces interleave Calls with first windows, continuations and change log reads. The negative trace claims a
 change log read carried a link.
+
+## Segmented import
+
+A backup sent over several requests is a chain of steps. The sender's `BDP-Import-Key` addresses the first, and each
+accepted segment settles its step and issues the address of the next. The segments are kept beside the graph they will
+change, and nothing of the file is published until the segment that closes it arrives and the whole imports in one
+transaction. A settled step gives every identical retry the reply it gave first, and refuses different bytes, options or
+metadata. A step left alone for 24 hours expires.
+
+The [model](../specs/ImportTransfer.tla) takes an upload through three steps, each sent with either of two parts or
+the closing one by either of two senders, with a fault before any commit, a restart and an expiry at any point. Its
+invariants: a scope shows none of a file or all of it, in order; the parts of a live transfer are kept; and a transfer
+has one open step. Its action properties: a settled or expired step never changes, a retry is given the reply its step
+holds, and a refusal or fault changes nothing.
+
+The trace driver uploads over HTTP, sends each step again before and after a restart, fails commits, moves the clock
+and records what the scope shows after each reply. Two identical first requests sent at once get one reply. The
+negative trace shows part of a file before it is whole.
 
 ## Racing Calls
 
@@ -145,3 +166,18 @@ refusal, effect, and reply. The phase graph test projects the model's reachable 
 the same phase changes as the transition, apart from eviction, each taken by a spec action its event maps to. The
 workerd tests break a store's graph schema through the harness's SQL access to drive
 the failed phase, its `503`, its recovery once the schema is repaired, and its deletion.
+
+## Nicia reply claim
+
+A Brain commits a write on its own, not in a transaction with the gateway's reply log. So a keyed Call claims its key
+before it can write and settles it with the reply afterwards. Two callers share one key, and either may be cut off at
+any point after its claim. The invariants: at most one write lands; a key is free only while nothing was written; and
+a success is reported only for a write that landed and was settled. A settled key stays settled.
+
+A Call that fails before it sends its write releases the key. One that is cut off after that leaves the key claimed,
+and every later use of it answers `503 temporarily-unavailable` until the log drops the key, because nobody can say
+whether the write landed. The model leaves out refusals, which settle like a success, and that retention.
+
+The trace driver races two gateways that share one SQLite reply log, injects a failure before the write, a lost
+answer or a gateway that dies before it settles, and checks each log transition, each write and each HTTP reply. The
+negative trace claims a second write after a lost answer.

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
+import type { Fault } from "./contracts.ts";
 import { AppError, type FaultReporter, reportToConsole } from "./errors.ts";
 import { withReplyHeaders } from "./http/cors.ts";
 import { refusal, serverFailure } from "./http/responses.ts";
@@ -38,16 +39,26 @@ function toHeaders(incoming: IncomingMessage): Headers {
   return headers;
 }
 
-// An origin-form target with no fragment, backslash, or dot segment, so the
-// handler routes exactly the path the client sent.
-function isOriginFormTarget(target: string): boolean {
+// Why a request target cannot be served. One that is not in origin form, or
+// that a URL parser would rewrite, never reaches the handler, so the handler
+// routes exactly the path the client sent.
+function targetFault(target: string): Fault | undefined {
+  if (!target.startsWith("/") || target.includes("#"))
+    return {
+      code: "malformed-request",
+      detail: "Expected an origin-form request target",
+    };
+  const [path = ""] = target.split("?");
   return (
-    target.startsWith("/") &&
-    !target.startsWith("//") &&
-    !target.includes("\\") &&
-    !target.includes("#") &&
-    !/(?:^|\/)(?:\.|%2e){1,2}(?=\/|\?|$)/i.test(target.split("?")[0] ?? "")
-  );
+      path.startsWith("//") ||
+        path.includes("\\") ||
+        /\/(?:\.|%2e){1,2}(?=\/|$)/iu.test(path)
+    ) ?
+      {
+        code: "invalid-parameter",
+        detail: "The path has an empty or dot segment or a backslash",
+      }
+    : undefined;
 }
 
 async function forward(
@@ -117,12 +128,9 @@ async function answer(
   const { incoming, outgoing, reportFault } = options;
   const headers = toHeaders(incoming);
   const target = incoming.url ?? "";
-  if (!isOriginFormTarget(target)) {
-    const refused = refusal({
-      code: "malformed-request",
-      detail: "Invalid HTTP request target",
-    });
-    await send(outgoing, transportReply(refused), incoming.method);
+  const fault = targetFault(target);
+  if (fault !== undefined) {
+    await send(outgoing, transportReply(refusal(fault)), incoming.method);
     return;
   }
   try {

@@ -3,11 +3,10 @@ import {
   type ComputedView,
   isComputed,
   openView,
-  type Origin,
+  type Origins,
   withComputed,
 } from "../domain/computed.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
-import { withLinkSources } from "../domain/references.ts";
 import { AppError } from "../errors.ts";
 import { ok, type Result } from "../result.ts";
 
@@ -20,7 +19,7 @@ export type TypeKeys = ReadonlySet<string>;
 export type SnapshotReader = Readonly<{
   // Every current resource, or at least those of the named types.
   live: (types?: TypeKeys) => Promise<ReadonlyArray<LiveResource>>;
-  origins: () => Promise<ReadonlyMap<string, Origin>>;
+  origins: () => Promise<Origins>;
 }>;
 
 export type Presenter = <R extends Resource>(
@@ -50,7 +49,7 @@ export const presenterOf =
   async (resource) =>
     isComputed(catalog, resource) ?
       withComputed(await viewer(), resource)
-    : ok(withLinkSources(catalog, resource));
+    : ok(resource);
 
 // A resource of a store whose graph was checked when it was written, where
 // nothing a computed property needs can be missing.

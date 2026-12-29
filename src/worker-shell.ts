@@ -1,28 +1,22 @@
 import { AppError, type FaultReport, reportToConsole } from "./errors.ts";
-import { withReplyHeaders } from "./http/cors.ts";
+import { preflight, withReplyHeaders } from "./http/cors.ts";
 import { serverFailure } from "./http/responses.ts";
 
-// What both Workers do outside the BDP handler: answer the replies they make
-// themselves the way the handler answers its own.
-
-// A reply a Worker makes itself carries the headers the handler puts on its own.
-export function workerReply(response: Response): Response {
-  withReplyHeaders(response.headers);
-  return response;
-}
+// What both Workers do outside the BDP handler.
 
 // A fault is reported and answered like the handler's own: a 500 problem
 // without detail.
 export function faultReply(report: FaultReport): Response {
   reportToConsole(report);
-  return workerReply(serverFailure(report.error));
+  return serverFailure(report.error);
 }
 
-// Cloudflare compresses a reply the client accepts compressed, weakens its ETag
-// and buffers an event stream. `no-transform` keeps the reply as the handler
-// wrote it.
-function untransformed(response: Response): Response {
+// Every reply carries the headers the handler puts on its own. Cloudflare
+// compresses a reply the client accepts compressed, weakens its ETag and buffers
+// an event stream. `no-transform` keeps the reply as it was written.
+function sent(response: Response): Response {
   const reply = new Response(response.body, response);
+  withReplyHeaders(reply.headers);
   reply.headers.append("cache-control", "no-transform");
   return reply;
 }
@@ -57,18 +51,20 @@ function holdBody(request: Request): HeldBody {
   return { served: new Request(request, { body }), finish };
 }
 
-// A Worker's fetch handler: every reply leaves untransformed, after the request
-// body has been read, and a fault escaping `serve` is answered as one.
+// A Worker's fetch handler. Preflights carry no credentials and wait on nothing,
+// so they are answered here. Every other reply leaves after the request body has
+// been read, and a fault escaping `serve` is answered as one.
 export async function serveWorker(
   request: Request,
   serve: (served: Request) => Promise<Response>,
 ): Promise<Response> {
+  if (request.method === "OPTIONS") return sent(preflight());
   const { served, finish } = holdBody(request);
   try {
     const response = await serve(served);
     await finish();
-    return untransformed(response);
+    return sent(response);
   } catch (error) {
-    return untransformed(faultReply({ error, cause: crypto.randomUUID() }));
+    return sent(faultReply({ error, cause: crypto.randomUUID() }));
   }
 }

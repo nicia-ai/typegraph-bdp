@@ -22,10 +22,10 @@ import { storageEngines, success } from "./storage-engines.ts";
 const importing = (
   { store }: Scope,
   records: ReadonlyArray<Resource>,
-  options: Partial<ImportRequest> = {},
+  options: Partial<Pick<ImportRequest, "conflict" | "dryRun">> = {},
 ) =>
   store.import({
-    history: false,
+    mode: "current",
     conflict: "fail",
     dryRun: false,
     records,
@@ -41,8 +41,9 @@ describe.each(storageEngines)("restoring current state in $name", (engine) => {
         await source.create("Task", "t", issue("T"));
         await source.value("issue/claimIssue", { issue: ref("t") }, ADA);
         const records = await exported(source.store, false);
-        const restore = async (options: Partial<ImportRequest> = {}) =>
-          success(await importing(target, records, options));
+        const restore = async (
+          options: Partial<Pick<ImportRequest, "conflict" | "dryRun">> = {},
+        ) => success(await importing(target, records, options));
         for (const dryRun of [true, false])
           expect(await restore({ dryRun })).toMatchObject({ created: 1 });
         const restored = await target.body("t");
@@ -110,7 +111,7 @@ describe.each(storageEngines)("restoring current state in $name", (engine) => {
         do {
           const segment = success(
             await source.store.export({
-              history: false,
+              mode: "current",
               limit: 1,
               ...(after === undefined ? {} : { after }),
             }),

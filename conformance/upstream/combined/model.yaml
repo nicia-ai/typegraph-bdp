@@ -1,6 +1,6 @@
 package: model
 version: 0.2.3
-authority: urn:bdp:rc7:707d5c5a98c64a42d2fb2d16c2e81813b89c0c8afc91e399f4ebed9afaaf11ab:model
+authority: urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:model
 beadSchemas:
   LocalName:
     $metadata:
@@ -8,10 +8,24 @@ beadSchemas:
         pattern: ^[A-Za-z][A-Za-z0-9_-]*$
     pattern: ^[A-Za-z][A-Za-z0-9_-]*$
     type: string
-  TypeRef:
+  NameSegment:
+    $metadata:
+      jsonschema:
+        pattern: ^([^./@-]|[^./@][^/@]|[.][^./@]|[^/@]{3,})$
+    pattern: ^([^./@-]|[^./@][^/@]|[.][^./@]|[^/@]{3,})$
+    type: string
+  MemberId:
     properties:
       authority:
         type: Authority
+      memberName:
+        type: PathString
+  TypeTest:
+    properties:
+      authority:
+        anyOf:
+        - type: Authority
+        - type: 'null'
         optional: true
       type:
         type: PathString
@@ -75,11 +89,14 @@ beadSchemas:
             items:
               properties:
                 name:
-                  type: string
+                  type: NameSegment
                 type:
                   type: BeadSchema
                 required:
                   type: bool
+                default:
+                  type: any
+                  optional: true
                 access:
                   anyOf:
                   - const: computed
@@ -94,20 +111,20 @@ beadSchemas:
           open:
             type: bool
           title:
-            type: LocalName
+            type: NameSegment
             optional: true
           body:
-            type: LocalName
+            type: NameSegment
             optional: true
           show:
             type: array
             items:
-              type: LocalName
+              type: NameSegment
             optional: true
           list:
             type: array
             items:
-              type: LocalName
+              type: NameSegment
             optional: true
       d-u:
         properties:
@@ -159,15 +176,28 @@ beadSchemas:
             items:
               type: LocalName
             optional: true
+      type-ref:
+        properties:
+          id:
+            type: MemberId
+          arguments:
+            type: array
+            items:
+              type: BeadSchema
+            optional: true
+      rep:
+        properties:
+          body:
+            type: BeadSchema
       ref:
         properties:
           to:
-            type: TypeRef
+            type: MemberId
             optional: true
       link:
         properties:
           relationship:
-            type: TypeRef
+            type: MemberId
           compact:
             type: bool
       json-type:
@@ -289,6 +319,7 @@ beadSchemas:
     - const: jsonl
     - const: sse
     - const: markdown
+    - const: page
   LocalNode:
     typeParameters:
       E: {}
@@ -312,7 +343,7 @@ beadSchemas:
       isType:
         properties:
           type:
-            type: TypeRef
+            type: TypeTest
           match:
             anyOf:
             - const: exact
@@ -377,25 +408,38 @@ beadSchemas:
 beadTypes:
   Bead:
     properties: {}
-  BeadType:
+  Type:
     refines: PackageMember
     properties:
       refines:
-        type: TypeRef
-        optional: true
-      abstract:
-        type: bool
+        type: BeadSchema
         optional: true
       bodySchema:
         type: BeadSchema
+  GraphType:
+    refines: Type
+    properties:
+      abstract:
+        type: bool
+        optional: true
       supertypes:
         type: array
         items:
-          type: TypeRef
+          type: MemberId
         access: computed
+    abstract: true
+  BeadType:
+    refines: GraphType
+    properties: {}
+  RelationshipType:
+    refines: GraphType
+    properties: {}
   PackageMember:
     refines: Bead
     properties:
+      definition:
+        type: ResourceRef
+        optional: true
       packageAuthority:
         type: Authority
         optional: true
@@ -419,9 +463,6 @@ beadTypes:
             type: any
         - type: 'null'
         optional: true
-      pure:
-        type: bool
-        optional: true
       safe:
         type: bool
         optional: true
@@ -434,9 +475,18 @@ beadTypes:
       atomic:
         type: bool
         optional: true
+  PackageDefinition:
+    refines: Bead
+    properties:
+      packageAuthority:
+        type: Authority
+      document:
+        type: Markdown
   Package:
     refines: Bead
     properties:
+      definition:
+        type: ResourceRef
       name:
         type: LocalName
       version:

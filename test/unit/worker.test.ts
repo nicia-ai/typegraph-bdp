@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { resourceSchema } from "../../src/contracts.ts";
+import {
+  LIMITS,
+  PROTOCOL_VERSION,
+  resourceSchema,
+} from "../../src/contracts.ts";
 import { replySchema } from "../../src/contracts/calls.ts";
 import { changeEventSchema } from "../../src/contracts/transfer.ts";
 import { requireDefined } from "../../src/result.ts";
-import { bodyOf, expectProblem, linesOf } from "./http-fixture.ts";
+import {
+  bodyOf,
+  expectProblem,
+  JSON_TYPE,
+  JSONL_TYPE,
+  linesOf,
+} from "./http-fixture.ts";
 import {
   CREATE_PATH,
   createNote,
@@ -49,9 +59,8 @@ describe("standalone Worker", () => {
       // The descriptor answers without credentials, and names how to bring one.
       const root = await anonymous(SERVICE_URL, JSON_ACCEPT);
       expect(await root.json()).toMatchObject({
-        version: "0.2.3-rc.7.0",
+        version: PROTOCOL_VERSION,
         authentication: { methods: [{ scheme: "Bearer", flow: "manual" }] },
-        links: { serviceMeta: `${SERVICE_URL}-/capabilities` },
       });
       expect((await send("-/capabilities")).status).toBe(200);
     });
@@ -88,10 +97,10 @@ describe("standalone Worker", () => {
         kind: "success",
         value: { id: { id } },
       });
-      const head = requireDefined(
+      const { epoch, ordinal: head } = requireDefined(
         (await linesOf(await send("-/changes"), changeEventSchema)).at(-1),
         "The create left no change",
-      ).ordinal;
+      );
 
       await runtime
         .getWorker()
@@ -136,7 +145,7 @@ describe("standalone Worker", () => {
         original: true,
       });
       const resumed = await linesOf(
-        await send(`-/changes?after=${String(head)}`),
+        await send(`-/changes?epoch=${epoch}&after=${String(head)}`),
         changeEventSchema,
       );
       expect(resumed.map(({ kind }) => kind)).toStrictEqual([
@@ -155,6 +164,34 @@ describe("standalone Worker", () => {
       }),
     );
     const anonymous = nodeFetch(runtime.fetch);
+
+    it("takes a record as large as its rows allow and refuses a larger one", async () => {
+      const source = async (id: string, text: string) => {
+        const file = await anonymous(`${SERVICE_URL}-/export`);
+        const [opening = ""] = (await file.text()).split("\n");
+        return anonymous(`${SERVICE_URL}-/import?conflict=skip`, {
+          method: "POST",
+          headers: {
+            "content-type": JSONL_TYPE,
+            accept: JSON_TYPE,
+          },
+          body: [
+            opening,
+            JSON.stringify({ id: { id }, type: "note", body: { text } }),
+            JSON.stringify({ kind: "export-end", count: 1 }),
+          ]
+            .map((line) => `${line}\n`)
+            .join(""),
+        });
+      };
+      const fits = LIMITS.recordBytes - 1000;
+      const quoted = await source("quoted", '"'.repeat(fits / 4));
+      expect(await quoted.json()).toMatchObject({ imported: 1, skipped: 0 });
+      const whole = await source("whole", "x".repeat(fits));
+      expect(await whole.json()).toMatchObject({ imported: 1, skipped: 0 });
+      const larger = await source("larger", "x".repeat(LIMITS.recordBytes));
+      expect(await larger.json()).toMatchObject({ imported: 0, skipped: 1 });
+    });
 
     it("serves its scope to any client", async () => {
       const created = await anonymous(

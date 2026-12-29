@@ -146,7 +146,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
         });
         for (const id of ["waiting", "parent"])
           expect(await merge(id, edit)).toMatchObject({
-            problem: { code: "validation-failed" },
+            problem: { code: "referential-integrity" },
           });
       }
       // Blocked only through its parent, it can still close.
@@ -224,7 +224,7 @@ describe.each(storageEngines)("issue operations in $name", (engine) => {
       const imported = async (id: string, state: Members) =>
         success(
           await store.import({
-            history: false,
+            mode: "current",
             conflict: "fail",
             dryRun: false,
             records: [

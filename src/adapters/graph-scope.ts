@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import { type Fault, LIMITS } from "../contracts.ts";
 import type { ImportReport } from "../contracts/transfer.ts";
-import { compareCodePoints } from "../domain/compare.ts";
+import { surveyed } from "../domain/data-transfer.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
 import type { PackageExtension } from "../domain/packages/extension.ts";
 import { refinementProblem } from "../domain/packages/refinement.ts";
-import { typeKey } from "../domain/packages/relationships.ts";
+import { typeKey } from "../domain/packages/schemas.ts";
 import { byId } from "../domain/sort.ts";
 import type { HostPackage, TypeWrites } from "../engine/implementation.ts";
 import { type Pass, planImport } from "../engine/import.ts";
@@ -15,6 +15,7 @@ import {
   install,
   type Installation,
   type Offer,
+  servedAt,
 } from "../engine/installation.ts";
 import {
   callEngineOf,
@@ -50,10 +51,11 @@ import {
 import {
   type Layout,
   layoutOf,
-  listAfter,
+  listFirst,
   readerOf,
   readRecord,
 } from "./graph-scope/reader.ts";
+import { idOf } from "./graph-scope/records.ts";
 import { transactionsOf } from "./graph-scope/transactions.ts";
 import { storeIn } from "./graph-scope/writer.ts";
 
@@ -93,14 +95,26 @@ const capabilitiesOf = (access: GraphScopeOptions["access"]) => ({
     revisionModel: "unversioned",
     // A graph may delete a record and create another under its key.
     idModel: "reusable",
+    provenance: false,
+    adHoc: false,
   },
-  basis: {
-    show: {},
-    list: { maxLimit: LIMITS.pageMaximum },
+  intrinsics: {
+    show: { expand: true },
+    list: {},
     types: {},
     operations: {},
-    export: { history: false },
-    ...(access === "write" ? { import: { history: false, atomic: true } } : {}),
+    export: { history: false, dataOnly: true },
+    ...(access === "write" ?
+      {
+        import: {
+          history: false,
+          dataOnly: true,
+          atomic: true,
+          maxRecords: LIMITS.importRecords,
+          maxBytes: LIMITS.importBodyBytes,
+        },
+      }
+    : {}),
     call: {},
   },
 });
@@ -123,13 +137,15 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
     ).value;
   const model = (tx: GraphTransaction): CallTransaction["model"] => ({
     revisionModel: "unversioned",
+    adHoc: false,
+    aliases: false,
     store: storeIn(tx, {
       layout,
       exposure,
       edgeKinds: Object.keys(store.graph.edges),
     }),
     prefixFor: ({ type, authority: named }) =>
-      named === authority ? type : undefined,
+      named === authority ? idOf(type, "") : undefined,
   });
   const scope = {
     installation,
@@ -152,7 +168,6 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
     catalog,
     descriptors,
     capabilities: capabilitiesOf(access),
-    revisionModel: "unversioned",
     async get({ id }) {
       const found =
         descriptors.find((item) => item.id.id === id) ??
@@ -161,17 +176,18 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
           err({ code: "resource-not-found" })
         : ok(found);
     },
-    async list({ after = "", limit }) {
-      const found = await read((tx) => listAfter(tx, layout, { after, limit }));
-      return [
-        ...found,
-        ...descriptors.filter(({ id }) => compareCodePoints(id.id, after) > 0),
-      ]
-        .toSorted(byId)
-        .slice(0, limit);
+    async list({ at, includeSystem, limit }) {
+      // No moment of a graph can be read twice, so none was ever named.
+      if (at !== undefined) return err({ code: "cursor-expired" });
+      const found = await read((tx) => listFirst(tx, layout, limit));
+      return ok({
+        items: [...found, ...(includeSystem ? descriptors : [])]
+          .toSorted(byId)
+          .slice(0, limit),
+      });
     },
     call: callEngineOf(scope),
-    export: (request) => exportGraph({ read, layout }, request),
+    export: (request) => exportGraph({ read, layout, catalog }, request),
     ...(access === "write" ?
       { import: (request) => importInto({ ...scope, exposure }, request) }
     : {}),
@@ -218,7 +234,7 @@ function installGraph(
     packages.map(({ distribution }) => bindAuthority(distribution).authority),
   );
   const homeless = [...installation.catalog.types.values()].find(
-    ({ type, abstract }) => !abstract && hosted.has(type.authority ?? ""),
+    ({ type, abstract }) => !abstract && hosted.has(type.authority),
   );
   if (homeless !== undefined)
     throw new ValidationError(
@@ -246,7 +262,8 @@ function refinementsOf(
     nodes.flatMap(({ kind, parent }) =>
       (
         parent === undefined ||
-        refinementProblem(schemaOf(kind), schemaOf(parent)) !== undefined
+        refinementProblem(catalog.schemas, schemaOf(kind), schemaOf(parent)) !==
+          undefined
       ) ?
         []
       : [[kind, parent] as const],
@@ -260,12 +277,13 @@ async function exportGraph(
   scope: Readonly<{
     read: <T>(run: (tx: GraphTransaction) => Promise<T>) => Promise<T>;
     layout: Layout;
+    catalog: Catalog;
   }>,
-  { history, limit, after }: ExportRequest,
+  { mode, home, limit, after }: ExportRequest,
 ): Promise<Result<ExportSegment, Fault>> {
-  if (history)
+  if (mode === "history")
     return err({
-      code: "invalid-parameter",
+      code: "capability-not-supported",
       detail: "This scope keeps no history to export",
     });
   if (limit !== undefined || after !== undefined)
@@ -274,12 +292,25 @@ async function exportGraph(
       detail: "This scope exports one complete file, not segments",
     });
   const resources = await scope.read((tx) => readerOf(tx, scope.layout).live());
+  const requirements =
+    mode === "data-only" ?
+      surveyed(scope.catalog, {
+        records: resources,
+        names: home === undefined ? [] : [home],
+      })
+    : ok(undefined);
+  if (!requirements.ok) return requirements;
   async function* records() {
     yield resources;
     await Promise.resolve();
   }
   return ok({
-    opening: { cursor: randomUUID() },
+    opening: {
+      cursor: randomUUID(),
+      ...(requirements.value === undefined ?
+        {}
+      : { requirements: requirements.value }),
+    },
     records: records(),
     closing: () => ({ count: resources.length }),
   });
@@ -297,9 +328,10 @@ async function importInto(
   }>,
   request: ImportRequest,
 ): Promise<Result<ImportReport, Fault>> {
-  const { installation, hooks, transact, exposure } = scope;
+  const { hooks, transact, exposure } = scope;
+  const installation = servedAt(scope.installation, request.home);
   const { clock, mint } = hooks;
-  if (request.history)
+  if (request.mode === "history")
     return err({
       code: "capability-not-supported",
       detail: "This scope keeps no history to restore",
@@ -307,6 +339,7 @@ async function importInto(
   const edges = new Set(exposure.edges.map(({ kind }) => kind));
   const planned = await planImport(
     {
+      catalog: installation.catalog,
       rank: ({ type }) => (edges.has(type) ? 1 : 0),
       attempt: async (run) => {
         const { pass } = await transact("read_write", async (tx) => {

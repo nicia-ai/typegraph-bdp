@@ -1,4 +1,4 @@
-// A read-only probe of a live BDP 0.2.3 (RC7) scope over HTTP. It writes
+// A read-only probe of a live BDP 0.2.3 (RC8.1.2) scope over HTTP. It writes
 // nothing, so it is safe against any deployment. The shared conformance suite
 // is the evidence; this checks a deployed scope agrees with it.
 import assert from "node:assert/strict";
@@ -133,18 +133,23 @@ export async function probeBdpCore({
   await run("discovery", async () => {
     const descriptor = success(await request("", asJson));
     assert.equal(descriptor.version, PROTOCOL_VERSION);
-    assert.equal(descriptor.links?.serviceMeta, `${base}-/capabilities`);
+    assert.equal(descriptor.links, undefined, "the descriptor holds links");
     const overview = success(
       await request("", { Accept: MARKDOWN_TYPE }),
       MARKDOWN_TYPE,
     );
     assert.ok(
-      overview.includes(`(${base}-/capabilities)`),
-      "the overview does not link the capabilities",
+      overview.startsWith("---\n"),
+      "the overview does not begin with its front matter",
+    );
+    problem(
+      await request("", { ...asJson, "BDP-Version": "0.0.0" }),
+      406,
+      "unsupported-version",
     );
   });
 
-  let basis;
+  let intrinsics;
   await run("capabilities", async () => {
     const capabilities = success(await request("-/capabilities", asJson));
     const { scope } = capabilities;
@@ -153,12 +158,12 @@ export async function probeBdpCore({
       scope.revisionModel !== "versioned" || scope.idModel === "permanent",
       "versioned scopes require permanent IDs",
     );
-    for (const required of ["show", "types", "operations"])
+    for (const required of ["show", "list", "types", "operations"])
       assert.ok(
-        object(capabilities.basis?.[required]),
-        `missing basis ${required}`,
+        object(capabilities.intrinsics?.[required]),
+        `missing intrinsics ${required}`,
       );
-    basis = capabilities.basis;
+    intrinsics = capabilities.intrinsics;
   });
 
   await run("indexes", async () => {
@@ -213,37 +218,30 @@ export async function probeBdpCore({
     );
   });
 
-  if (basis === undefined) {
-    skip("list", "capability admission failed");
-  } else if (basis.list === undefined) {
-    await run("unoffered-list", async () => {
-      problem(await request("-/list"), 501, "capability-not-supported");
-    });
-  } else {
-    await run("list", async () => {
-      const first = success(await request("-/list?limit=1", asJson));
-      assert.ok(
-        Array.isArray(first) && first.length <= 1,
-        "List ignored limit",
-      );
-      const [only] = first;
-      if (only !== undefined) {
-        const after = success(
-          await request(
-            `-/list?limit=1&after=${encodeURIComponent(only.id.id)}`,
-            asJson,
-          ),
-        );
-        assert.ok(
-          after.every(({ id }) => id.id > only.id.id),
-          "List repeated or reordered after an ID",
-        );
-      }
-      problem(await request("-/list?limit=0"), 400, "invalid-parameter");
-    });
-  }
+  await run("list", async () => {
+    const first = success(await request("-/list?limit=1", asJson));
+    assert.ok(Array.isArray(first) && first.length <= 1, "List ignored limit");
+    const system = success(
+      await request("-/list?limit=1&includeSystem=true", asJson),
+    );
+    assert.equal(system.length, 1, "List held no system resource");
+    for (const query of ["limit=-1", "after=x", "pageSize=1"])
+      problem(await request(`-/list?${query}`), 400, "invalid-parameter");
+  });
 
-  if (basis?.revisions !== undefined && fixturePath !== undefined) {
+  await run("pages", async () => {
+    const page = success(
+      await request("-/types?bdp-format=page&bdp-page-size=1"),
+    );
+    assert.ok(
+      Array.isArray(page.items) && page.items.length === 1,
+      "a page ignored its size",
+    );
+    const next = new URL(page.next, base);
+    success(await request(next));
+  });
+
+  if (intrinsics?.revisions !== undefined && fixturePath !== undefined) {
     await run("revisions", async () => {
       const reply = await request(`${fixturePath}/-/revisions?limit=1`, asJson);
       const page = success(reply);
@@ -257,7 +255,7 @@ export async function probeBdpCore({
     skip("revisions", "requires offered revisions and a readable fixture path");
   }
 
-  if (basis?.changes === undefined) {
+  if (intrinsics?.changes === undefined) {
     skip("changes", "requires an offered change log");
   } else {
     await run("changes", async () => {
@@ -268,6 +266,12 @@ export async function probeBdpCore({
           Number.isSafeInteger(event.ordinal) && event.ordinal > 0,
           "a change event needs a positive ordinal",
         );
+      problem(await request("-/changes?after=1"), 400, "invalid-parameter");
+      problem(
+        await request("-/changes?epoch=bdp-core-probe&after=1"),
+        410,
+        "cursor-expired",
+      );
       problem(await request("-/changes?limit=0"), 400, "invalid-parameter");
       problem(
         await request("-/changes", { Accept: "text/plain" }),

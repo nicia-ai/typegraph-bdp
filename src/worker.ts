@@ -5,12 +5,11 @@ import { openDurableScope } from "./durable-scope.ts";
 import { reportToConsole } from "./errors.ts";
 import type { Access } from "./http/authentication.ts";
 import { bearerTokenSchema, digestBearer } from "./http/bearer.ts";
-import { preflight } from "./http/cors.ts";
 import { scopeUrlSchema } from "./http/discovery.ts";
 import type { BdpHandler } from "./http/handler.ts";
 import { unavailable } from "./http/responses.ts";
 import { parseSettings } from "./parsing.ts";
-import { serveWorker, workerReply } from "./worker-shell.ts";
+import { serveWorker } from "./worker-shell.ts";
 
 // The one Durable Object that holds this deployment's scope.
 const SCOPE_OBJECT_NAME = "scope";
@@ -55,7 +54,7 @@ const scopeSettingsSchema = z
 // The deployment's single scope, served at BDP_SERVICE_URL. Settings it cannot
 // honor are a fault, answered 500 on every request. A scope that fails to open
 // is reported, answered 503 to every request awaiting that open, and opened
-// again by the next request; a preflight never waits on the scope.
+// again by the next request.
 export class BdpScope extends DurableObject<Env> {
   #handler: Promise<BdpHandler | undefined> | undefined;
 
@@ -71,10 +70,9 @@ export class BdpScope extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    if (request.method === "OPTIONS") return workerReply(preflight());
     this.#handler ??= this.#open(crypto.randomUUID());
     const handle = await this.#handler;
-    return handle === undefined ? workerReply(unavailable()) : handle(request);
+    return handle === undefined ? unavailable() : handle(request);
   }
 }
 

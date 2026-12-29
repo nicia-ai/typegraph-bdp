@@ -2,13 +2,20 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import type { Fault, LiveResource, Metadata } from "../contracts.ts";
+import type {
+  Fault,
+  JsonValue,
+  LiveResource,
+  Metadata,
+  ResourceRef,
+} from "../contracts.ts";
 import type { CallRequest } from "../contracts/calls.ts";
 import {
   type BeadSchema,
   beadSchemaSchema,
   TRANSFER_FORMATS,
 } from "../contracts/model.ts";
+import { invalid } from "../domain/fault.ts";
 import { canonicalJson, toJson } from "../domain/json.ts";
 import { CORE, MODEL, STDLIB } from "../domain/packages/authorities.ts";
 import { type Catalog } from "../domain/packages/catalog.ts";
@@ -17,9 +24,9 @@ import {
   type WriteAction,
 } from "../domain/packages/descriptors.ts";
 import type { InstalledOperation } from "../domain/packages/operations.ts";
-import { typeKey } from "../domain/packages/relationships.ts";
+import { typeKey } from "../domain/packages/schemas.ts";
 import { valueProblem } from "../domain/packages/value.ts";
-import { relationshipSchemas } from "../domain/references.ts";
+import { localized } from "../domain/references.ts";
 import { AppError } from "../errors.ts";
 import { err, ok, requireDefined, type Result } from "../result.ts";
 import { planDelete } from "./core-delete.ts";
@@ -64,19 +71,10 @@ export function contractOf(operation: InstalledOperation): CallContract {
   };
 }
 
-const invalid = (
-  detail: string,
-  stdlibReason?: Fault["stdlibReason"],
-): Result<never, Fault> =>
-  err({
-    code: "invalid-parameter",
-    detail,
-    ...(stdlibReason === undefined ? {} : { stdlibReason }),
-  });
-
-// Matches arguments with parameters by name, fills declared defaults and
-// checks every value against its declared type.
-function bindArguments(
+// Matches arguments with parameters by name, fills declared defaults, checks
+// every value against its declared type and spells references to this scope one
+// way.
+export function bindArguments(
   input: Readonly<{
     catalog: Catalog;
     operation: InstalledOperation;
@@ -103,7 +101,7 @@ function bindArguments(
     const problem = valueProblem({
       schema: type,
       value,
-      relationships: relationshipSchemas(catalog),
+      schemas: catalog.schemas,
       at: name,
     });
     if (problem !== undefined)
@@ -114,15 +112,29 @@ function bindArguments(
         : undefined,
       );
   }
-  return ok(bound);
+  return ok(
+    Object.fromEntries(
+      parameters.flatMap(({ name, type }) => {
+        const value = Object.hasOwn(bound, name) ? bound[name] : undefined;
+        return value === undefined ?
+            []
+          : [[name, localized(catalog, type, value)] as const];
+      }),
+    ),
+  );
 }
 
-// What two uses of one key must share: everything the caller sent but the key,
-// before any default is applied.
+// What two uses of one key must share: everything the caller sent but the key
+// and how it wants the reply delivered, before any default is applied.
 export function fingerprintOf(
   input: Readonly<{ operation: string; request: CallRequest }>,
 ): string {
-  const { idempotencyKey: _key, metadata = {}, ...rest } = input.request;
+  const {
+    idempotencyKey: _key,
+    outputFormat: _format,
+    metadata = {},
+    ...rest
+  } = input.request;
   return createHash("sha256")
     .update(
       canonicalJson(
@@ -135,6 +147,8 @@ export function fingerprintOf(
 export type PreparedCall = Readonly<{
   operation: InstalledOperation;
   arguments: Metadata;
+  // The resource to find before dispatch.
+  target: ResourceRef | undefined;
   run: Run;
 }>;
 
@@ -155,12 +169,18 @@ export function prepareCall(
       refusedGuard(installation.revisionModel, bound.value)
     );
   if (refused !== undefined) return err(refused);
-  const run = requireDefined(
+  const implementation = requireDefined(
     implementations.get(operation.id),
     `${operation.id} has no implementation`,
-  ).prepare({ arguments: bound.value, catalog });
+  );
+  const run = implementation.prepare({ arguments: bound.value, catalog });
   return run.ok ?
-      ok({ operation, arguments: bound.value, run: run.value })
+      ok({
+        operation,
+        arguments: bound.value,
+        target: implementation.target?.(bound.value),
+        run: run.value,
+      })
     : run;
 }
 
@@ -216,7 +236,7 @@ function checkSettled(
         schema,
         value,
         from: "service",
-        relationships: relationshipSchemas(catalog),
+        schemas: catalog.schemas,
       })
     );
   if (problem !== undefined)
@@ -251,6 +271,15 @@ const UNREGISTERED = faulted({
   detail: "Only a registered write can proceed to Core's",
 });
 
+const UNREVIEWED = faulted({
+  code: "capability-not-supported",
+  detail: "Nobody reviews changes to this scope",
+});
+const UNCHANGED = faulted({
+  code: "validation-failed",
+  detail: "This write changes nothing, so there is nothing to propose",
+});
+
 function contextOf(
   session: Session,
   running: Readonly<{ authority: string | undefined; plan?: PlannedWrite }>,
@@ -269,8 +298,11 @@ function contextOf(
         shown.push(await presentCurrent(workspace.present, resource));
       return shown;
     },
-    read: async (id) => {
-      const resource = await workspace.head(id);
+    read: async (id, rev) => {
+      const resource =
+        rev === undefined ?
+          await workspace.head(id)
+        : await workspace.revision(id, rev);
       return resource === undefined ? undefined : (
           presentCurrent(workspace.present, resource)
         );
@@ -279,6 +311,7 @@ function contextOf(
     create: (args) => runWrite(session, { action: "create", args }),
     update: (args) => runWrite(session, { action: "update", args }),
     delete: (args) => runWrite(session, { action: "delete", args }),
+    propose: (action, args) => proposeWrite(session, { action, args }),
     maintain: (args, recorded) =>
       maintain(workspace, { args, authority, recorded }),
     planned:
@@ -330,6 +363,35 @@ async function maintain(
       "An operation may maintain only live resources of its own package's types",
     );
   return settle(await proceed(args, { author: "owner", recorded }));
+}
+
+// Runs a write up to the change it would make. The refusal that stands in for
+// that change ends the write, so nothing here is ever staged.
+async function proposeWrite(
+  { installation, workspace }: Session,
+  input: Readonly<{ action: WriteAction; args: Metadata }>,
+): Promise<Settlement> {
+  const { propose } = workspace.model;
+  if (propose === undefined) return UNREVIEWED;
+  const waiting: JsonValue[] = [];
+  const settlement = await runWrite(
+    {
+      installation,
+      workspace: {
+        ...workspace,
+        stage: async (resource) => {
+          const proposed = await propose(resource);
+          if (!proposed.ok) return proposed;
+          waiting.push(proposed.value);
+          return err({ code: "forbidden", detail: "Proposed, not made" });
+        },
+      },
+    },
+    input,
+  );
+  const [proposed] = waiting;
+  if (proposed !== undefined) return { kind: "success", value: proposed };
+  return settlement.kind === "success" ? UNCHANGED : settlement;
 }
 
 // Plans a write and hands it to the operation its resulting type registers.

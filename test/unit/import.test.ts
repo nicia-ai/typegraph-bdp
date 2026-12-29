@@ -12,7 +12,7 @@ import {
 } from "./core-calls.ts";
 import { trackerPackage } from "./host-package.ts";
 import {
-  fullPage,
+  everyResource,
   storageEngines,
   success,
   withStore,
@@ -30,14 +30,14 @@ const load = async (
   store: TypeGraphStore,
   records: ReadonlyArray<Resource>,
   options: Readonly<{
-    history?: boolean;
+    mode?: "current" | "history";
     conflict?: Policy;
     dryRun?: boolean;
   }> = {},
 ) =>
   success(
     await store.import({
-      history: false,
+      mode: "current",
       conflict: "fail",
       dryRun: false,
       records,
@@ -78,7 +78,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
         });
         const records = await exported(source, true);
         expect(records).toHaveLength(4);
-        expect(await load(target, records, { history: true })).toStrictEqual({
+        expect(await load(target, records, { mode: "history" })).toStrictEqual({
           imported: 4,
           skipped: 0,
           conflicts: [],
@@ -95,7 +95,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
           "created",
         ]);
         // A second import finds everything in place and commits nothing.
-        await load(target, records, { history: true });
+        await load(target, records, { mode: "history" });
         expect(await wholeLog(target)).toHaveLength(kinds.length);
       }),
     );
@@ -112,7 +112,14 @@ describe.each(storageEngines)("importing into $name", (engine) => {
       const expected = {
         imported: 3,
         skipped: 0,
-        conflicts: [],
+        // What a replacement overwrites is still reported.
+        conflicts: [
+          {
+            ordinal: 2,
+            id: { id: "other" },
+            reason: "The identity holds different state here",
+          },
+        ],
         created: 1,
         updated: 1,
         unchanged: 1,
@@ -218,7 +225,7 @@ describe.each(storageEngines)("importing into $name", (engine) => {
       ])
         expect(
           await store.import({
-            history: true,
+            mode: "history",
             conflict: "fail",
             dryRun: false,
             records,
@@ -232,14 +239,12 @@ describe.each(storageEngines)("importing into $name", (engine) => {
           record("b", "1", "x"),
           record("c", "1", "y"),
         ],
-        { history: true, conflict: "skip" },
+        { mode: "history", conflict: "skip" },
       );
       expect(report).toMatchObject({ imported: 1, skipped: 2 });
-      expect(
-        (await store.list({ after: "", limit: fullPage.limit })).map(
-          ({ id }) => id.id,
-        )[0],
-      ).toBe("c");
+      expect((await everyResource(store)).map(({ id }) => id.id)).toStrictEqual(
+        ["c"],
+      );
       expect(
         problemCode(await core(store, "delete", { target: { id: "b" } })),
       ).toBe("resource-not-found");

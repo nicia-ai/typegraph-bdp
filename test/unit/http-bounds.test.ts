@@ -113,7 +113,7 @@ function sendChunked(port: number, chunks: number): Promise<Reply> {
     outgoing.on("error", (error) => {
       if (!answered) reject(error);
     });
-    outgoing.write('{"arguments":{"type":"note","body":"');
+    outgoing.write('{"arguments":{"type":"note","body":{"text":"');
     const next = (): void => {
       while (sent < chunks && !answered) {
         sent++;
@@ -122,7 +122,7 @@ function sendChunked(port: number, chunks: number): Promise<Reply> {
           return;
         }
       }
-      if (!answered) outgoing.end('"}}');
+      if (!answered) outgoing.end('"}}}');
     };
     next();
   });
@@ -136,7 +136,7 @@ describe("BDP Node bridge", () => {
         const accepted = await sendChunked(port, 2);
         expect(accepted).toMatchObject({ status: 200 });
         expect(accepted.body).toContain(
-          `"body":"${"x".repeat(2 * CHUNK_BYTES)}"`,
+          `"text":"${"x".repeat(2 * CHUNK_BYTES)}"`,
         );
         // Far more than the limit: the reply arrives before the upload ends.
         const refused = await sendChunked(port, 1024);

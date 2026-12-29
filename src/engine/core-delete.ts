@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   type Fault,
   type JsonValue,
@@ -8,17 +10,14 @@ import {
   type DeleteArguments,
   deleteArgumentsSchema,
 } from "../contracts/calls.ts";
+import { compareCodeUnits } from "../domain/compare.ts";
+import { invalid, refuse } from "../domain/fault.ts";
 import { toJson } from "../domain/json.ts";
 import { definitionOf } from "../domain/packages/resolution.ts";
 import { planTransition } from "../domain/resource-lifecycle.ts";
 import { parseWith } from "../parsing.ts";
 import { err, ok, type Result } from "../result.ts";
-import {
-  checkWritable,
-  invalid,
-  type PlannedWrite,
-  refuse,
-} from "./core-writes.ts";
+import { checkWritable, type PlannedWrite } from "./core-writes.ts";
 import { retirementFault, retirementSet } from "./graph-policy.ts";
 import { compileGuards } from "./guards.ts";
 import { nextState, type Workspace } from "./workspace.ts";
@@ -72,9 +71,16 @@ async function retireResource(
   if (!affected.ok) return affected;
   const fault = await retirementFault(workspace, affected.value);
   if (fault !== undefined) return err(fault);
+  const token = await impactToken(workspace, affected.value);
+  if (args.ifAffected !== undefined && args.ifAffected !== token)
+    return refuse(
+      "precondition-failed",
+      "This would retire other resources than the preview named",
+    );
   const cascadeRequired = affected.value.length > 1;
   if (dryRun)
     return ok({
+      ...(token === undefined ? {} : { affectedToken: token }),
       affected: affected.value.map(({ id }) => ({ id: id.id })),
       cascadeRequired,
       dryRun,
@@ -96,4 +102,25 @@ async function retireResource(
     cascadeRequired,
     dryRun,
   });
+}
+
+// Names exactly the resources a delete would retire, each in the period of
+// existence it is in now. A scope that cannot tell those apart has no token.
+async function impactToken(
+  workspace: Workspace,
+  affected: ReadonlyArray<LiveResource>,
+): Promise<string | undefined> {
+  const members: [string, string][] = [];
+  for (const { id } of affected) {
+    const incarnation = await workspace.incarnation(id.id);
+    if (incarnation === undefined) return undefined;
+    members.push([id.id, incarnation]);
+  }
+  const [target] = members;
+  const set = members.toSorted(([left], [right]) =>
+    compareCodeUnits(left, right),
+  );
+  return createHash("sha256")
+    .update(JSON.stringify([target, set]))
+    .digest("base64url");
 }

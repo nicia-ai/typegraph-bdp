@@ -11,12 +11,15 @@ import type {
   QueryExpr,
 } from "../contracts/conditions.ts";
 import { DEFAULT_TYPE_MATCH } from "../contracts/conditions.ts";
+import type { BeadSchema } from "../contracts/model.ts";
 import { assertNever, err, ok, type Result } from "../result.ts";
 import { compareCodePoints } from "./compare.ts";
 import { isJsonArray, sameJson, toJson, valueAt } from "./json.ts";
 import type { Catalog } from "./packages/catalog.ts";
 import { passesTypeTest, resolveTypeTest } from "./packages/resolution.ts";
+import { comparable, declaredAt } from "./packages/value.ts";
 import { compileGlob, compileRegex } from "./pattern.ts";
+import { installedTypeOf, localized } from "./references.ts";
 
 // One predicate language, for Core filters, write guards and Stdlib queries. A
 // predicate compiles before any resource is read, so a malformed branch is
@@ -66,17 +69,66 @@ export function compareSameType(left: JsonScalar, right: JsonScalar): number {
 
 type Comparison = Extract<Condition, { kind: "compare" }>;
 
-// Equality is by JSON value, so `1` is not `"1"` and structured values compare
-// deeply. An ordering operator matches only a scalar of its operand's type.
-function compares(found: JsonValue, condition: Comparison): boolean {
+// A field's value, compared under what its resource's type declares there: a
+// set has no order, and a reference to this scope may spell the scope out. What
+// nothing declares compares as JSON, so `1` is not `"1"`.
+type Held = Readonly<{
+  value: JsonValue;
+  equals: (operand: JsonValue) => boolean;
+  items: () => ReadonlyArray<Held>;
+}>;
+
+const IDENTITY: BeadSchema = { kind: "ref" };
+
+function heldAt(
+  catalog: Catalog,
+  resource: LiveResource,
+  field: ReadonlyArray<string>,
+): Held | undefined {
+  const value = valueAt(toJson(resource), field);
+  if (value === undefined) return undefined;
+  const { schemas } = catalog;
+  const declared = (): BeadSchema | undefined => {
+    const [root, ...path] = field;
+    if (root === "id" && path.length === 0) return IDENTITY;
+    const type =
+      root === "body" ? installedTypeOf(catalog, resource) : undefined;
+    return type === undefined ? undefined : (
+        declaredAt(schemas, type.schema, resource.body, path)
+      );
+  };
+  const equals = (operand: JsonValue): boolean => {
+    if (sameJson(value, operand)) return true;
+    if (isJsonScalar(value) || isJsonScalar(operand)) return false;
+    const schema = declared();
+    if (schema === undefined) return false;
+    const spelled = (item: JsonValue): JsonValue =>
+      comparable(schemas, schema, localized(catalog, schema, item));
+    return sameJson(spelled(value), spelled(operand));
+  };
+  const items = (): ReadonlyArray<Held> =>
+    isJsonArray(value) ?
+      value.flatMap(
+        (_item, index) =>
+          heldAt(catalog, resource, [...field, String(index)]) ?? [],
+      )
+    : [];
+  return { value, equals, items };
+}
+
+// An ordering operator matches only a scalar of its operand's type.
+function compares(
+  { value: found, equals }: Held,
+  condition: Comparison,
+): boolean {
   const { op, value } = condition;
   switch (op) {
     case "eq":
-      return sameJson(found, value);
+      return equals(value);
     case "ne":
-      return !sameJson(found, value);
+      return !equals(value);
     case "in":
-      return isJsonArray(value) && value.some((item) => sameJson(found, item));
+      return isJsonArray(value) && value.some(equals);
     case "lt":
     case "le":
     case "gt":
@@ -100,15 +152,17 @@ function compares(found: JsonValue, condition: Comparison): boolean {
 // Tests a field's value. An absent field fails every test but `missing`.
 const onField =
   (
+    catalog: Catalog,
     field: ReadonlyArray<string>,
-    test: (found: JsonValue) => boolean,
+    test: (found: Held) => boolean,
   ): ResourceTest =>
   (resource) => {
-    const found = valueAt(toJson(resource), field);
+    const found = heldAt(catalog, resource, field);
     return found !== undefined && test(found);
   };
 
 function compileMatch(
+  catalog: Catalog,
   condition: Extract<Condition, { kind: "matches" }>,
 ): Result<ResourceTest, Fault> {
   const { field, pattern, using } = condition;
@@ -119,8 +173,9 @@ function compileMatch(
   return compiled.ok ?
       ok(
         onField(
+          catalog,
           field,
-          (found) => typeof found === "string" && compiled.value(found),
+          ({ value }) => typeof value === "string" && compiled.value(value),
         ),
       )
     : refuse(compiled.error);
@@ -133,14 +188,16 @@ function compileCondition(
   switch (condition.kind) {
     case "compare":
       return ok(
-        onField(condition.field, (found) => compares(found, condition)),
+        onField(catalog, condition.field, (found) =>
+          compares(found, condition),
+        ),
       );
     case "matches":
-      return compileMatch(condition);
+      return compileMatch(catalog, condition);
     case "has":
-      return ok(onField(condition.field, () => true));
+      return ok(onField(catalog, condition.field, () => true));
     case "missing": {
-      const present = onField(condition.field, () => true);
+      const present = onField(catalog, condition.field, () => true);
       return ok((resource) => !present(resource));
     }
     case "contains":
@@ -148,23 +205,19 @@ function compileCondition(
       const { kind, value } = condition;
       return ok(
         onField(
+          catalog,
           condition.field,
           (found) =>
-            isJsonArray(found) &&
-            found.some((item) => sameJson(item, value)) ===
+            isJsonArray(found.value) &&
+            found.items().some(({ equals }) => equals(value)) ===
               (kind === "contains"),
         ),
       );
     }
     case "contains-any":
       return ok(
-        onField(
-          condition.field,
-          (found) =>
-            isJsonArray(found) &&
-            found.some((item) =>
-              condition.values.some((value) => sameJson(item, value)),
-            ),
+        onField(catalog, condition.field, (found) =>
+          found.items().some(({ equals }) => condition.values.some(equals)),
         ),
       );
     case "is-type": {

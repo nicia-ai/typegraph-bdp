@@ -1,77 +1,77 @@
 {
   "repository": "https://github.com/gastownhall/bdp",
-  "commit": "dc7cbc3238adb678e2677e87ba95629de08aa5bf",
+  "commit": "d69a6d4e0e889c91dc8ab1833f101620b5d81f65",
   "stage": "candidate",
   "profile": "rc7-model-experiment",
   "files": [
     {
       "path": "specs/src/protocol.lumen.md",
       "local": "protocol.lumen.md",
-      "gitBlob": "e8d219a644f3624cc6e10588b38dabb388631217",
-      "sha256": "fe2bcaadafc1a055df43b409bedc4ee87a89dadef959d6596ae947f8726b63f5",
+      "gitBlob": "50cbee351a1fc1f0f76a87e6cd251a0d5463a6e1",
+      "sha256": "933af0cd17718e3c27ae989f3533491a2a9512d674cd64f4a050a4ed1427a029",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/core/core.lumen.md",
       "local": "core.lumen.md",
-      "gitBlob": "adcc2f98329907c81426e1cf2174975ed7114662",
-      "sha256": "6bd126634eea1a5655f337d2c27e3fc11f56342ad2e2415d0690b6b0700ca51d",
+      "gitBlob": "f2d0fbf5a3445ddddbd523c50638fc2b1395609e",
+      "sha256": "f03d00d97bf2094101844c1371663b0c779e36d8a46e04a25f76e57ef45d9cc6",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/core/wire.lumen.md",
       "local": "wire.lumen.md",
-      "gitBlob": "c83e9ac345d77184ec68103ead8a4b239fc378d0",
-      "sha256": "e2383e8a90b258fa996dcee524bcb52afe65dab49941f49421f2e9e0416e9afd",
+      "gitBlob": "47829d8db97208cb535f46e7954c72ec5373f57e",
+      "sha256": "877f612423b0bf99cf0afbde5219244e57a17812a5bdd16dbfda212bc2061305",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/model/model.lumen.md",
       "local": "model.lumen.md",
-      "gitBlob": "cdb7da1473af407ef7ba90c682b299872540fd91",
-      "sha256": "8fc11e6dbb11d904df56227e9891210bd8b27db75bf05c93d51e5267cbb10a26",
+      "gitBlob": "27edb8720f6138666357a332b25fe5ff049a9318",
+      "sha256": "c3bb154a00cf5bc3e40aa6aaf37a66ecbd854290128040aaa0d4059e32e63c32",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/model/values.lumen.md",
       "local": "values.lumen.md",
-      "gitBlob": "71f57835ea9fe411332d471dc7cae40f9099ea78",
-      "sha256": "a4737bb792c951ad9be0f2fd53832ea73f69a7cd9e9116caff2930b2d5e4f70f",
+      "gitBlob": "b6d12bd241bc0b0b0d6158b70e7d0f6f693ba482",
+      "sha256": "3b1f551d1271f87c34e3039d03b9e91db3c39d8f209c170924c79209895fda1f",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/model/expressions.lumen.md",
       "local": "expressions.lumen.md",
-      "gitBlob": "5baa2b0062491b4f7a4ffeef4fc66cc92290d766",
-      "sha256": "b728572805a9d0813ffab0d3d3f72cce4d8f557efa235233a76501e81ddb951b",
+      "gitBlob": "2ab7594edbf52fe817f4c66ed62caee85656e160",
+      "sha256": "71a72cc2a61316e2e6e9bc066019d86cca869f6ee677fed8af21703f7fa5f598",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/model/distribution.lumen.md",
       "local": "distribution.lumen.md",
-      "gitBlob": "ec4cbca4937abfdde07eaf32cea01134f3ce8a54",
-      "sha256": "06e7e69c39af3c4d45f6859a70e4b724242bf00aa798b69abc13177684f7f880",
+      "gitBlob": "ec63490d41bb69798718c8e410b91424c2fdbd5f",
+      "sha256": "50888c78dfbc55c85a8b7fbff679f1e9635b6d3dfb115b98a2aa89dd87a75bcf",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/stdlib/stdlib.lumen.md",
       "local": "stdlib.lumen.md",
-      "gitBlob": "d2b29e508488c1c3da26e54757596600363a796a",
-      "sha256": "c27ac6661f611ae45cb3c532ca147e04b15a02395c6aae8620acb3128eb2f356",
+      "gitBlob": "889c6e163ad0e08517514a66da8d64607824dfba",
+      "sha256": "87f329418d13fcf82739a6831c286b1604033912e351304e016988d3cb7e8069",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/annotation/rc7/annotation.lumen.md",
       "local": "annotation.lumen.md",
-      "gitBlob": "33f8897f4ea34e410a081774272a01399f98985a",
-      "sha256": "a17b46991b02bc80aa0d005b5544192d02c990decbf2b842df5b20f031a2cb4b",
+      "gitBlob": "735c03d512616da77e1429d8e9595f69707eea1f",
+      "sha256": "535090c6d782ffc5aef1fe79c0d2da6aec21f66135f6c757dcaf802cb059595e",
       "role": "normative"
     },
     {
       "path": "specs/src/packages/issue/rc7/issue.lumen.md",
       "local": "issue.lumen.md",
-      "gitBlob": "189bfd340477033ad7860affa5e6f6c767b0b755",
-      "sha256": "c1e58c1e7fe8eaa077ccd56345ab80b855f0842e1c58665b33f679d4df3f0cc8",
+      "gitBlob": "a630397b296f15e525cfc6a95095932deb182bdc",
+      "sha256": "f6806d491621ee734dda1121d80a4b7b0cefe45a496d8c22bd69851f43577d24",
       "role": "normative"
     },
     {
@@ -98,106 +98,106 @@
     {
       "path": "specs/generated/combined/manifest.json",
       "local": "combined/manifest.json",
-      "gitBlob": "4aa011f8a03a4991497d2d871f368090d08655d2",
-      "sha256": "f1037005fe0e5c7e949878be44727890357c847d572b3383ca8a08ea63263b36",
+      "gitBlob": "6d1847b6dbd43d1d5188ae0294c6b9eb5b3ae820",
+      "sha256": "f8c2817d9d8ed9534f530553587ff5c32ccddede8fff25f5637cb56c98e00122",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/model.yaml",
       "local": "combined/model.yaml",
-      "gitBlob": "106479376761324ec48d9f84ac86c4b1f3d885e3",
-      "sha256": "df70d22737d67749715d13908533adeb7667bc06becec7b932094c6c7b6115d6",
+      "gitBlob": "36714cc3aeead6a7336239c7a3b771d987489eb5",
+      "sha256": "0149e5f4e49ed47f3ee26ffb55aeebc627860b200f822794f2672149b3b195bb",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/core.yaml",
       "local": "combined/core.yaml",
-      "gitBlob": "66056b566f494d45a9e29d52714730b00bab9e42",
-      "sha256": "0376c20083d1ff1ac35fd616b1dd7761e0c10d2ba68c09826b17f2b9a3e6e0e6",
+      "gitBlob": "938199ed88936452020df30f99bc6ae3718a2e2b",
+      "sha256": "169d85dc1e387ddf8b9db99a4768d488f9c499ab9cf0dee57023968fea591056",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/stdlib.yaml",
       "local": "combined/stdlib.yaml",
-      "gitBlob": "6113402ad8438c3d79c07e0a2b6c119418f7379f",
-      "sha256": "ac267625bb1232e76ec74a18dc238a6b4f08601116ed7ff70b1fbe691cb7e2a0",
+      "gitBlob": "2bc855274d9223d9ab40e7a4fa70812819959764",
+      "sha256": "f600a775fcd105ed6e8f678d3f74691bbc8737907037ad39a240b89ba913cc00",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/annotation.yaml",
       "local": "combined/annotation.yaml",
-      "gitBlob": "d5acc8a399d85a4a042fb9ea964a53b0a637f951",
-      "sha256": "71b1cdc8f345c1356f206f54b4b86073771cce9401c6268010baf2b9633bb321",
+      "gitBlob": "d7b36029dafe09183b7e9ef2e5062494bb906f9b",
+      "sha256": "4113e54ee16dce6bc66fe75c257552f21e6908c0ce82ee69cc8d0512ed1dea89",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/issue.yaml",
       "local": "combined/issue.yaml",
-      "gitBlob": "01441e250cd52112b965f254a8b04d2912167cf0",
-      "sha256": "43c94fe2a0583bb356879e277985b6e6e1addb8fa0f09ecb30c5defdef8cb485",
+      "gitBlob": "6b8fc0107436d81650741772a34f57b16867e254",
+      "sha256": "68de5f850b1815fa26bced8c3afe6a5c495992da1b70d1c82451a5c9835c5e8e",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/memory.yaml",
       "local": "combined/memory.yaml",
-      "gitBlob": "c1d4f67a65fbf3722f659fe48ee5a37c1b0c2eba",
-      "sha256": "c27083bcb6ec522c7869fc275afc6232d71c0486f51010ea021a52a01416589d",
+      "gitBlob": "fd6671a51f7479541f63370b42d07ef298092f13",
+      "sha256": "b6c31127a2c0cd3f76c17161fbd29cadaad41db4b0d6d4885f1d411c2a92ba34",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/annotation.members.json",
       "local": "combined/annotation.members.json",
-      "gitBlob": "3907875e59b6c15f94ba06b44d2bab7cc046eb20",
-      "sha256": "6b776f6177b1a47fe6af6f13f7406af012ba4df5371974c12116820d079222bd",
+      "gitBlob": "04b5e7cda9574e85f381cf4a435c6a6be29d47f7",
+      "sha256": "88ebe7c6a8bc42474d6aea98eee89fdadaca3e9f209d371b52202f63783673d6",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/issue.members.json",
       "local": "combined/issue.members.json",
-      "gitBlob": "0613ac835e30f4e45daf954052f2cf784422df19",
-      "sha256": "392a93baa8a245b70a53daea449bc89aea3fbdf57e5069ede1cad67f46627dd7",
+      "gitBlob": "ad844d6a31ed1d80f13c6685b4c933cbf1667008",
+      "sha256": "062e944bbcbeec2a157a0459257bae2c61d18d4cda915d187faad2f11f6c167c",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/memory.members.json",
       "local": "combined/memory.members.json",
-      "gitBlob": "5dbc4e215cc8332a11b10ae82d9c1644d251a664",
-      "sha256": "f037d5eb7cdf4426deafaf21761161422db72a264b78e1ce72bdfb5ac39feab3",
+      "gitBlob": "5f484258ad3c8f5dfa2d296b52af7cac205c1deb",
+      "sha256": "6841fa635619b184b822903d18a0a505bfd06d75596d481a98940acfc4b816c4",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/relationships.json",
       "local": "combined/relationships.json",
-      "gitBlob": "a43f85f638b4b6f9c8503900ad2bb13a5b88bfd8",
-      "sha256": "ff94ab16bb724f5d834e04cb792356d46246d20b7627dfc09246e3a991c67cf9",
+      "gitBlob": "6a6f803040e100dc31efadcee1306a5851517e6d",
+      "sha256": "7e597632ce9aaebf8a5a31a70d36ac8ec88201e6ace66d3a364f3622a2956665",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/set1.schema.json",
       "local": "combined/set1.schema.json",
-      "gitBlob": "3db80fb6725e20756864d2873d2badb1b9699eb6",
-      "sha256": "b88dafd96107dc383be9fd174790381f56b0c61a9cb40935740b87a772f789d3",
+      "gitBlob": "d7b196d96961ef380fde5a415b94b4b8f306abed",
+      "sha256": "ceab8b05f9196367d285ecc0ad9eb9166c671f825d3856671d7af2c12aa3be45",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/operations.json",
       "local": "combined/operations.json",
-      "gitBlob": "0ddf9fd60355bd2fd1103787476b8325700fbe89",
-      "sha256": "1bef0417c55484dd5fd149e6cdc97882c63aadc4ea911f8c504697d7a8311564",
+      "gitBlob": "450e9f2d2e34f2b76950925ca3e4ba06d9b4bf64",
+      "sha256": "b6eb3ee873bc01f83e93ad6081b4cb058471d94ef49c2d4d3d90e31e0548c7f8",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/closure.json",
       "local": "combined/closure.json",
-      "gitBlob": "d8ddd89dfa516e765983e25923e0891cca100448",
-      "sha256": "2e1fcbfbf2018b4443353bfdb308b7a741046eea2889647467a30d27a0cba1db",
+      "gitBlob": "507ba7cb339ec21518f5d9443820018836ac54b2",
+      "sha256": "be75e2f3b58aea5069a2085dcacf24bc09cf1ae99f55ddea8c0deb9667dc9ed4",
       "role": "bundle"
     },
     {
       "path": "specs/generated/combined/schema-refs.json",
       "local": "combined/schema-refs.json",
-      "gitBlob": "5d2ec21ef939f87c054617a71c04a5cdbf094b1d",
-      "sha256": "0e9b5b06f7d7903ab53190785c07bfb5fed65138b1ae611688b83930ab866a91",
+      "gitBlob": "a4bfb209ae7d5711a61fb710a42cb8973914256e",
+      "sha256": "6b91b68fbacf548bc68b28a9033b188c2a0f2ec2fd2fa0a2c6fd69cf79a92b12",
       "role": "bundle"
     },
     {

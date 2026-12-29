@@ -4,7 +4,8 @@ import type {
   RecordSchema,
   ScalarSchema,
 } from "../../contracts/model.ts";
-import { canonicalJson, toJson } from "../json.ts";
+import { sameJson } from "../json.ts";
+import { resolved, sameSchema, type Schemas } from "./schemas.ts";
 import { valueProblem } from "./value.ts";
 
 // Whether a refinement keeps its parent's promises: every inherited property
@@ -12,6 +13,7 @@ import { valueProblem } from "./value.ts";
 // refuses. Narrowing that cannot be shown is refused.
 
 export function refinementProblem(
+  schemas: Schemas,
   child: RecordSchema,
   parent: RecordSchema,
 ): string | undefined {
@@ -19,47 +21,51 @@ export function refinementProblem(
   for (const inherited of parent.properties) {
     const refined = own.get(inherited.name);
     if (refined === undefined) return `${inherited.name} is dropped`;
-    const fault = propertyProblem(refined, inherited);
+    const fault = propertyProblem(schemas, refined, inherited);
     if (fault !== undefined) return `${inherited.name} ${fault}`;
   }
   return undefined;
 }
 
 function propertyProblem(
+  schemas: Schemas,
   refined: PropertySchema,
   inherited: PropertySchema,
 ): string | undefined {
   if (inherited.required && !refined.required) return "is no longer required";
   if (inherited.access !== undefined && refined.access !== inherited.access)
     return `is no longer ${inherited.access}`;
-  return narrows(refined.type, inherited.type) ? undefined : (
+  return narrows(schemas, refined.type, inherited.type) ? undefined : (
       "admits values its parent refuses"
     );
 }
 
-const same = (left: BeadSchema, right: BeadSchema): boolean =>
-  canonicalJson(toJson(left) ?? null) === canonicalJson(toJson(right) ?? null);
-
-function narrows(child: BeadSchema, parent: BeadSchema): boolean {
-  if (parent.kind === "any" || same(child, parent)) return true;
+function narrows(
+  schemas: Schemas,
+  refined: BeadSchema,
+  inherited: BeadSchema,
+): boolean {
+  const child = resolved(schemas, refined);
+  const parent = resolved(schemas, inherited);
+  if (parent.kind === "any" || sameSchema(schemas, child, parent)) return true;
   if (child.kind === "union")
-    return child.options.every((option) => narrows(option, parent));
+    return child.options.every((option) => narrows(schemas, option, parent));
   if (parent.kind === "union")
-    return parent.options.some((option) => narrows(child, option));
+    return parent.options.some((option) => narrows(schemas, child, option));
   if (child.kind === "literal")
     return (
       parent.kind === "scalar" &&
       valueProblem({
         schema: parent,
         value: child.value,
-        relationships: () => ({ kind: "record", properties: [], open: false }),
+        schemas,
       }) === undefined
     );
   if (child.kind === "scalar" && parent.kind === "scalar")
     return narrowsScalar(child, parent);
   if (child.kind === "record" && parent.kind === "record")
     return (
-      refinementProblem(child, parent) === undefined &&
+      refinementProblem(schemas, child, parent) === undefined &&
       (parent.open ||
         (!child.open && child.properties.length === parent.properties.length))
     );
@@ -68,12 +74,11 @@ function narrows(child: BeadSchema, parent: BeadSchema): boolean {
     parent.kind === "array" &&
     parent.constraints === undefined
   )
-    return narrows(child.element, parent.element);
+    return narrows(schemas, child.element, parent.element);
   if (child.kind === "set" && parent.kind === "set")
     return (
-      canonicalJson([...(child.on ?? [])]) ===
-        canonicalJson([...(parent.on ?? [])]) &&
-      narrows(child.element, parent.element)
+      sameJson(child.on ?? null, parent.on ?? null) &&
+      narrows(schemas, child.element, parent.element)
     );
   return (
     parent.kind === "ref" &&

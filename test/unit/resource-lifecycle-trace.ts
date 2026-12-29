@@ -23,7 +23,12 @@ import {
   valueOf,
   wholeLog,
 } from "./core-calls.ts";
-import { fullPage, type StorageEngine, success } from "./storage-engines.ts";
+import {
+  everyResource,
+  fullPage,
+  type StorageEngine,
+  success,
+} from "./storage-engines.ts";
 import { expectExtends } from "./tla-model.ts";
 
 const ids = ["a", "b"] as const;
@@ -51,6 +56,11 @@ type Step = Exclude<TraceCommand, { kind: "restart" }>;
 
 const traceType = "trace";
 const traceKey = "trace-key";
+
+const stateSchema = z.strictObject({
+  state: z.union([z.literal(1), z.literal(2)]),
+});
+const holding = (state: number) => ({ state });
 
 const blankRequest = {
   verb: "init",
@@ -85,7 +95,7 @@ function bodyIn(resource: Resource): number {
     expect(resource.body).toBeNull();
     return 0;
   }
-  return z.union([z.literal(1), z.literal(2)]).parse(resource.body);
+  return stateSchema.parse(resource.body).state;
 }
 
 // Reads the whole scope through every read it offers and checks that they
@@ -112,7 +122,7 @@ async function observeStore(store: TypeGraphStore) {
     }
 
   const heads = ids.flatMap((id) => rows[id].at(-1) ?? []).filter(isLive);
-  const listed = await store.list(fullPage);
+  const listed = await everyResource(store);
   expect(listed.filter(({ type }) => type === traceType)).toEqual(heads);
 
   const events = await wholeLog(store);
@@ -211,6 +221,7 @@ const deletionSchema = z.strictObject({
   affected: z
     .tuple([z.strictObject({ id: z.enum(ids), rev: z.string().optional() })])
     .readonly(),
+  affectedToken: z.string().optional(),
   cascadeRequired: z.literal(false),
   dryRun: z.boolean(),
 });
@@ -256,7 +267,12 @@ function guardsOf(
       {}
     : {
         precondition: [
-          { kind: "compare", field: ["body"], op: "eq", value: condition },
+          {
+            kind: "compare",
+            field: ["body", "state"],
+            op: "eq",
+            value: condition,
+          },
         ],
       }),
   };
@@ -278,7 +294,7 @@ async function perform(
         await send(store, coreOperation("create"), {
           arguments: {
             type: traceType,
-            body: command.value,
+            body: holding(command.value),
             requestedId: { kind: "exact", value: id },
           },
           ...(command.keyed === true ? { idempotencyKey: traceKey } : {}),
@@ -291,7 +307,7 @@ async function perform(
           arguments: {
             target: { id },
             type: traceType,
-            body: { kind: "replace", value: command.value },
+            body: { kind: "replace", value: holding(command.value) },
             ...guardsOf(command, before.tokenAt(id, expected)),
             ...(absent === "refuse" ? {} : { upsert: true }),
             ...(absent === "require" ? { ifAbsent: true } : {}),
@@ -312,15 +328,16 @@ async function perform(
     case "import": {
       const report = success(
         await store.import({
-          history: false,
+          mode: "current",
           dryRun: false,
           conflict: command.replace === true ? "replace" : "fail",
-          records: [{ id: { id }, type: traceType, body: command.value }],
+          records: [
+            { id: { id }, type: traceType, body: holding(command.value) },
+          ],
         }),
       );
-      expect(report.imported + report.conflicts.length).toBe(1);
       const code =
-        report.conflicts.length > 0 ? "conflict"
+        report.imported === 0 ? "conflict"
         : report.unchanged === 1 ? "unchanged"
         : "imported";
       return () => refusal(code);

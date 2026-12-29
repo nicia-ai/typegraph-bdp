@@ -113,7 +113,6 @@ export default tseslint.config(
       "node_modules/**",
       "dist/**",
       "coverage/**",
-      "patterns/**",
       "scripts/**",
       "*.config.ts",
       "*.config.mjs",

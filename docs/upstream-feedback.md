@@ -1,64 +1,24 @@
 # BDP upstream analysis and feedback
 
-This provider implements Beads Protocol `0.2.3-rc.7.0` at
-[`dc7cbc32`](https://github.com/gastownhall/bdp/tree/dc7cbc3238adb678e2677e87ba95629de08aa5bf) (profile
-`rc7-model-experiment`), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 22, 2026 that was the latest
-commit on upstream `main`. Every file we pin is unchanged since candidate 0 was stamped.
+This provider implements Beads Protocol `0.2.3-rc.8.1.2` at
+[`d69a6d4e`](https://github.com/gastownhall/bdp/tree/d69a6d4e0e889c91dc8ab1833f101620b5d81f65) (profile
+`rc7-model-experiment`, a name the bundle kept), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 29,
+2026 that was the latest commit on upstream `main`. It speaks that contract alone, and refuses a request that names
+another in `BDP-Version`.
 
-This is the one place for what we think of the contract, what we have asked for and what came back. Earlier reviews of
-the draft and of the Basis split are in Git history.
+This is the one place for what we think of the contract, what we have asked for and what came back. Earlier reviews are
+in Git history.
 
-On December 22 the maintainer ruled on most of the candidate 0 questions. The rulings are for its successor: they are
-drafts, and the stamped candidate does not change. We follow a ruling now where the pinned text leaves the matter open,
-and wait for the merge where it changes the wire.
+## Still open upstream
 
-## Rulings this provider follows
-
-| Ruling | What this provider does |
-| --- | --- |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) Status of a scheduling cycle | `400 validation-failed` when the input alone makes it, which for one write is a link to itself. `409 referential-integrity` when it needs a stored link. An import reports a conflict. |
-| [#1164](https://github.com/gastownhall/bdp/issues/1164) One ID twice in a current-state file | `400 invalid-parameter` naming both positions, under every policy and in a preview |
-| [#1166](https://github.com/gastownhall/bdp/issues/1166) Restoring a claimed Issue | Keeps the assignee and status and drops the lease. We had argued for keeping it. A record that would replace an issue under an active claim is a conflict. |
-| [#1148](https://github.com/gastownhall/bdp/issues/1148) Restoring Comments | Keeps the author. A current-state export lists resources in the order they were created, so an edited comment keeps its place. |
-| [#1153](https://github.com/gastownhall/bdp/issues/1153) Computed properties and references in a file | Ignores and recomputes them. Judges references against the state the whole file leaves, in any order. |
-| [#1152](https://github.com/gastownhall/bdp/issues/1152) `imported` | `created + updated + unchanged` |
-| [#1171](https://github.com/gastownhall/bdp/issues/1171) A reopen reason | Kept in the provenance metadata as `issue.reopenReason`. A caller whose metadata gives another is refused. |
-| [#1144](https://github.com/gastownhall/bdp/issues/1144) Caller provenance | Keeps principals, `message` and `metadata`, and marks principals `writer-supplied` |
-| [#1169](https://github.com/gastownhall/bdp/issues/1169), [#1179](https://github.com/gastownhall/bdp/issues/1179) Markdown for informal types and pinned tombstones | The default for both, as front matter alone |
-| [#1178](https://github.com/gastownhall/bdp/issues/1178) A `calledBy` or `causedBy` that is no string | `400 malformed-request` |
-| [#1175](https://github.com/gastownhall/bdp/issues/1175) Large pages, dates | An oversized `pageSize` is clamped. Timestamps compare as strings. |
-
-A restored assignment has no lease, so `reclaimIssues` never frees it. Someone has to release it by naming the assignee.
-
-## Rulings that wait for the successor
-
-Each changes a published schema or the wire, so serving it now would break candidate 0.
-
-| Draft | What will change here |
-| --- | --- |
-| [#1185](https://github.com/gastownhall/bdp/pull/1185) | `basis` becomes `intrinsics`. A `pages` capability gives the largest page and how long a link lasts. Paged Calls carry reply metadata in headers. |
-| [#1190](https://github.com/gastownhall/bdp/pull/1190) | `scope.provenance` is declared, and provenance gains `creation`. `createdBy` and `updatedAt` become optional, so our empty `createdBy` goes away. A graph scope will have to declare no provenance and refuse a caller's. |
-| [#1193](https://github.com/gastownhall/bdp/pull/1193) | A claim with no single actor fails with `actor-required`. We refuse with `400 invalid-parameter`. |
-| [#1181](https://github.com/gastownhall/bdp/pull/1181) | Markdown front matter lifts body properties to the top and puts the envelope under `$bdp`. |
-| [#1187](https://github.com/gastownhall/bdp/pull/1187) | A GET carries undeclared metadata in one `BDP-Request-Metadata` header. |
-| [#1173](https://github.com/gastownhall/bdp/pull/1173) | Identity and query rules for informal types. Not ruled on yet. |
-
-## Questions still open upstream
-
-| Question | What this provider does | Our view |
+| Issue | State | What this provider does |
 | --- | --- | --- |
-| [#1159](https://github.com/gastownhall/bdp/issues/1159) A Core edit closing an issue that open work blocks | `400 validation-failed`, retry `never` | The ruling covers cycles alone. Our `never` misleads, since closing the blocker makes the request valid. |
-| [#1160](https://github.com/gastownhall/bdp/issues/1160) Array indexes in `omit` after `include` | Resolves `omit` against the included, compacted array, giving `[1,3,4]` for the issue's example | Resolve both against the original resource, as proposed. We will change when it is ruled. |
-| [#1139](https://github.com/gastownhall/bdp/issues/1139) `forget` on an unversioned scope | Not installed there. On a versioned scope it returns the tombstone's revision. | It should wrap Core delete. That also gives it `cascade`: a Memory with a label or comment cannot be forgotten, and we refuse with `referential-integrity`. |
-| [#1163](https://github.com/gastownhall/bdp/issues/1163) Issue's integer bounds in the reflected schema | Serves `minimum` and `maximum` as constraints of the type | The bundle should too. |
-
-## Our open issues
-
-| Issue | Ask |
-| --- | --- |
-| [#1168](https://github.com/gastownhall/bdp/issues/1168) Consent for a previewed delete | A guard that refuses a `cascade` delete whose affected set changed since the preview. No reply yet. |
-| [#1170](https://github.com/gastownhall/bdp/issues/1170) List on a scope that can only read by ID | Make List an advertised intrinsic. It is all that keeps the Nicia gateway from conforming. No reply yet. |
-| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | Ten small ones, of which the reopen reason is settled. |
+| [#1139](https://github.com/gastownhall/bdp/issues/1139) `forget` on an unversioned scope | Ruled: a wrapper around Core delete, with its guards and cascade. Drafted for RC9 in [#1372](https://github.com/gastownhall/bdp/pull/1372) | Follows the pinned operation, which has no `cascade`: a Memory with a label or comment is refused with `referential-integrity`. Only versioned scopes install Memory. |
+| [#1148](https://github.com/gastownhall/bdp/issues/1148) Restoring Comments | Ruled, open for conformance work | Keeps the author and the order comments were made in |
+| [#1159](https://github.com/gastownhall/bdp/issues/1159) An edit that breaks scheduling | Ruled, open for conformance work | A cycle the input alone makes is `400 validation-failed`. One that needs a stored link, or a close that open work blocks, is `409 referential-integrity`. |
+| [#1166](https://github.com/gastownhall/bdp/issues/1166) Restoring a claimed Issue | Restore is settled. How to free the restored assignment waits for RC9 | Keeps the assignee and status and drops the lease, so `reclaimIssues` never frees it. Someone has to release it by naming the assignee. |
+| [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | What remains is for RC9 | See below |
+| [#1449](https://github.com/gastownhall/bdp/issues/1449) An empty `Allow` cannot always be sent | Raised December 29, no answer yet | `/-/call` takes no method on a Core member with a binding of its own, so its `405` must carry an empty `Allow`. Cloudflare's workerd drops a header with an empty value, so our Worker answers without one. |
 
 What this provider does meanwhile about the rest of [#1171](https://github.com/gastownhall/bdp/issues/1171):
 
@@ -66,11 +26,30 @@ What this provider does meanwhile about the rest of [#1171](https://github.com/g
   `sys/issue/stats`, which name no resource.
 - **The lease length is not advertised.** It is 30 minutes.
 - **Indefinite deferral has no stored form.** The status becomes `deferred`.
-- **A stored dependency's `kind` is missing from `issue.yaml`.** Served as the prose requires.
-- **The package YAML has no form for `JsonType`.** A graph scope widens a Zod kind that needs `allOf`, `not` or
-  `prefixItems`, so its `bead-schema-native` outcome stays partial.
+- **A reopen reason has no stored form.** It is kept in the provenance metadata as `issue.reopenReason`
+  ([#1191](https://github.com/gastownhall/bdp/pull/1191) drafts this).
 - **Search's `select` has no valid result shape.** Refused with `400`.
-- **Graph depth is both a fault and a refusal.** Refused before dispatch with a bare `400`, as `stdlib-faults` says.
+
+## What RC9 drafts would change here
+
+None has merged, so none is implemented.
+
+| Draft | Effect |
+| --- | --- |
+| [#1193](https://github.com/gastownhall/bdp/pull/1193) | A claim with no single actor fails with `actor-required`. We refuse with `400 invalid-parameter`. |
+| [#1369](https://github.com/gastownhall/bdp/pull/1369), [#1412](https://github.com/gastownhall/bdp/pull/1412) | Issue close guards, lease recovery, and facts about the caller on List rows |
+| [#1366](https://github.com/gastownhall/bdp/pull/1366), [#1373](https://github.com/gastownhall/bdp/pull/1373) | Generated contracts for Model, Stdlib search, Issue and Memory |
+| [#1372](https://github.com/gastownhall/bdp/pull/1372) | `forget` takes on the Core delete contract |
+| [#1411](https://github.com/gastownhall/bdp/pull/1411) | Write receipts for connected commands |
+| [#1450](https://github.com/gastownhall/bdp/pull/1450) | Model types say how open they are through a typed record remainder and `Never`, and lose `JsonType` |
+
+## Not raised upstream yet
+
+- **A data-only file cannot hold a resource typed by a registry.** §6.1 lists a requirement for each installed
+  authority, and a media type such as `text/plain` has none. The text also mentions registry evidence, without saying
+  how a file would carry it. We refuse the whole export with `409 referential-integrity`.
+- **Whether an unenforced reference must still find its named type.** §6.3 asks for type-compatible targets. We require
+  that where an ordinary write would, which is a relationship or a reference marked `enforce`.
 
 ## Asked for and not adopted
 
@@ -81,16 +60,29 @@ We are not pursuing these, and record them because they still limit a client:
   ID again. Only a history export preserves them.
 - **Refusing a full replacement built from a partial read.** Core warns that a projected result cannot establish the
   full state, but the service cannot detect one. Clients should merge or guard.
+- **List as an optional intrinsic** ([#1170](https://github.com/gastownhall/bdp/issues/1170)). List stays mandatory,
+  and the Nicia gateway now offers it.
 
 ## Settled
 
-Upstream closed every thread we had open between December 17 and 21.
+Upstream settled these between December 17 and 28.
 
 | Item | Answer |
 | --- | --- |
+| Structured arguments in a GET Call ([#1443](https://github.com/gastownhall/bdp/issues/1443)) | `bdp-args` holds the one JSON object a `POST` would, and cannot be mixed with ordinary arguments. |
+| Walking a list by ID ([#1444](https://github.com/gastownhall/bdp/issues/1444)) | Independent reads, each past the last ID returned, through `bdp-args` on Core List. Nothing holds across them. |
+| Moving data without its packages | `dataOnly=true` exports current data and names the packages it needs. Import detects the mode from the file, and refuses it whole unless the same packages are installed. |
+| Caching and segmented import ([#1175](https://github.com/gastownhall/bdp/issues/1175)) | Closed. Its two checks on a deployment moved to [#1219](https://github.com/gastownhall/bdp/issues/1219). We implement both features and have run neither check. |
+| Consent for a previewed delete ([#1168](https://github.com/gastownhall/bdp/issues/1168)) | Delete takes `ifAffected`, the token a preview returned, and refuses once the affected set has changed. |
+| Indexes in `omit` beside `include` ([#1160](https://github.com/gastownhall/bdp/issues/1160)) | Both resolve against the original resource. |
+| Computed properties, references, repeated IDs and counts in a file ([#1153](https://github.com/gastownhall/bdp/issues/1153), [#1164](https://github.com/gastownhall/bdp/issues/1164), [#1152](https://github.com/gastownhall/bdp/issues/1152)) | Computed values are ignored, references are judged against the state the file leaves, a repeated ID is refused, and `imported` is `created + updated + unchanged`. |
+| Caller provenance ([#1144](https://github.com/gastownhall/bdp/issues/1144)) | Kept, with principals marked `writer-supplied`. A scope may declare that it keeps none, and then refuses it. |
+| Markdown for ad hoc types and tombstones ([#1169](https://github.com/gastownhall/bdp/issues/1169), [#1179](https://github.com/gastownhall/bdp/issues/1179)) | The default for both. |
+| A `calledBy` or `causedBy` that is no string ([#1178](https://github.com/gastownhall/bdp/issues/1178)) | `400 malformed-request`. |
+| One version string, two framings ([#1199](https://github.com/gastownhall/bdp/issues/1199)) | Each candidate names its own version, and `BDP-Version` selects one. |
 | Call outcomes, replay and signature changes ([#638](https://github.com/gastownhall/bdp/issues/638), [#681](https://github.com/gastownhall/bdp/issues/681)) | Conflicting key reuse is a bare `400`. Keys last at least seven days, and are looked up before the new signature is checked. A committed result that can't be returned is `503 committed-result-unavailable`. |
 | Commit boundaries ([#967](https://github.com/gastownhall/bdp/issues/967)) | A commit's events are contiguous and the last carries `lastInTransaction: true`. |
-| What a paged read preserves | `list` is a live walk. Revisions keep the opening snapshot. |
+| What a paged read preserves | Every page of one read, List included, comes from the state its first page saw. |
 | Revision and HTTP validator | Separate. An ETag is neither a pin nor a write guard. |
 | Revival ([#956](https://github.com/gastownhall/bdp/issues/956)) | Keeps the original `createdAt`. `ifAbsent` with `upsert` creates or revives and never overwrites. |
 | CORS headers ([#955](https://github.com/gastownhall/bdp/issues/955)) | Expose `Allow` and `Retry-After`. |
@@ -98,19 +90,20 @@ Upstream closed every thread we had open between December 17 and 21.
 | Invocation frames | Optional. Both carry `callId`, and the frame closes on settlement even if the reader left. |
 | Open discovery on a multi-scope host | Only the root must be public. |
 | Computed members in the schema ([#718](https://github.com/gastownhall/bdp/issues/718)) | Separate schemas for read, create, replace and merge. |
-| Distinct wire versions ([#1114](https://github.com/gastownhall/bdp/issues/1114)) | The descriptor names the candidate, `0.2.3-rc.7.0`. |
 | Installable domain packages ([#1115](https://github.com/gastownhall/bdp/issues/1115)) | Annotation, Issue and Memory are published as YAML in one bundle with Set 1. |
 | `stream<T>` at installation | A stream is its items alone and may stay open. |
 
 ## On our side
 
-- Nicia offers Show alone, which §7.1 does not allow (see above).
 - Nothing evaluates Model's `BeadExpression` and `GraphExpression` trees; Stdlib query keeps its own encoding, and no
   Set 1 operation accepts an expression.
 - Who a caller is comes from the provenance it sends. No scope here ties a token to a principal, so claims and comment
   authorship guard against mistakes and not against a caller who lies.
 - A failure of the PostgreSQL store during a Call answers a fault Reply with `upstream-failure`, on the reading that a
   storage server is another service under `upstream-outcome`. A failure of the process itself stays a bare `500`.
+- An unversioned scope holds a paged result in memory for 15 minutes, so a restart ends the walk with
+  `410 cursor-expired`.
+- The Nicia gateway has run only against a simulated Brain.
 
 ## For TypeGraph
 
@@ -125,7 +118,7 @@ A graph scope could offer more if TypeGraph had public APIs for these:
 `pnpm check:bdp` verifies every vendored artifact by Git blob ID and SHA-256, and refuses a file the pin does not list.
 It then checks that the published package bundle agrees with its manifest, with the pinned sources and with itself:
 digests, operation names and authorities, schema references and Problem codes. The ledger holds one entry for each
-requirement heading in the pinned sources, 212 in all.
+requirement heading in the pinned sources, 246 in all.
 [Obligation ledger](../conformance/obligations.json)
 
 Each ledger entry assesses one clause once, against the checks registered as its evidence. The gate derives the
@@ -133,7 +126,7 @@ outcome for every implementation from that assessment:
 
 - An implementation whose profile does not meet the entry's requirements is `not-applicable`, and so is every
   implementation for a clause that binds only clients or authors. A requirement names a scope trait
-  (`scope.revisionModel=versioned`), an intrinsic or one of its features (`basis:changes.sse`), or an operation the
+  (`scope.revisionModel=versioned`), an intrinsic or one of its features (`intrinsic:changes.sse`), or an operation the
   scope lists (`operation:core/create`).
 - Otherwise the outcome keeps the assessment, narrowed to the checks that run on that implementation. It is a
   `gap` when none of them runs there, and `partial` when an engine limit stops one of them.
@@ -146,12 +139,12 @@ implementation serves, which the suite compares with the live documents.
 
 Most evidence is one shared HTTP conformance suite. It runs every case that an implementation's profile admits against
 SQLite, PGlite, PostgreSQL, the Cloudflare Durable Object, the Nicia gateway and the graph scope. The Nicia gateway's
-upstream answers come from Brain response fixtures, the graph scope serves a writable SQLite graph, and the Durable Object
+upstream is a simulated Brain, the graph scope serves a writable SQLite graph, and the Durable Object
 runs in a local workerd. The rest is storage, trace and adapter tests for the implementations they name. The gate
 rejects:
 
 - unregistered evidence, and a registered check that witnesses no pinned clause, unless it names the line of a pinned
-  rule outside every requirement heading, such as the `405` with `Allow` rule;
+  rule outside every requirement heading, such as the CORS preflight rule;
 - a requirement that the pinned contract does not publish;
 - evidence that runs on no implementation the clause binds;
 - stale exceptions;
@@ -166,8 +159,7 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
-On December 20, 2026, the RC7 read probe ran in process through the Fetch handler against an in-memory SQLite
-provider, and all eight observations passed.
+On December 29, 2026, the RC8.1.2 read probe passed all nine observations over HTTP against a local SQLite provider.
 
 On December 3, 2026 the deployed Cloudflare Worker passed the read probe over the public internet after one fix. The
 first run failed the point-read ETag check: Cloudflare compressed the reply and weakened its ETag to `W/"…"`, which no

@@ -66,6 +66,7 @@ export const accepting = (type: string): RequestInit => ({
 
 export const JSON_TYPE = "application/json";
 export const JSONL_TYPE = "application/jsonl";
+export const PAGE_TYPE = "application/json;bdp=page";
 
 // A POST of a JSON value, asking for a JSON reply.
 export const jsonRequest = (value: unknown): RequestInit => ({

@@ -1,11 +1,17 @@
 import {
   type JsonValue,
   type LiveResource,
+  type Metadata,
   type Resource,
   type ResourceRef,
   resourceRefSchema,
 } from "../contracts.ts";
-import type { BeadSchema, RecordSchema, TypeRef } from "../contracts/model.ts";
+import {
+  type BeadSchema,
+  type DeclaredType,
+  type RecordSchema,
+  typeOfMember,
+} from "../contracts/model.ts";
 import { assertNever } from "../result.ts";
 import {
   encodePointer,
@@ -14,15 +20,13 @@ import {
   memberOf,
   withMember,
 } from "./json.ts";
+import { isReferenceRecord } from "./packages/authorities.ts";
 import type { Catalog } from "./packages/catalog.ts";
 import type { InstalledType } from "./packages/descriptors.ts";
 import { RELATIONSHIP_TAG } from "./packages/extension.ts";
-import {
-  type Relationship,
-  typeKey,
-  valueSchemaOf,
-} from "./packages/relationships.ts";
-import { valueProblem } from "./packages/value.ts";
+import { type Relationship } from "./packages/relationships.ts";
+import { resolved, schemaKey, typeKey } from "./packages/schemas.ts";
+import { writtenAs } from "./packages/value.ts";
 
 // The references a body stores at the places its type declares. A
 // reference-shaped literal inside open JSON is not one of them.
@@ -38,7 +42,7 @@ export type Occurrence = Readonly<{
   target: ResourceRef;
   relationship?: Relationship;
   // A target type the schema enforces on an ordinary reference.
-  to?: TypeRef;
+  to?: DeclaredType;
 }>;
 
 type Place = Readonly<{
@@ -54,25 +58,16 @@ const storedProperties = ({
 }: RecordSchema): RecordSchema["properties"] =>
   properties.filter(({ access }) => access !== "computed");
 
-export const relationshipSchemas =
-  (catalog: Catalog) =>
-  (type: TypeRef): RecordSchema => {
-    const relationship = relationshipOf(catalog, type);
-    return relationship === undefined ?
-        { kind: "record", properties: [], open: false }
-      : valueSchemaOf(relationship);
-  };
-
 const relationshipOf = (
   catalog: Catalog,
-  type: TypeRef,
+  type: DeclaredType,
 ): Relationship | undefined => catalog.relationships.get(typeKey(type));
 
 // The concrete relationship a stored link belongs to. One of an abstract family
 // says so in its tag, and one that does not stays abstract.
 function occurringAs(
   catalog: Catalog,
-  type: TypeRef,
+  type: DeclaredType,
   link: JsonValue,
 ): Relationship | undefined {
   const declared = relationshipOf(catalog, type);
@@ -108,7 +103,8 @@ function occurrencesAt(
   catalog: Catalog,
   place: Place,
 ): ReadonlyArray<Occurrence> {
-  const { schema, value, at, path } = place;
+  const { value, at, path } = place;
+  const schema = resolved(catalog.schemas, place.schema);
   const found = (
     reference: JsonValue | undefined,
     where: ReadonlyArray<string>,
@@ -143,9 +139,17 @@ function occurrencesAt(
     });
   switch (schema.kind) {
     case "ref":
-      return found(value, at, schema.to === undefined ? {} : { to: schema.to });
+      return found(
+        value,
+        at,
+        schema.to === undefined ? {} : { to: typeOfMember(schema.to) },
+      );
     case "link": {
-      const relationship = occurringAs(catalog, schema.relationship, value);
+      const relationship = occurringAs(
+        catalog,
+        typeOfMember(schema.relationship),
+        value,
+      );
       if (relationship === undefined) return [];
       return schema.compact ?
           found(value, at, { relationship })
@@ -172,15 +176,17 @@ function occurrencesAt(
         : [];
     case "d-u":
     case "union": {
-      const chosen = chosenSchema(catalog, schema, value);
-      return chosen === undefined ?
+      // Alternatives that admit one value hold the same references in it.
+      const [written] = writtenAs(catalog.schemas, schema, value);
+      return written === undefined ?
           []
-        : occurrencesAt(catalog, { ...place, schema: chosen });
+        : occurrencesAt(catalog, { ...place, schema: written });
     }
     case "any":
     case "literal":
     case "scalar":
     case "json-type":
+    case "rep":
     case "sequence":
     case "stream":
       return [];
@@ -189,32 +195,25 @@ function occurrencesAt(
   }
 }
 
-// The alternative a value was written as.
-function chosenSchema(
-  catalog: Catalog,
-  schema: Extract<BeadSchema, { kind: "d-u" | "union" }>,
-  value: JsonValue,
-): BeadSchema | undefined {
-  if (schema.kind === "d-u")
-    return schema.arms.find(({ tag }) => tag === memberOf(value, "kind"))
-      ?.payload;
-  return schema.options.find(
-    (option) =>
-      valueProblem({
-        schema: option,
-        value,
-        relationships: relationshipSchemas(catalog),
-      }) === undefined,
-  );
-}
-
 // Every reference path an installed bead type declares.
 export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
   const walk = (
-    schema: BeadSchema,
+    declared: BeadSchema,
     path: ReadonlyArray<string>,
-    within: ReadonlySet<string>,
+    entered: ReadonlySet<string>,
   ): ReadonlyArray<string> => {
+    if (declared.kind === "type-ref") {
+      const key = schemaKey(declared);
+      return entered.has(key) ?
+          []
+        : walk(
+            catalog.schemas.named(declared),
+            path,
+            new Set([...entered, key]),
+          );
+    }
+    const schema = declared;
+    const within = entered;
     const members = (
       record: RecordSchema,
       inside: ReadonlySet<string>,
@@ -230,8 +229,11 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
       case "ref":
         return [path.join("/")];
       case "link": {
-        const relationship = relationshipOf(catalog, schema.relationship);
-        const key = typeKey(schema.relationship);
+        const relationship = relationshipOf(
+          catalog,
+          typeOfMember(schema.relationship),
+        );
+        const key = typeKey(typeOfMember(schema.relationship));
         return relationship === undefined || schema.compact || within.has(key) ?
             [path.join("/")]
           : [
@@ -254,6 +256,7 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
       case "literal":
       case "scalar":
       case "json-type":
+      case "rep":
       case "sequence":
       case "stream":
         return [];
@@ -271,112 +274,156 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
 export const localTarget = ({ scope, id }: ResourceRef): string | undefined =>
   scope === undefined || scope === null ? id : undefined;
 
-type LinkEdit = (link: JsonValue) => JsonValue;
+type ReferenceMap = Readonly<{
+  catalog: Catalog;
+  schema: BeadSchema;
+  value: JsonValue;
+  map: (reference: JsonValue) => JsonValue;
+  // Every declared reference, or only those a property is itself made of: its
+  // references, and the targets of its links.
+  reach: "every" | "direct";
+}>;
 
-// Every stored link names its owner on a read.
-export function withLinkSources<R extends Resource>(
-  catalog: Catalog,
-  resource: R,
-): R {
-  return editLinks(catalog, resource, (link) =>
-    isJsonObject(link) ?
-      withMember(link, SOURCE, {
-        id: resource.id.id,
-        ...(resource.id.rev === undefined ? {} : { rev: resource.id.rev }),
-      })
-    : link,
-  );
-}
-
-// The links as they are stored, without the owner a read adds.
-export function withoutLinkSources<R extends Resource>(
-  catalog: Catalog,
-  resource: R,
-): R {
-  return editLinks(catalog, resource, (link) =>
-    isJsonObject(link) ?
-      Object.fromEntries(
-        Object.entries(link).filter(([name]) => name !== SOURCE),
-      )
-    : link,
-  );
-}
-
-function editLinks<R extends Resource>(
-  catalog: Catalog,
-  resource: R,
-  edit: LinkEdit,
-): R {
-  const type = installedTypeOf(catalog, resource);
-  if (type === undefined || resource.retired === true) return resource;
-  const walk = (schema: BeadSchema, value: JsonValue): JsonValue => {
-    const members = (record: RecordSchema, held: JsonValue): JsonValue =>
-      record.properties.reduce<JsonValue>((edited, { name, type: member }) => {
-        const child = memberOf(edited, name);
-        return child === undefined || !isJsonObject(edited) ?
-            edited
-          : withMember(edited, name, walk(member, child));
-      }, held);
-    switch (schema.kind) {
-      case "link": {
-        const relationship = relationshipOf(catalog, schema.relationship);
-        return schema.compact || relationship === undefined ?
-            value
-          : members(relationship.schema, edit(value));
-      }
-      case "record":
-        return members(schema, value);
-      case "array":
-      case "set":
-        return isJsonArray(value) ?
-            value.map((item) => walk(schema.element, item))
-          : value;
-      case "d-u":
-      case "union": {
-        const chosen = chosenSchema(catalog, schema, value);
-        return chosen === undefined ? value : walk(chosen, value);
-      }
-      case "any":
-      case "literal":
-      case "scalar":
-      case "json-type":
-      case "ref":
-      case "sequence":
-      case "stream":
-        return value;
-      default:
-        return assertNever(schema);
-    }
-  };
-  return holdsLinks(type.schema) ?
-      { ...resource, body: walk(type.schema, resource.body) }
-    : resource;
-}
-
-function holdsLinks(schema: BeadSchema): boolean {
-  switch (schema.kind) {
+function mapReferences(input: ReferenceMap): JsonValue {
+  const { catalog, value, map, reach } = input;
+  const { schemas } = catalog;
+  const { schema: declared } = input;
+  if (
+    declared.kind === "type-ref" &&
+    isReferenceRecord(typeOfMember(declared.id))
+  )
+    return map(value);
+  const [written] = writtenAs(schemas, declared, value);
+  if (written === undefined) return value;
+  const members = (
+    { properties }: RecordSchema,
+    names?: ReadonlyArray<string>,
+  ): JsonValue =>
+    properties
+      .filter(({ name }) => names?.includes(name) !== false)
+      .reduce<JsonValue>((held, { name, type }) => {
+        const member = memberOf(held, name);
+        return member === undefined || !isJsonObject(held) ?
+            held
+          : withMember(
+              held,
+              name,
+              mapReferences({ ...input, schema: type, value: member }),
+            );
+      }, value);
+  switch (written.kind) {
+    case "ref":
+      return map(value);
     case "link":
-      return !schema.compact;
+      return written.compact ?
+          map(value)
+        : members(
+            schemas.link(written.relationship),
+            reach === "direct" ? [TARGET] : undefined,
+          );
     case "record":
-      return schema.properties.some(({ type }) => holdsLinks(type));
+      return reach === "direct" ? value : members(written);
     case "array":
     case "set":
-      return holdsLinks(schema.element);
-    case "union":
-      return schema.options.some(holdsLinks);
-    case "d-u":
-      return schema.arms.some(
-        ({ payload }) => payload !== undefined && holdsLinks(payload),
-      );
+      return isJsonArray(value) ?
+          value.map((item) =>
+            mapReferences({ ...input, schema: written.element, value: item }),
+          )
+        : value;
     case "any":
     case "literal":
     case "scalar":
     case "json-type":
-    case "ref":
+    case "rep":
     case "sequence":
     case "stream":
-      return false;
+      return value;
     default:
-      return assertNever(schema);
+      return assertNever(written);
   }
+}
+
+// A value with each declared reference to this scope spelled one way, without
+// its scope: absent, null and the scope's exact URL all mean the same.
+export const localized = (
+  catalog: Catalog,
+  schema: BeadSchema,
+  value: JsonValue,
+): JsonValue =>
+  mapReferences({
+    catalog,
+    schema,
+    value,
+    reach: "every",
+    map: (reference) =>
+      isJsonObject(reference) ? withoutHome(catalog, reference) : reference,
+  });
+
+// Every reference a value holds where its type declares one, a record that
+// spells one out included.
+export function declaredReferences(
+  catalog: Catalog,
+  schema: BeadSchema,
+  value: JsonValue,
+): ReadonlyArray<JsonValue> {
+  const found: JsonValue[] = [];
+  mapReferences({
+    catalog,
+    schema,
+    value,
+    reach: "every",
+    map: (reference) => {
+      found.push(reference);
+      return reference;
+    },
+  });
+  return found;
+}
+
+export function withoutHome<T extends Readonly<{ scope?: unknown }>>(
+  { home }: Readonly<{ home?: string | undefined }>,
+  reference: T,
+): T | Omit<T, "scope"> {
+  const { scope, ...local } = reference;
+  return scope === null || (home !== undefined && scope === home) ?
+      local
+    : reference;
+}
+
+// A representation with each reference in the named properties replaced, where
+// `replace` has something for it.
+export function replaceReferences(
+  input: Readonly<{
+    catalog: Catalog;
+    representation: Metadata;
+    type: InstalledType;
+    properties: ReadonlyArray<string>;
+    replace: (reference: ResourceRef) => JsonValue | undefined;
+  }>,
+): Metadata {
+  const { catalog, representation, type, properties, replace } = input;
+  const map = (value: JsonValue): JsonValue => {
+    const parsed = resourceRefSchema.safeParse(value);
+    return parsed.success && localTarget(parsed.data) !== undefined ?
+        (replace(parsed.data) ?? value)
+      : value;
+  };
+  const body = memberOf(representation, "body");
+  if (!isJsonObject(body)) return representation;
+  return withMember(
+    representation,
+    "body",
+    type.schema.properties
+      .filter(({ name }) => properties.includes(name))
+      .reduce<Metadata>((held, { name, type: schema }) => {
+        const value = memberOf(held, name);
+        return value === undefined ? held : (
+            withMember(
+              held,
+              name,
+              mapReferences({ catalog, schema, value, map, reach: "direct" }),
+            )
+          );
+      }, body),
+  );
 }

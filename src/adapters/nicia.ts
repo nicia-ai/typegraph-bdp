@@ -1,291 +1,255 @@
-import { z } from "zod";
+import { randomUUID } from "node:crypto";
 
-import { HTTP_STATUS, resourceSchema } from "../contracts.ts";
-import { install, type Offer } from "../engine/installation.ts";
+import type { Fault } from "../contracts.ts";
+import { compareCodePoints } from "../domain/compare.ts";
+import { operationId } from "../domain/packages/descriptors.ts";
+import { byId } from "../domain/sort.ts";
+import { contractOf, fingerprintOf } from "../engine/call.ts";
+import { install, type Installation } from "../engine/installation.ts";
 import {
-  AppError,
-  guardUpstream,
-  UpstreamError,
-  ValidationError,
-} from "../errors.ts";
-import { parseJsonWith } from "../parsing.ts";
-import { err, ok } from "../result.ts";
-import type { BdpStore } from "../store.ts";
+  callEngineOf,
+  type CallTransaction,
+  type Transact,
+  type TransactionMode,
+} from "../engine/run-call.ts";
+import { AppError } from "../errors.ts";
+import { err, ok, type Result } from "../result.ts";
+import type { BdpStore, CallEngine } from "../store.ts";
+import {
+  type BrainClient,
+  type BrainOptions,
+  openBrain,
+} from "./nicia/client.ts";
+import { niciaPackage } from "./nicia/package.ts";
+import { type Proposals, proposalsOf } from "./nicia/proposals.ts";
+import {
+  RecordMovedError,
+  type Records,
+  recordsOf,
+  recordWriterOf,
+  type Served,
+} from "./nicia/records.ts";
+import { claimKey, type ReplyLog, savedReplies } from "./nicia/replies.ts";
+import { PROPOSALS } from "./nicia/types.ts";
 
-const SERVICE = "Nicia Brain API";
-const READ_TIMEOUT_MS = 15_000;
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// Serves one Nicia Brain as a BDP scope, over the Brain's public API alone. A
+// record is a resource, unversioned because the API serves no revision of one.
+// The Brain's policy decides every write: what it admits is made, and what it
+// would hold for review is refused and has to be proposed.
 
-const brainAddress = z
-  .string()
-  .min(1)
-  .max(200)
-  .regex(/^[^/\s]+$/u)
-  .refine((value) => value.isWellFormed() && value !== "." && value !== "..");
+export type NiciaOptions = BrainOptions &
+  Readonly<{
+    // Keeps the reply each idempotency key earned. Without one a key is refused.
+    replies?: ReplyLog;
+    clock?: () => Date;
+  }>;
 
-const niciaOptionsSchema = z
-  .strictObject({
-    apiOrigin: z.url().transform((value) => new URL(value)),
-    brain: brainAddress,
-    brainId: brainAddress,
-    brainKey: z.string().regex(/^nbk_[a-zA-Z0-9_-]+$/u),
-  })
-  .readonly();
-
-// Public Brain GET /v1/brains/{handle}/records/{recordId}, as served to a
-// Brain key. Nested governance objects are relayed as JSON for Nicia clients.
-const niciaRecordId = z
-  .string()
-  .max(509)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
-const jsonObject = z.record(z.string(), z.json()).readonly();
-const niciaRecord = z
-  .strictObject({
-    id: niciaRecordId,
-    kind: z
-      .string()
-      .max(64)
-      .regex(/^[a-z][a-z0-9_]*$/u)
-      .optional(),
-    label: z.string().optional(),
-    fields: jsonObject,
-    links: z
-      .record(z.string(), z.array(niciaRecordId).readonly())
-      .readonly()
-      .optional(),
-    sources: z.array(z.string()).readonly().optional(),
-    evidence: z.array(jsonObject).readonly().optional(),
-    undeclared: z.array(z.string()).readonly().optional(),
-    validity: jsonObject.optional(),
-    verification: jsonObject.optional(),
-    support: jsonObject.optional(),
-    confirmed: z.boolean().optional(),
-    lastConfirmed: jsonObject.optional(),
-    release: z
-      .strictObject({ number: z.int().positive() })
-      .readonly()
-      .optional(),
-    pending: z
-      .strictObject({ source: z.string().min(1), snapshot: z.string().min(1) })
-      .readonly()
-      .optional(),
-    token: z.string().min(1),
-    updatedAt: z.iso.datetime(),
-  })
-  .readonly();
-
-const niciaWarning = z
-  .strictObject({
-    kind: z.enum([
-      "processing",
-      "access_scoped",
-      "truncated",
-      "staged_pending",
-      "contested",
-      "answer_not_current",
-      "evidence_moved",
-      "outdated_values",
-      "import_processing",
-      "historical_annotations_unavailable",
-    ]),
-    count: z.int().nonnegative().optional(),
-    detail: z.string().optional(),
-    subject: niciaRecordId.optional(),
-    predicate: z.string().optional(),
-  })
-  .readonly();
-
-const niciaPointRead = z
-  .strictObject({
-    record: niciaRecord,
-    receipt: z.string().min(1),
-    staged: z.int().nonnegative().nullable(),
-    warnings: z.array(niciaWarning).readonly(),
-  })
-  .readonly();
-
-const niciaBrainIdentity = z
-  .strictObject({
-    brain: z
-      .strictObject({
-        id: brainAddress,
-        generation: z.string().min(1),
-        handle: brainAddress,
-        name: z.string(),
-        purpose: z.string().optional(),
-        schema: z.string(),
-        mode: z.enum(["reviewed", "trivial", "open", "unrestricted"]),
-        metadata: jsonObject,
-        documentCount: z.int().nonnegative().optional(),
-        recordCount: z.int().nonnegative().optional(),
-        createdAt: z.iso.datetime(),
-        updatedAt: z.iso.datetime().optional(),
-      })
-      .readonly(),
-  })
-  .readonly();
-
-const niciaPointEnvelope = z.strictObject({ data: niciaPointRead }).readonly();
-const niciaBrainEnvelope = z
-  .strictObject({ data: niciaBrainIdentity })
-  .readonly();
-
-type NiciaOptions = Readonly<{
-  apiOrigin: string;
-  brain: string;
-  // The immutable ID the Brain address must resolve to before any record is served.
-  brainId: string;
-  brainKey: string;
-  fetch?: typeof globalThis.fetch;
-}>;
-
-// A Brain key reads one record by its address. The API has no bounded walk over
-// every record, so this scope cannot offer List, which BDP requires.
-const OFFER = {
-  revisionModel: "unversioned",
-  calls: "none",
-  idempotency: false,
-} as const satisfies Offer;
 const CAPABILITIES = {
   scope: {
     storageClasses: ["durable"],
     revisionModel: "unversioned",
     idModel: "reusable",
+    provenance: false,
+    adHoc: false,
   },
-  basis: { show: {}, types: {}, operations: {} },
+  intrinsics: {
+    show: { expand: true },
+    list: {},
+    types: {},
+    operations: {},
+    call: {},
+  },
 } as const;
 
-function isApiOrigin(url: URL): boolean {
-  const secure =
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname));
-  return secure && url.href === `${url.origin}/`;
-}
+// How often a write is tried again over a record that keeps changing.
+const WRITE_ATTEMPTS = 4;
 
-async function readUpstream<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    return await guardUpstream(SERVICE, operation);
-  } catch (cause) {
-    throw new UpstreamError(SERVICE, "Request failed.", { cause });
-  }
-}
+type Scope = Readonly<{
+  client: BrainClient;
+  records: Records;
+  proposals: Proposals;
+  installation: Installation;
+  clock: () => Date;
+  replies: ReplyLog | undefined;
+}>;
 
-// Opens a Brain once its identity is verified, so every store serves the Brain
-// it was configured for.
-export async function openNiciaStore(options: NiciaOptions): Promise<BdpStore> {
-  const config = niciaOptionsSchema.safeParse({
-    apiOrigin: options.apiOrigin,
-    brain: options.brain,
-    brainId: options.brainId,
-    brainKey: options.brainKey,
+export async function openNiciaStore(
+  options: NiciaOptions,
+): Promise<BdpStore & Required<Pick<BdpStore, "list" | "call">>> {
+  const { replies, clock = () => new Date(), ...brain } = options;
+  const client = await openBrain(brain);
+  const records = recordsOf(client);
+  const proposals = proposalsOf(client);
+  const installation = install({
+    offer: {
+      revisionModel: "unversioned",
+      calls: "writes",
+      idempotency: replies !== undefined,
+    },
+    packages: [niciaPackage(proposals)],
   });
-  if (!config.success || !isApiOrigin(config.data.apiOrigin)) {
-    throw new ValidationError(
-      "Nicia requires a secure API origin, a Brain address, an immutable Brain ID, and an nbk_ Brain key.",
-    );
-  }
-
-  const { apiOrigin, brain, brainId, brainKey } = config.data;
-  const path = `/v1/brains/${encodeURIComponent(brain)}`;
-  const request = options.fetch ?? globalThis.fetch;
-  const read = async (route: string): Promise<Response> => {
-    const response = await readUpstream(() =>
-      request(new URL(route, apiOrigin), {
-        method: "GET",
-        headers: {
-          accept: "application/json",
-          authorization: `Bearer ${brainKey}`,
-        },
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-      }),
-    );
-    if (response.status !== HTTP_STATUS.OK) {
-      await response.body?.cancel().catch(() => undefined);
-    }
-    return response;
-  };
-  const identity = await read(path);
-  if (identity.status !== HTTP_STATUS.OK) {
-    throw new UpstreamError(
-      SERVICE,
-      `Brain identity request returned HTTP ${identity.status}.`,
-    );
-  }
-  const brainIdentity = parseJsonWith(
-    await readUpstream(() => identity.text()),
-    niciaBrainEnvelope,
-  );
-  if (!brainIdentity.ok)
-    throw new UpstreamError(
-      SERVICE,
-      `Brain identity response was not understood: ${brainIdentity.error}`,
-    );
-  if (brainIdentity.value.data.brain.id !== brainId) {
-    throw new UpstreamError(
-      SERVICE,
-      "The configured Brain ID could not be verified.",
-    );
-  }
-  const { catalog, descriptors } = install({ offer: OFFER });
+  const { catalog, descriptors } = installation;
+  const scope = { client, records, proposals, installation, clock, replies };
   return {
     catalog,
     descriptors,
     capabilities: CAPABILITIES,
-    revisionModel: "unversioned",
     async get({ id }) {
-      const descriptor = descriptors.find((item) => item.id.id === id);
-      if (descriptor !== undefined) return ok(descriptor);
-      const recordId = niciaRecordId.safeParse(id);
-      if (!recordId.success) return err({ code: "resource-not-found" });
-
-      const response = await read(`${path}/records/${recordId.data}`);
-      if (response.status === HTTP_STATUS.NOT_FOUND)
-        return err({ code: "resource-not-found" });
-      if (response.status === HTTP_STATUS.CONFLICT) {
-        throw new UpstreamError(
-          SERVICE,
-          "This address matches multiple Brain records.",
-        );
-      }
-      if (response.status !== HTTP_STATUS.OK) {
-        throw new UpstreamError(
-          SERVICE,
-          `Record request returned HTTP ${response.status}.`,
-        );
-      }
-
-      const parsed = parseJsonWith(
-        await readUpstream(() => response.text()),
-        niciaPointEnvelope,
-      );
-      if (!parsed.ok)
-        throw new UpstreamError(
-          SERVICE,
-          `Record response was not understood: ${parsed.error}`,
-        );
-      if (parsed.value.data.record.id !== id) {
-        throw new UpstreamError(
-          SERVICE,
-          "Record response did not match the requested representation.",
-        );
-      }
-      const { id: _id, token: _token, ...body } = parsed.value.data.record;
-      const { receipt, staged, warnings } = parsed.value.data;
-      const resource = resourceSchema.safeParse({
-        id: { id },
-        type: "nicia/record",
-        body,
-        metadata: { nicia: { receipt, staged, warnings } },
+      const found =
+        descriptors.find((item) => item.id.id === id) ??
+        (await proposals.find(id)) ??
+        (await records.find(id))?.resource;
+      return found === undefined ?
+          err({ code: "resource-not-found" })
+        : ok(found);
+    },
+    list: async ({ at, includeSystem, limit }) => {
+      // No moment of a Brain can be read twice, so none was ever named.
+      if (at !== undefined) return err({ code: "cursor-expired" });
+      const found = await records.first(limit);
+      if (!found.ok) return found;
+      const last = found.value.at(-1)?.id.id;
+      // Enough records before the proposals leave none of them wanted.
+      const reachesProposals =
+        limit === undefined ||
+        found.value.length < limit ||
+        last === undefined ||
+        compareCodePoints(last, PROPOSALS) > 0;
+      return ok({
+        items: [
+          ...found.value,
+          ...(reachesProposals ? await proposals.waiting() : []),
+          ...(includeSystem ? descriptors : []),
+        ]
+          .toSorted(byId)
+          .slice(0, limit),
       });
-      if (!resource.success) {
-        throw new AppError(
-          "internal",
-          "The Brain record could not be projected.",
-        );
+    },
+    call: callsOf(scope),
+  };
+}
+
+const hooksOf = ({ clock }: Scope) => ({ clock, mint: randomUUID });
+
+function callsOf(scope: Scope): CallEngine {
+  const { installation, replies, clock } = scope;
+  const engine = callEngineOf({
+    installation,
+    hooks: hooksOf(scope),
+    transact: transactOf(scope, {
+      members: replies === undefined ? {} : { replays: savedReplies(replies) },
+      writing: () => undefined,
+    }),
+  });
+  return {
+    ...engine,
+    async call(input) {
+      const { idempotencyKey: key } = input.request;
+      const operation = installation.catalog.operations.get(input.operation);
+      if (replies === undefined || key === undefined || operation === undefined)
+        return engine.call(input);
+      const claim = claimKey(replies, {
+        key,
+        fingerprint: fingerprintOf(input),
+        contract: contractOf(operation),
+        now: clock().getTime(),
+      });
+      // A decision's one request is its effect.
+      const progress = { written: DECISIONS.has(input.operation) };
+      try {
+        return await callEngineOf({
+          installation,
+          hooks: hooksOf(scope),
+          transact: transactOf(scope, {
+            members: claim.members,
+            writing: () => {
+              progress.written = true;
+            },
+          }),
+        }).call(input);
+      } catch (cause) {
+        await claim.abandon(progress);
+        throw cause;
       }
-      return ok(resource.data);
     },
   };
 }
+
+const DECISIONS: ReadonlySet<string> = new Set(
+  ["approve", "reject", "apply"].map((member) => operationId("nicia", member)),
+);
+
+// A Call's reads and its one write. Nicia commits that write on its own and
+// only where the record is still as it was read, so a Call that lost a race
+// has written nothing and runs again over what the winner left.
+function transactOf(
+  { client, records, proposals }: Scope,
+  call: Readonly<{
+    members: Pick<CallTransaction, "replays" | "admit">;
+    // Told before a request that may write.
+    writing: () => void;
+  }>,
+): Transact<CallTransaction> {
+  const attempt = (turn: "final" | "again"): CallTransaction => {
+    const read = new Map<string, Served>();
+    const writer = recordWriterOf(client, {
+      records,
+      priorOf: (id) => read.get(id),
+    });
+    const settled = async <T>(
+      write: () => Promise<Result<T, Fault>>,
+    ): Promise<Result<T, Fault>> => {
+      call.writing();
+      try {
+        return await write();
+      } catch (cause) {
+        if (turn === "again" || !(cause instanceof RecordMovedError))
+          throw cause;
+        return err({ code: "temporarily-unavailable", detail: cause.detail });
+      }
+    };
+    return {
+      ...call.members,
+      reader: {
+        head: async (id) => {
+          const served = await records.find(id);
+          if (served === undefined) return proposals.find(id);
+          read.set(id, served);
+          return served.resource;
+        },
+        // Links between records are plain IDs here, which BDP does not manage.
+        referrers: () => Promise.resolve([]),
+        live: unreachable,
+        origins: unreachable,
+      },
+      model: {
+        revisionModel: "unversioned",
+        adHoc: false,
+        aliases: false,
+        store: (resource) => settled(() => writer.store(resource)),
+        propose: async (resource) => {
+          const held = await settled(() => writer.hold(resource));
+          return held.ok ? ok({ id: `${PROPOSALS}${held.value}` }) : held;
+        },
+      },
+    };
+  };
+  return async <T>(
+    _mode: TransactionMode,
+    run: (tx: CallTransaction) => Promise<T>,
+  ): Promise<T> => {
+    for (let left = WRITE_ATTEMPTS - 1; left > 0; left -= 1)
+      try {
+        return await run(attempt("again"));
+      } catch (cause) {
+        if (!(cause instanceof RecordMovedError)) throw cause;
+      }
+    return run(attempt("final"));
+  };
+}
+
+// Nothing installed here computes a property, manages a link or reads the
+// whole scope, which are what would ask for every record.
+const unreachable = (): never => {
+  throw new AppError("internal", "A Brain is never read whole");
+};

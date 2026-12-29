@@ -1,16 +1,17 @@
 import type { JsonValue } from "../../contracts.ts";
 import type {
   BeadSchema,
+  DeclaredType,
   PropertySchema,
   RecordSchema,
   ScalarConstraints,
   ScalarSchema,
-  TypeRef,
 } from "../../contracts/model.ts";
-import { assertNever } from "../../result.ts";
-import { canonicalJson, toJson } from "../json.ts";
+import { memberIdOf } from "../../contracts/model.ts";
+import { assertNever, requireDefined } from "../../result.ts";
+import { canonicalJson } from "../json.ts";
 import { describedBy } from "./annotations.ts";
-import { MODEL, modelMember } from "./authorities.ts";
+import { CORE, coreMember, MODEL, modelMember } from "./authorities.ts";
 import {
   ARRAY_FACETS,
   type Declaration,
@@ -18,34 +19,41 @@ import {
 } from "./distribution.ts";
 import {
   type BuiltIn,
-  concreteTypesOf,
   dereference,
   type EffectiveRecord,
   effectiveRecord,
   type Instance,
   instantiate,
   parentOf,
-  representedType,
   type Scoped,
   targetOf,
   within,
 } from "./instances.ts";
 import { elementOf, standaloneSchema } from "./json-schema.ts";
 import { invalidPackage, valueMember } from "./namespace.ts";
+import {
+  type NamedSchema,
+  resolved,
+  schemaKey,
+  type Schemas,
+} from "./schemas.ts";
 
-// Lowers a declaration to the schema an installed descriptor carries. Aliases
-// and type arguments expand away. A recursive type, and a record whose extra
-// members are typed, have no native arm and become the smallest `json-type`.
+// Lowers a declaration to the schema an installed descriptor carries. A named
+// type stays a name, and what it stands for joins the installation's schemas. A
+// record whose extra members are typed has no native arm and becomes the
+// smallest `json-type`.
 
-const RELATIONSHIP_BINDING = "extern.bdp.relationship";
+export const RELATIONSHIP_BINDING = "extern.bdp.relationship";
 
-export function typeRefOf(instance: Instance): TypeRef {
+export function typeRefOf(instance: Instance): DeclaredType {
   const { space, path } = instance.member;
   return { authority: space.authority, type: path };
 }
 
 const memberOf = (instance: Instance, path: string): boolean =>
   instance.member.space.authority === MODEL && instance.member.path === path;
+const coreMemberOf = (instance: Instance, path: string): boolean =>
+  instance.member.space.authority === CORE && instance.member.path === path;
 
 // Whether a value schema descends from the sentinel, not counting the sentinel.
 export function isRelationship(instance: Instance): boolean {
@@ -56,30 +64,6 @@ export function isRelationship(instance: Instance): boolean {
   )
     if (memberOf(parent, modelMember.relationship)) return true;
   return false;
-}
-
-const recursion = new WeakMap<Declaration, Map<string, boolean>>();
-
-// Whether a named type contains itself. Instances of one generic differ.
-function isRecursive(instance: Instance): boolean {
-  const known =
-    recursion.get(instance.scoped.declaration) ?? new Map<string, boolean>();
-  recursion.set(instance.scoped.declaration, known);
-  const cached = known.get(instance.name);
-  if (cached !== undefined) return cached;
-  const seen = new Set<string>();
-  const reaches = (scoped: Scoped): boolean =>
-    childrenOf(scoped).some((child) => {
-      if (child.kind === "inline") return reaches(child.scoped);
-      const { name, scoped: next } = child.instance;
-      if (name === instance.name) return true;
-      if (seen.has(name)) return false;
-      seen.add(name);
-      return reaches(next);
-    });
-  const found = reaches(instance.scoped);
-  known.set(instance.name, found);
-  return found;
 }
 
 // Whether a named type reaches itself through aliases and union options alone,
@@ -101,49 +85,6 @@ function aliasesItself(instance: Instance): boolean {
   return reaches(instance.scoped);
 }
 
-const COLLECTIONS: ReadonlySet<BuiltIn> = new Set([
-  "array",
-  "set",
-  "sequence",
-  "stream",
-]);
-
-type Child =
-  | Readonly<{ kind: "inline"; scoped: Scoped }>
-  | Readonly<{ kind: "named"; instance: Instance }>;
-
-function childrenOf(source: Scoped): ReadonlyArray<Child> {
-  const scoped = dereference(source);
-  const { declaration } = scoped;
-  const { type } = declaration;
-  const target = type === undefined ? undefined : targetOf(scoped, type);
-  // A reference names a resource and embeds nothing of its type.
-  if (target?.kind === "built-in" && target.name === "ref") return [];
-  const element =
-    target?.kind === "built-in" && COLLECTIONS.has(target.name) ?
-      [elementOf(scoped)]
-    : [];
-  const inline = [
-    ...(declaration.anyOf ?? []),
-    ...Object.values(declaration.arms ?? {}),
-    ...Object.values(declaration.properties ?? {}),
-    ...element,
-    ...(declaration.additionalProperties === undefined ?
-      []
-    : [declaration.additionalProperties]),
-  ].map((item): Child => ({ kind: "inline", scoped: within(scoped, item) }));
-  const parent = parentOf(scoped);
-  return [
-    ...inline,
-    ...(parent === undefined ?
-      []
-    : [{ kind: "named", instance: parent } as const]),
-    ...(target?.kind === "instance" ?
-      [{ kind: "named", instance: target.instance } as const]
-    : []),
-  ];
-}
-
 const opaque = (scoped: Scoped): BeadSchema => ({
   kind: "json-type",
   jsonSchema: {
@@ -154,9 +95,8 @@ const opaque = (scoped: Scoped): BeadSchema => ({
 
 export function lower(source: Scoped): BeadSchema {
   const scoped = dereference(source);
-  const represented = representedType(source);
-  if (represented !== undefined) return lowerRepresented(represented);
   const { declaration, space } = scoped;
+  if (declaration.jsonSchema !== undefined) return lowerJsonSchema(scoped);
   if (declaration.const !== undefined)
     return { kind: "literal", value: declaration.const };
   if (declaration.anyOf !== undefined) {
@@ -164,7 +104,9 @@ export function lower(source: Scoped): BeadSchema {
       throw invalidPackage(space.name, "a union has no options");
     return {
       kind: "union",
-      options: declaration.anyOf.map((option) => lower(within(scoped, option))),
+      options: declaration.anyOf.map((option) =>
+        lowerProperty(within(scoped, option)),
+      ),
     };
   }
   if (declaration.arms !== undefined) return lowerArms(scoped);
@@ -176,8 +118,96 @@ export function lower(source: Scoped): BeadSchema {
     : lowerNamed(scoped, target.instance);
 }
 
+// The members that describe a declaration's place rather than its value, which
+// may stand beside an opaque schema.
+const PLACEMENT: ReadonlySet<string> = new Set([
+  "jsonSchema",
+  "optional",
+  "default",
+  "access",
+  "about",
+  "$metadata",
+]);
+
+function lowerJsonSchema({ declaration, space }: Scoped): BeadSchema {
+  const stray = Object.entries(declaration).find(
+    ([name, value]) => value !== undefined && !PLACEMENT.has(name),
+  );
+  if (stray !== undefined)
+    throw invalidPackage(
+      space.name,
+      `${stray[0]} cannot stand beside a jsonSchema`,
+    );
+  return {
+    kind: "json-type",
+    jsonSchema: {
+      kind: "inline",
+      text: JSON.stringify(declaration.jsonSchema),
+    },
+  };
+}
+
+// The schema a type argument stands for. A bead type is legal here, where it
+// says what a reference or a representation is of.
+function lowerArgument(source: Scoped): BeadSchema {
+  const scoped = dereference(source);
+  const { type } = scoped.declaration;
+  const target = type === undefined ? undefined : targetOf(scoped, type);
+  return target?.kind === "instance" && target.instance.member.kind === "type" ?
+      named(target.instance, () =>
+        recordSchema(bodyRecord(target.instance.scoped)),
+      )
+    : lower(scoped);
+}
+
+const argumentsOf = ({ member, scoped }: Instance): ReadonlyArray<Scoped> =>
+  Object.keys(member.declaration.typeParameters ?? {}).flatMap((parameter) => {
+    const bound = scoped.bindings.get(parameter);
+    return bound === undefined ? [] : [bound];
+  });
+
+const schemasOf = ({ space }: Scoped): Pick<Schemas, "named"> => ({
+  named: (reference) =>
+    requireDefined(
+      space.schemas.get(schemaKey(reference)),
+      reference.id.memberName,
+    ),
+});
+
+// Refers to a declared type by name and records what the name stands for. The
+// name is known before its own schema is lowered, which ends a recursive one.
+function named(instance: Instance, schema: () => BeadSchema): NamedSchema {
+  const supplied = argumentsOf(instance).map(lowerArgument);
+  const reference: NamedSchema = {
+    kind: "type-ref",
+    id: memberIdOf(typeRefOf(instance)),
+    ...(supplied.length === 0 ? {} : { arguments: supplied }),
+  };
+  const { schemas } = instance.member.space;
+  const key = schemaKey(reference);
+  if (!schemas.has(key)) {
+    schemas.set(key, { kind: "any" });
+    schemas.set(key, schema());
+  }
+  return reference;
+}
+
 function lowerNamed(scoped: Scoped, instance: Instance): BeadSchema {
   if (memberOf(instance, modelMember.resourceRef)) return { kind: "ref" };
+  if (coreMemberOf(instance, coreMember.ref))
+    return lowerReference(scoped, instance);
+  if (scoped.declaration.enforce !== undefined)
+    throw invalidPackage(
+      scoped.space.name,
+      "only an ordinary reference can enforce its type",
+    );
+  if (coreMemberOf(instance, coreMember.rep)) {
+    const [body] = argumentsOf(instance);
+    return {
+      kind: "rep",
+      body: body === undefined ? { kind: "any" } : lowerArgument(body),
+    };
+  }
   if (memberOf(instance, modelMember.relationship))
     throw invalidPackage(
       scoped.space.name,
@@ -188,7 +218,7 @@ function lowerNamed(scoped: Scoped, instance: Instance): BeadSchema {
   if (isRelationship(instance))
     return {
       kind: "link",
-      relationship: typeRefOf(instance),
+      relationship: memberIdOf(typeRefOf(instance)),
       compact: false,
     };
   if (instance.member.kind === "type")
@@ -201,56 +231,27 @@ function lowerNamed(scoped: Scoped, instance: Instance): BeadSchema {
       scoped.space.name,
       `${instance.name} names itself without containing anything`,
     );
-  if (isRecursive(instance))
-    return opaque({
-      ...scoped,
-      declaration: withoutPlacement(scoped.declaration),
-    });
-  const named = lower(instance.scoped);
-  return constrain(scoped, named);
+  const reference = named(instance, () => lower(instance.scoped));
+  // A name has nowhere to hold a constraint added where it is used.
+  return isConstrained(scoped.declaration) ?
+      constrain(scoped, resolved(schemasOf(scoped), reference))
+    : reference;
 }
 
-// The body of a representation is that of one concrete type. Types that read
-// alike share an option, and a type nothing concrete refines reads as anything.
-function lowerRepresented(instance: Instance): BeadSchema {
-  const bodies = concreteTypesOf(instance).map(({ scoped }): RecordSchema => {
-    const { properties, open } = recordSchema(bodyRecord(scoped));
-    return {
-      kind: "record",
-      properties: properties.map(({ name, type, required, access }) => ({
-        name,
-        type,
-        required: required && access !== "computed",
-        ...(access === undefined ? {} : { access }),
-      })),
-      open,
-    };
-  });
-  const options = distinct(bodies);
-  const [only] = options;
-  if (only === undefined) return { kind: "record", properties: [], open: true };
-  return options.length === 1 ? only : { kind: "union", options };
-}
-
-const distinct = (
-  bodies: ReadonlyArray<RecordSchema>,
-): ReadonlyArray<RecordSchema> => [
-  ...new Map(
-    bodies.map((body) => [canonicalJson(toJson(body) ?? null), body] as const),
-  ).values(),
-];
-
-// What a declaration says about a value, without its place in a record.
-function withoutPlacement(declaration: Declaration): Declaration {
-  const {
-    optional: _optional,
-    default: _default,
-    access: _access,
-    about: _about,
-    $metadata: _metadata,
-    ...value
-  } = declaration;
-  return value;
+function lowerReference(scoped: Scoped, instance: Instance): BeadSchema {
+  if (scoped.declaration.enforce !== true) return { kind: "ref" };
+  const [argument] = argumentsOf(instance);
+  const { type } = argument?.declaration ?? {};
+  const target =
+    argument === undefined || type === undefined ?
+      undefined
+    : targetOf(argument, type);
+  if (target?.kind !== "instance" || target.instance.member.kind !== "type")
+    throw invalidPackage(
+      scoped.space.name,
+      "an enforced reference must name a bead type",
+    );
+  return { kind: "ref", to: memberIdOf(typeRefOf(target.instance)) };
 }
 
 function lowerArms(scoped: Scoped): BeadSchema {
@@ -261,9 +262,10 @@ function lowerArms(scoped: Scoped): BeadSchema {
     kind: "d-u",
     arms: arms.map(([tag, arm]) => {
       const payload = lower(within(scoped, arm));
+      const record = resolved(schemasOf(scoped), payload);
       if (
-        payload.kind !== "record" ||
-        payload.properties.some(({ name }) => name === "kind")
+        record.kind !== "record" ||
+        record.properties.some(({ name }) => name === "kind")
       )
         throw invalidPackage(
           scoped.space.name,
@@ -298,11 +300,12 @@ export function bodyRecord(scoped: Scoped): EffectiveRecord {
 export function recordSchema(record: EffectiveRecord): RecordSchema {
   const properties = [...record.properties].map(
     ([name, property]): PropertySchema => {
-      const { access, optional } = property.declaration;
+      const { access, optional, default: fallback } = property.declaration;
       return {
         name,
         type: lowerProperty(property),
         required: optional !== true,
+        ...(fallback === undefined ? {} : { default: fallback }),
         ...(access === undefined ? {} : { access }),
         ...describedBy(property.declaration),
       };
@@ -320,14 +323,15 @@ export function recordSchema(record: EffectiveRecord): RecordSchema {
   };
 }
 
-// A stored reference annotated with a relationship holds compact links.
+// A stored reference annotated with a relationship holds compact links, as the
+// whole of a property or as one alternative of it.
 function lowerProperty(scoped: Scoped): BeadSchema {
   const schema = lower(scoped);
-  const named = scoped.declaration.$metadata?.[RELATIONSHIP_BINDING];
-  if (named === undefined) return schema;
+  const binding = scoped.declaration.$metadata?.[RELATIONSHIP_BINDING];
+  if (binding === undefined) return schema;
   const family =
-    typeof named === "string" ?
-      instantiate(valueMember(scoped, named))
+    typeof binding === "string" ?
+      instantiate(valueMember(scoped, binding))
     : undefined;
   if (
     family === undefined ||
@@ -336,11 +340,11 @@ function lowerProperty(scoped: Scoped): BeadSchema {
   )
     throw invalidPackage(
       scoped.space.name,
-      `${canonicalJson(named)} names no concrete relationship`,
+      `${canonicalJson(binding)} names no concrete relationship`,
     );
   const link: BeadSchema = {
     kind: "link",
-    relationship: typeRefOf(family),
+    relationship: memberIdOf(typeRefOf(family)),
     compact: true,
   };
   if (schema.kind === "ref") return link;
@@ -397,7 +401,11 @@ function lowerBuiltIn(scoped: Scoped, name: BuiltIn): BeadSchema {
 
 // The required stored members of a set element, which may key the set. A
 // record link keys on its relationship's members.
-function storedKeys(scoped: Scoped, member: BeadSchema): ReadonlyArray<string> {
+function storedKeys(
+  scoped: Scoped,
+  element: BeadSchema,
+): ReadonlyArray<string> {
+  const member = resolved(schemasOf(scoped), element);
   if (member.kind === "record")
     return member.properties
       .filter(({ required, access }) => required && access !== "computed")
@@ -427,6 +435,11 @@ const NUMERIC_FACETS: ReadonlySet<string> = new Set([
 // Adds a declaration's own facets to the schema it names. Both apply, so a
 // facet set twice keeps the tighter value, and two that do not combine are
 // refused rather than one dropped.
+const isConstrained = (declaration: Declaration): boolean =>
+  [...SCALAR_FACETS, ...ARRAY_FACETS].some(
+    (name) => declaration[name] !== undefined,
+  );
+
 function constrain(scoped: Scoped, schema: BeadSchema): BeadSchema {
   const { declaration, space } = scoped;
   const scalar = SCALAR_FACETS.filter(
@@ -511,17 +524,4 @@ function isInverted(constraints: ScalarConstraints): boolean {
   const low = Math.max(minimum ?? -Infinity, exclusiveMinimum ?? -Infinity);
   const high = Math.min(maximum ?? Infinity, exclusiveMaximum ?? Infinity);
   return low > high || minLength > maxLength;
-}
-
-// The creation defaults a record declares for its direct properties.
-export function defaultsOf(
-  record: EffectiveRecord,
-): ReadonlyMap<string, JsonValue> {
-  return new Map(
-    [...record.properties].flatMap(([name, { declaration }]) =>
-      declaration.default === undefined ?
-        []
-      : [[name, declaration.default] as const],
-    ),
-  );
 }

@@ -26,18 +26,26 @@ const brainRead = {
 } as const;
 
 describe("the Nicia Brain adapter", () => {
-  it("offers Show alone: a Brain key cannot walk every record", async () => {
+  it("offers every mandatory intrinsic and Core's writes, and nothing that keeps history", async () => {
     const store = await openNiciaStore({ ...options, fetch: brainFetch() });
     expect(store.capabilities).toStrictEqual({
       scope: {
         storageClasses: ["durable"],
         revisionModel: "unversioned",
         idModel: "reusable",
+        adHoc: false,
+        provenance: false,
       },
-      basis: { show: {}, types: {}, operations: {} },
+      intrinsics: {
+        show: { expand: true },
+        list: {},
+        types: {},
+        operations: {},
+        call: {},
+      },
     });
     const { send } = serve({ store });
-    for (const path of ["-/list", "-/changes", "-/export", `${id}/-/revisions`])
+    for (const path of ["-/changes", "-/export", `${id}/-/revisions`])
       await expectProblem(await send(path), {
         status: 501,
         code: "capability-not-supported",
@@ -64,7 +72,8 @@ describe("the Nicia Brain adapter", () => {
       ok: true,
       value: {
         id: { id },
-        type: "nicia/record",
+        type: "Record",
+        authority: "urn:nicia:brain:1.0.0",
         body: {
           kind: "rule",
           label: "Discount policy",

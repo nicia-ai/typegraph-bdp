@@ -5,7 +5,6 @@ import {
   type JsonValue,
   type Metadata,
   metadataSchema,
-  type Resource,
 } from "../../src/contracts.ts";
 import { isJsonObject } from "../../src/domain/json.ts";
 import { projectResource } from "../../src/domain/selector.ts";
@@ -19,13 +18,13 @@ const sampleBody = {
   "a/b": "slash",
   "m~n": "tilde",
 } as const;
-const resource: Resource = {
+const resource = {
   id: { id: "item", rev: "r1" },
   type: "note",
   body: sampleBody,
   metadata: { owner: "me" },
   storageClass: "durable",
-};
+} satisfies Metadata;
 const envelope = { id: resource.id, type: "note" } as const;
 
 type Path = ReadonlyArray<string>;
@@ -70,7 +69,7 @@ function isPrefix(prefix: Path, path: Path): boolean {
   );
 }
 
-type Generated = Readonly<{ value: Resource; document: Metadata }>;
+type Generated = Readonly<{ value: Metadata; document: Metadata }>;
 
 const resourceArbitrary = fc
   .dictionary(fc.string({ maxLength: 4 }), fc.jsonValue({ maxDepth: 3 }), {
@@ -174,7 +173,7 @@ describe("resource projection", () => {
   it("keeps a member named __proto__ as data", () => {
     const parsed = parseJson('{"__proto__":{"x":1},"y":2}');
     const body = metadataSchema.parse(parsed.ok ? parsed.value : undefined);
-    const value: Resource = { id: { id: "item" }, type: "note", body };
+    const value: Metadata = { id: { id: "item" }, type: "note", body };
     const projected = projectResource(value, { include: ["/body/__proto__"] });
     const projectedBody = projected["body"];
     expect(
@@ -228,8 +227,8 @@ describe("resource projection", () => {
           const projected = projectResource(value, {
             omit: paths.map(pointer),
           });
-          expect(projected["id"]).toStrictEqual(value.id);
-          expect(projected["type"]).toBe(value.type);
+          expect(projected["id"]).toStrictEqual(value["id"]);
+          expect(projected["type"]).toBe(value["type"]);
           for (const path of paths)
             expect(resolve(projected, path)).toBeUndefined();
           for (const { path, leaf } of objectPaths(document)) {

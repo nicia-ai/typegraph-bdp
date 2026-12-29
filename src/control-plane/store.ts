@@ -4,12 +4,10 @@ import { z } from "zod";
 import { openDurableScope } from "../durable-scope.ts";
 import { AppError, reportToConsole } from "../errors.ts";
 import { accessSchema } from "../http/authentication.ts";
-import { preflight } from "../http/cors.ts";
 import { scopeUrlSchema } from "../http/discovery.ts";
 import { missing, unavailable } from "../http/responses.ts";
 import { parseWith } from "../parsing.ts";
 import { assertNever } from "../result.ts";
-import { workerReply } from "../worker-shell.ts";
 import {
   createStoreShell,
   type StoreCreation,
@@ -95,16 +93,13 @@ export class BdpStoreObject extends DurableObject<Env> {
   // may open the store, so no other event is delivered until it is answered.
   override async fetch(request: Request): Promise<Response> {
     const cause = crypto.randomUUID();
-    if (request.method === "OPTIONS") return workerReply(preflight());
     const answer = async (): Promise<Response> => {
       const outcome = await this.#shell.request(request, cause);
       switch (outcome.kind) {
         case "served":
           return outcome.response;
         case "reply":
-          return workerReply(
-            outcome.reply === "missing" ? missing() : unavailable(),
-          );
+          return outcome.reply === "missing" ? missing() : unavailable();
         default:
           return assertNever(outcome);
       }

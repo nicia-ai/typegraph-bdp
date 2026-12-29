@@ -5,6 +5,7 @@ import type {
   LiveResource,
   Metadata,
   Resource,
+  ResourceRef,
 } from "../contracts.ts";
 import type { ComputedView } from "../domain/computed.ts";
 import type { Catalog } from "../domain/packages/catalog.ts";
@@ -36,14 +37,17 @@ export type OperationContext = Readonly<{
   // Every current resource, installed descriptors included, as a read shows it.
   // An operation that names the types it is about may still be given others.
   resources: (types?: TypeKeys) => Promise<ReadonlyArray<LiveResource>>;
-  // One resource or tombstone as it now stands.
-  read: (id: string) => Promise<Resource | undefined>;
+  // One resource or tombstone as it now stands, or at a revision it once had.
+  read: (id: string, rev?: string) => Promise<Resource | undefined>;
   // The owners whose bodies may refer to an identity.
   referrers: (id: string) => Promise<ReadonlyArray<string>>;
   // Core's writes, dispatched by type exactly as a Call of them is.
   create: (args: Metadata) => Promise<Settlement>;
   update: (args: Metadata) => Promise<Settlement>;
   delete: (args: Metadata) => Promise<Settlement>;
+  // One of those writes checked as they are, then left to the scope's reviewers
+  // instead of made. Succeeds with what waits for them.
+  propose: (action: WriteAction, args: Metadata) => Promise<Settlement>;
   // Core's update of a resource whose type, or an ancestor of it, belongs to
   // the package of the code that runs. It may set members only the service
   // writes, and runs no registered write: the caller enforces that type's rules.
@@ -72,6 +76,9 @@ export type Run = (context: OperationContext) => Promise<Settlement>;
 
 export type Implementation = Readonly<{
   limits?: Metadata;
+  // The resource a Call has to find before it is dispatched. Its arguments
+  // have passed `prepare`.
+  target?: (args: Metadata) => ResourceRef | undefined;
   // Checks arguments that already satisfy the signature, before dispatch.
   prepare: (
     input: Readonly<{ arguments: Metadata; catalog: Catalog }>,
@@ -92,6 +99,8 @@ export type HostPackage = PackageExtension &
     distribution: Distribution;
     operations: Readonly<Record<string, Implementation>>;
     writes?: TypeWrites;
+    // The complete Markdown document that defines the package.
+    document?: string;
   }>;
 
 export const succeed = (value: JsonValue): Settlement => ({

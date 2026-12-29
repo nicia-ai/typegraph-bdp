@@ -1,13 +1,15 @@
 import type { Fault, JsonValue, Metadata } from "../contracts.ts";
 import type { Edit } from "../contracts/calls.ts";
 import type { BeadSchema } from "../contracts/model.ts";
-import { assertNever, err, ok, type Result } from "../result.ts";
+import { assertNever, ok, type Result } from "../result.ts";
+import { refuse } from "./fault.ts";
 import { isJsonObject } from "./json.ts";
 import { applyPatch } from "./json-patch.ts";
+import type { Schemas } from "./packages/schemas.ts";
 import {
   assignedMember,
   checkPatch,
-  type LinkSchemas,
+  forgedMember,
   restoreMembers,
 } from "./protected-members.ts";
 
@@ -19,9 +21,6 @@ import {
 // that owns the type says the whole of what it leaves.
 export type Author = "caller" | "implementation" | "owner";
 
-const refuse = (detail: string): Result<never, Fault> =>
-  err({ code: "validation-failed", detail });
-
 export function applyEdit(
   input: Readonly<{
     edit: Edit;
@@ -29,21 +28,39 @@ export function applyEdit(
     // An open record a merge starts from when the value is absent.
     absentMerges: boolean;
     schema: BeadSchema;
-    links: LinkSchemas;
+    schemas: Schemas;
     author: Author;
   }>,
 ): Result<JsonValue, Fault> {
-  const { edit, current, absentMerges, schema, links, author } = input;
-  const settled = (candidate: JsonValue): Result<JsonValue, Fault> =>
-    author === "owner" || current === undefined ?
-      ok(candidate)
-    : restoreMembers({ schema, links, stored: current, candidate });
+  const { edit, current, absentMerges, schema, schemas, author } = input;
+  const settled = (candidate: JsonValue): Result<JsonValue, Fault> => {
+    if (author === "owner" || current === undefined) return ok(candidate);
+    const restored = restoreMembers({
+      schema,
+      schemas,
+      stored: current,
+      candidate,
+    });
+    if (!restored.ok || author !== "caller") return restored;
+    const forged = forgedMember({
+      schema,
+      schemas,
+      value: restored.value,
+      stored: current,
+    });
+    return forged === undefined ? restored : (
+        refuse("validation-failed", `${forged} is written only by the service`)
+      );
+  };
   if (edit.kind === "jsonpatch") {
     if (current === undefined)
-      return refuse("A JSON Patch needs an existing value");
+      return refuse(
+        "validation-failed",
+        "A JSON Patch needs an existing value",
+      );
     const checked =
       author === "caller" ?
-        checkPatch({ schema, links, stored: current, patch: edit.operations })
+        checkPatch({ schema, schemas, stored: current, patch: edit.operations })
       : ok(edit.operations);
     if (!checked.ok) return checked;
     const patched = applyPatch(current, checked.value);
@@ -51,10 +68,13 @@ export function applyEdit(
   }
   const assigned =
     author === "caller" ?
-      assignedMember({ schema, links, value: edit.value, stored: current })
+      assignedMember({ schema, schemas, value: edit.value, stored: current })
     : undefined;
   if (assigned !== undefined)
-    return refuse(`${assigned} is written only by the service`);
+    return refuse(
+      "validation-failed",
+      `${assigned} is written only by the service`,
+    );
   const candidate = merged({ edit, current, absentMerges });
   return candidate.ok ? settled(candidate.value) : candidate;
 }
@@ -75,7 +95,7 @@ function merged(
         current === undefined && absentMerges ? {} : current;
       return isJsonObject(base) ?
           ok(mergeMembers(base, edit.value))
-        : refuse("A merge needs a record");
+        : refuse("validation-failed", "A merge needs a record");
     }
     default:
       return assertNever(edit);

@@ -22,6 +22,7 @@ import {
 } from "./package-calls.ts";
 import { storageEngines, success } from "./storage-engines.ts";
 
+const ANY_STRING: unknown = expect.any(String);
 const affectedBy = (reply: unknown) =>
   idsIn(z.looseObject({ affected: z.unknown() }).parse(reply).affected);
 
@@ -165,7 +166,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
         await withScope(engine, async ({ store }) => {
           const report = success(
             await store.import({
-              history: false,
+              mode: "current",
               conflict: "fail",
               dryRun: false,
               records: records.flatMap((record) =>
@@ -238,6 +239,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       for (const args of [
         { refs: [ref("a")], labels: ["x"], prefix: "p" },
         { refs: [ref("a")], labels: [], prefix: "" },
+        { refs: [], labels: [], prefix: "p" },
       ])
         expect(await refusal("annotation/removeLabels", args)).toBe(
           "invalid-parameter",
@@ -361,6 +363,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
         await value("core/delete", { target: ref("t"), dryRun: true }),
       ).toEqual({
         affected: ["t", "l", "c", "cc"].map(ref),
+        affectedToken: ANY_STRING,
         cascadeRequired: true,
         dryRun: true,
       });
@@ -412,7 +415,7 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       });
       const report = success(
         await store.import({
-          history: false,
+          mode: "current",
           conflict: "fail",
           dryRun: false,
           records: Array.from({ length: LIMITS.resultMaximum }, (_, index) =>
@@ -427,6 +430,12 @@ describe.each(storageEngines)("annotation operations in $name", (engine) => {
       );
       expect(report.conflicts).toEqual([]);
       expect(await refusal("annotation/listComments")).toBe("limit-exceeded");
+      const every = { where: { kind: "all", of: [] } };
+      expect(await refusal("stdlib/query", every)).toBe("limit-exceeded");
+      // Core List has no ceiling but the one a caller asks for.
+      const whole = LIMITS.resultMaximum + 2;
+      for (const args of [{}, { limit: 0 }])
+        expect(await scope.value("core/list", args)).toHaveLength(whole);
       for (const args of [{ dryRun: true }, { cascade: true }])
         expect(
           await refusal("core/delete", { target: ref("t"), ...args }),

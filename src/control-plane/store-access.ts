@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { type Fault, LIMITS } from "../contracts.ts";
+import { invalid, malformed } from "../domain/fault.ts";
 import {
   type Access,
   type Authentication,
@@ -9,7 +10,6 @@ import {
 import { type BearerToken, mintBearer } from "../http/bearer.ts";
 import { readText } from "../http/body.ts";
 import { requestFormat } from "../http/formats.ts";
-import { invalid, malformed } from "../http/query.ts";
 import { parseJson, parseWith } from "../parsing.ts";
 import { assertNever, type Result } from "../result.ts";
 

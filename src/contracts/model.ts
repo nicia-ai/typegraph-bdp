@@ -6,18 +6,42 @@ import {
   jsonValueSchema,
   type Metadata,
   metadataSchema,
+  nameSegmentSchema,
 } from "../contracts.ts";
 
 // The Model package's schema language and the bodies of installed descriptors.
 
-// A type path, qualified by the authority that defines it.
-export const typeRefSchema = z
+// A named declaration, by the authority and path that define it.
+export const memberIdSchema = z
+  .strictObject({ authority: absoluteUriSchema, memberName: z.string().min(1) })
+  .readonly();
+export type MemberId = z.infer<typeof memberIdSchema>;
+
+// The type a resource is stored under. An ad hoc one has no authority.
+export type TypeRef = Readonly<{
+  authority?: string | undefined;
+  type: string;
+}>;
+export type DeclaredType = Readonly<{ authority: string; type: string }>;
+
+export const memberIdOf = ({ authority, type }: DeclaredType): MemberId => ({
+  authority,
+  memberName: type,
+});
+export const typeOfMember = ({
+  authority,
+  memberName,
+}: MemberId): DeclaredType => ({ authority, type: memberName });
+
+// What a type predicate tests for. A null authority asks for an ad hoc name,
+// and an omitted one for whatever the name resolves to.
+export const typeTestSchema = z
   .strictObject({
-    authority: absoluteUriSchema.optional(),
+    authority: absoluteUriSchema.nullable().optional(),
     type: z.string().min(1),
   })
   .readonly();
-export type TypeRef = z.infer<typeof typeRefSchema>;
+export type TypeTest = z.infer<typeof typeTestSchema>;
 
 const scalarConstraintsSchema = z
   .strictObject({
@@ -46,6 +70,7 @@ export type PropertySchema = Readonly<{
   name: string;
   type: BeadSchema;
   required: boolean;
+  default?: JsonValue | undefined;
   access?: "computed" | "readonly" | undefined;
   about?: string | undefined;
   metadata?: Metadata | undefined;
@@ -95,8 +120,14 @@ export type BeadSchema =
       element: BeadSchema;
       on?: ReadonlyArray<string> | undefined;
     }>
-  | Readonly<{ kind: "ref"; to?: TypeRef | undefined }>
-  | Readonly<{ kind: "link"; relationship: TypeRef; compact: boolean }>
+  | Readonly<{
+      kind: "type-ref";
+      id: MemberId;
+      arguments?: ReadonlyArray<BeadSchema> | undefined;
+    }>
+  | Readonly<{ kind: "rep"; body: BeadSchema }>
+  | Readonly<{ kind: "ref"; to?: MemberId | undefined }>
+  | Readonly<{ kind: "link"; relationship: MemberId; compact: boolean }>
   | Readonly<{
       kind: "json-type";
       jsonSchema:
@@ -125,9 +156,10 @@ export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
           .array(
             z
               .strictObject({
-                name: z.string(),
+                name: nameSegmentSchema,
                 type: beadSchemaSchema,
                 required: z.boolean(),
+                default: jsonValueSchema.optional(),
                 access: z.enum(["computed", "readonly"]).optional(),
                 about: z.string().optional(),
                 metadata: metadataSchema.optional(),
@@ -136,10 +168,10 @@ export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
           )
           .readonly(),
         open: z.boolean(),
-        title: z.string().optional(),
-        body: z.string().optional(),
-        show: z.array(z.string()).readonly().optional(),
-        list: z.array(z.string()).readonly().optional(),
+        title: nameSegmentSchema.optional(),
+        body: nameSegmentSchema.optional(),
+        show: z.array(nameSegmentSchema).readonly().optional(),
+        list: z.array(nameSegmentSchema).readonly().optional(),
       })
       .readonly(),
     z
@@ -184,12 +216,22 @@ export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
       })
       .readonly(),
     z
-      .strictObject({ kind: z.literal("ref"), to: typeRefSchema.optional() })
+      .strictObject({
+        kind: z.literal("type-ref"),
+        id: memberIdSchema,
+        arguments: z.array(beadSchemaSchema).readonly().optional(),
+      })
+      .readonly(),
+    z
+      .strictObject({ kind: z.literal("rep"), body: beadSchemaSchema })
+      .readonly(),
+    z
+      .strictObject({ kind: z.literal("ref"), to: memberIdSchema.optional() })
       .readonly(),
     z
       .strictObject({
         kind: z.literal("link"),
-        relationship: typeRefSchema,
+        relationship: memberIdSchema,
         compact: z.boolean(),
       })
       .readonly(),
@@ -239,7 +281,11 @@ const signatureSchema = z
   .readonly();
 export type Signature = z.infer<typeof signatureSchema>;
 
+const definitionSchema = z
+  .strictObject({ id: z.string(), rev: z.string().optional() })
+  .readonly();
 const memberObject = z.strictObject({
+  definition: definitionSchema.optional(),
   packageAuthority: absoluteUriSchema,
   memberName: z.string().min(1),
   about: z.string().optional(),
@@ -250,7 +296,6 @@ export const operationBodySchema = memberObject
     signature: signatureSchema,
     limitsFor: z.string().optional(),
     limits: metadataSchema.optional(),
-    pure: z.boolean().optional(),
     safe: z.boolean().optional(),
     idempotent: z.boolean().optional(),
     idempotency: z.boolean().optional(),
@@ -259,25 +304,28 @@ export const operationBodySchema = memberObject
   .readonly();
 export type OperationBody = z.infer<typeof operationBodySchema>;
 
-export const beadTypeBodySchema = memberObject
+export const graphTypeBodySchema = memberObject
   .extend({
-    refines: typeRefSchema.optional(),
-    abstract: z.boolean().optional(),
+    refines: beadSchemaSchema.optional(),
     bodySchema: beadSchemaSchema,
-    supertypes: z.array(typeRefSchema).readonly(),
+    abstract: z.boolean().optional(),
+    supertypes: z.array(memberIdSchema).readonly(),
   })
   .readonly();
-export type BeadTypeBody = z.infer<typeof beadTypeBodySchema>;
+export type GraphTypeBody = z.infer<typeof graphTypeBodySchema>;
+
+export const packageDefinitionBodySchema = z
+  .strictObject({ packageAuthority: absoluteUriSchema, document: z.string() })
+  .readonly();
+export type PackageDefinitionBody = z.infer<typeof packageDefinitionBodySchema>;
 
 export const packageBodySchema = z
   .strictObject({
+    definition: definitionSchema,
     name: z.string().min(1),
     version: z.string().min(1),
     packageAuthority: absoluteUriSchema,
-    imports: z.record(
-      z.string(),
-      z.strictObject({ id: z.string(), rev: z.string().optional() }).readonly(),
-    ),
+    imports: z.record(z.string(), definitionSchema),
     members: z.record(
       z.string(),
       z.strictObject({ id: z.string() }).readonly(),
@@ -286,7 +334,14 @@ export const packageBodySchema = z
   .readonly();
 export type PackageBody = z.infer<typeof packageBodySchema>;
 
-// The formats a call's success can take. The signature alone determines which
-// of them an operation offers.
-export const TRANSFER_FORMATS = ["json", "markdown", "jsonl", "sse"] as const;
+// The formats a result can take. The signature alone determines which of them an
+// operation offers.
+export const TRANSFER_FORMATS = [
+  "json",
+  "markdown",
+  "page",
+  "jsonl",
+  "sse",
+] as const;
+export const transferFormatSchema = z.enum(TRANSFER_FORMATS);
 export type TransferFormat = (typeof TRANSFER_FORMATS)[number];

@@ -1,6 +1,6 @@
 # Architecture
 
-The provider serves one BDP `0.2.3-rc.7.0` scope per store. It is layered from the outside in: entry points own lifetimes,
+The provider serves one BDP `0.2.3-rc.8.1.2` scope per store. It is layered from the outside in: entry points own lifetimes,
 `src/http/` owns the wire, `src/store.ts` is the port, `src/engine/` runs Calls and installs packages, the TypeGraph
 adapter owns storage, and `src/domain/` holds pure rules.
 
@@ -20,25 +20,29 @@ edge keeps the strong ETag), and compile against their own generated Workers run
 ## The HTTP face
 
 `createBdpHandler({ store, baseUrl, about?, authorize?, reportFault? })` in `src/http/handler.ts` serves a scope. A
-request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials), the
-`format` parameter (which stands in for `Accept`), route parsing, authorization (the root descriptor is exempt), the
-route's refusal, the method check (`405` with `Allow`), refusal of undeclared `BDP-Meta-*` service metadata, then
-dispatch. Every reply carries `Access-Control-Allow-Origin: *`, the exposed BDP headers and `Vary: Accept`; a scope that
-authorizes adds `Cache-Control: private, no-store`.
+request meets, in order: a CORS preflight (answered before `authorize`, since browsers send none with credentials),
+route parsing, the contract it names in `BDP-Version`, authorization (the root descriptor is exempt), the route's
+refusal, the method check (`405` with `Allow`), its service metadata, the `bdp-format` parameter (which stands in for
+`Accept`), then dispatch. Every reply carries `BDP-Version`, `Access-Control-Allow-Origin: *`, the exposed BDP headers
+and `Vary`. A successful read is `no-cache`, and `private` too where the scope authorizes, so it is validated on every
+use. Refusals, pages, streams and `POST` replies are `no-store`.
 
 | Module | Responsibility |
 | --- | --- |
-| `route.ts` | Split a path at its last raw `/-/` fence into a target and an intrinsic; refuse an encoded separator, a bare fence segment or an over-long ID |
+| `route.ts` | Split a path at its raw `/-/` fence into a target and an intrinsic; refuse a segment no ID can hold |
+| `exchange.ts`, `metadata.ts` | One admitted request, with the contract and the service metadata its headers name |
 | `query.ts` | Decode each route's query parameters once; refuse an unknown or repeated one |
-| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion), or a `format` parameter in its place, against each read's offers |
-| `pages.ts`, `page-position.ts` | A read with `pageSize` as `Page` documents. Its token carries the size, format, a digest of the caller's `Authorization` and a position in the read beneath; it grants nothing the caller could not ask for directly, so it is not signed |
+| `formats.ts` | Negotiate `Accept` (RFC 9110 precedence, `q=0` exclusion), or a `bdp-format` parameter in its place, against each read's offers |
+| `collections.ts`, `list.ts` | Every read that delivers a sequence. List and the two indexes also come in pages; revisions, changes and export continue by their own position and refuse a page |
+| `pages.ts`, `page-position.ts`, `snapshots.ts` | A sequence as `Page` documents. A versioned scope reads each page at the moment of the first; another holds the result in memory for 15 minutes. A token carries the size, format, a digest of the caller's `Authorization` and a position in the read beneath; it grants nothing the caller could not ask for directly, so it is not signed |
 | `predicates.ts` | The `type` and `body.{field}` predicates of a List, compiled to one test |
 | `discovery.ts`, `overview.ts` | The root descriptor and the Markdown views of the root, `/-/capabilities` and the two indexes |
-| `reads.ts` | Show (with `select` and `revision`), List, revisions and the two indexes |
-| `changes.ts` | The change log as JSON Lines through the head its first batch saw, or as server-sent events that resume after `Last-Event-ID` |
-| `calls.ts` | `POST {operation}/-/call`: the request in JSON or JSON Lines, the Reply as JSON or Markdown, or a sequence as its items alone in JSON Lines or SSE. A paged Call is keyed, so its pages read the one saved result |
+| `reads.ts` | Show, with `select` (which can expand references) and `revision` |
+| `changes.ts` | The change log as JSON Lines through the head its first batch saw, or as server-sent events that resume after `Last-Event-ID`. A position is checked against the epoch of its log |
+| `call-request.ts`, `../domain/query-arguments.ts` | The Request of a Call, from a `POST` body or from the query of a `GET` that a safe operation admits |
+| `calls.ts` | `{operation}/-/call`: the Reply as JSON or Markdown, or a sequence as its items alone in JSON Lines or SSE. A paged Call is keyed, so its pages read the one saved result |
 | `../domain/markdown.ts` | Markdown that carries the whole selected value as front matter, with one body property moved out verbatim |
-| `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments, and import with a dry run and a conflict policy |
+| `transfer.ts` | Export as one JSON Lines file, streamed or in linked segments: current state, history, or data without its packages. Import, whole or in segments, with a dry run and a conflict policy |
 | `responses.ts`, `../problems.ts` | Problem documents, `405`, `503` with `Retry-After`, and the fault reply (`500` or `502` for an upstream) |
 | `body.ts` | Read every request body under its limit |
 | `authentication.ts`, `bearer.ts` | The deployed admission modes and bearer token digests |
@@ -48,15 +52,15 @@ A fault is reported with a fresh cause to `reportFault` and answered without int
 ## The port
 
 `src/store.ts` defines `BdpStore`. Every scope serves its catalog, its capabilities, its installed descriptors and
-`get`. Each further member (`list`, `revisions`, `changes`, `call`, `export`, `import`) is an optional intrinsic,
-present exactly when the capabilities offer it, and the handler answers `501 capability-not-supported` for one that is
-absent. Three stores implement it:
+`get` and `list`. Each further member (`revisions`, `changes`, `call`, `export`, `import`, `importSegment`) is an
+optional intrinsic, present exactly when the capabilities offer it, and the handler answers `501
+capability-not-supported` for one that is absent. Three stores implement it:
 
 | Store | Scope |
 | --- | --- |
 | `src/adapters/typegraph.ts` | Versioned, permanent IDs, every intrinsic, Core and Stdlib operations, the built-in Annotation, Issue and Memory packages, host packages; on SQLite, PGlite, PostgreSQL or a Durable Object |
 | `src/adapters/graph-scope.ts` | Any TypeGraph graph, read-only or writable, unversioned; nodes and edges as `{kind}/{key}`, under a package generated from the graph's Zod schemas |
-| `src/adapters/nicia.ts` | A Nicia Brain's records by point read, read-only and unversioned; opens only once the Brain address resolves to its configured ID |
+| `src/adapters/nicia.ts` | A Nicia Brain's records and waiting changes over its public API, unversioned, with Core writes its policy admits and a package of proposal operations; opens only once the Brain address resolves to its configured ID |
 
 ## The engine
 
@@ -78,9 +82,14 @@ it offers (`Offer` in `installation.ts`); the engine does the rest.
 | `reads.ts` | Core and Stdlib reads: list, query, search, graph, count, groupCount |
 | `walk.ts` | Stdlib's graph, read outward from its roots one resource at a time |
 | `import.ts` | Plan a whole backup against the destination, all or nothing |
+| `data-import.ts`, `../domain/data-transfer.ts` | What a data-only file must satisfy first: both scopes have the same packages, and no reference leads out of the file |
 
 `src/domain/packages/` turns a distribution into installed types and operations: name resolution, refinement, managed
-relationships, lowering to the `BeadSchema` a descriptor carries, JSON Schema projection, and value checking.
+relationships, lowering to the `BeadSchema` a descriptor carries, refusal of a union whose links are ambiguous or an
+annotation out of place, and value checking.
+
+The scope URL reaches the engine with each Call and import. A reference that spells it out means the same as one
+without a scope, so `src/domain/references.ts` drops it before anything is compared or stored.
 
 A `HostPackage` (`implementation.ts`) is a distribution with the code its declarations need:
 
@@ -117,11 +126,12 @@ Every TypeGraph backend runs the graph in `src/graph.ts` and one commit path.
 | Module | Responsibility |
 | --- | --- |
 | `typegraph/state.ts` | The scope row every transaction starts from, and the descriptors the scope has served |
-| `typegraph/log.ts` | The append-only revision log; a revision's ordinal is its change event's place in the log |
+| `typegraph/log.ts` | The append-only revision log; a revision's ordinal is its change event's place in the log, and the latest revision of an ID is its head |
 | `typegraph/calls.ts` | The scope log as a Call's transaction: its frames and the revisions it commits |
 | `../replay-log.ts` | The reply each idempotency key earned, retained for `REPLAY_RETENTION_MS` and swept by later keyed Calls |
 | `typegraph/cursor.ts` | Signed cursors bound to the scope, the read and its cut |
 | `typegraph/transfer.ts` | Export at a cut, and restore |
+| `typegraph/import-segments.ts` | The steps and parts of a segmented import, kept until its last segment arrives |
 | `typegraph/sqlite.ts`, `pglite.ts`, `postgres.ts`, `durable-object.ts` | Open each backend, admit one writer at a time, and classify faults (PostgreSQL's as upstream) |
 
 The change log is the revision log read in ordinal order, so no separate event is written; a Call adds `call-enter` and
@@ -144,8 +154,9 @@ It writes each resource as it is staged, since only the graph knows whether its 
 succeed is therefore rolled back, and the reply its key earned is saved in a second transaction. A crash between the two
 loses only the saved refusal, so a retry runs again.
 
-A deleted edge's key cannot be used again, because TypeGraph revives nodes but not edges. A node joined by an edge the
-scope does not expose cannot be deleted through it.
+A graph scope cannot promise that what an alias names is no alias itself, so it refuses to create a Core Alias, as the
+Nicia gateway does. A deleted edge's key cannot be used again, because TypeGraph revives nodes but not edges. A node
+joined by an edge the scope does not expose cannot be deleted through it.
 
 ## Invariants across layers
 

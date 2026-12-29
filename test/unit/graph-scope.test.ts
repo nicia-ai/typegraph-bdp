@@ -23,9 +23,8 @@ import {
 } from "../../src/contracts.ts";
 import type { BeadSchema } from "../../src/contracts/model.ts";
 import { compareCodePoints } from "../../src/domain/compare.ts";
-import { typeKey } from "../../src/domain/packages/relationships.ts";
+import { typeKey } from "../../src/domain/packages/schemas.ts";
 import { valueProblem } from "../../src/domain/packages/value.ts";
-import { relationshipSchemas } from "../../src/domain/references.ts";
 import { localUrl } from "../../src/domain/resource-url.ts";
 import { AppError } from "../../src/errors.ts";
 import { requireDefined } from "../../src/result.ts";
@@ -45,7 +44,7 @@ import {
   serve,
 } from "./http-fixture.ts";
 import { propertyRuns } from "./property-budget.ts";
-import { withStore } from "./storage-engines.ts";
+import { success, withStore } from "./storage-engines.ts";
 
 const identity = {
   name: "people",
@@ -73,21 +72,17 @@ const engines = [
   },
 ] as const;
 
-// Every resource the scope lists, a window of `limit` at a time.
-async function listed(
+// Every resource the scope lists, or the first `limit`.
+const listed = async (
   scope: ReturnType<typeof scopeOf>,
-  limit: number,
-): Promise<ReadonlyArray<LiveResource>> {
-  const found: LiveResource[] = [];
-  for (;;) {
-    const window = await scope.list({
-      after: found.at(-1)?.id.id ?? "",
-      limit: z.int().min(1).brand<"PageLimit">().parse(limit),
-    });
-    found.push(...window);
-    if (window.length === 0) return found;
-  }
-}
+  limit?: number,
+): Promise<ReadonlyArray<LiveResource>> =>
+  success(
+    await scope.list({
+      includeSystem: true,
+      ...(limit === undefined ? {} : { limit }),
+    }),
+  ).items;
 
 const schemaOf = (
   scope: ReturnType<typeof scopeOf>,
@@ -114,9 +109,13 @@ describe("the graph scope's package", () => {
         "sys/packages/people/Person",
         "sys/packages/people/Team",
         "sys/packages/people/knows",
+        "sys/packages/people/knows_source",
+        "sys/packages/people/knows_target",
         "sys/packages/people/memberOf",
+        "sys/packages/people/memberOf_source",
+        "sys/packages/people/memberOf_target",
       ]);
-      const resources = (await listed(scope, 3)).filter(
+      const resources = (await listed(scope)).filter(
         ({ authority }) => authority === identity.authority,
       );
       expect(resources.map(({ id }) => id.id)).toStrictEqual([
@@ -132,7 +131,7 @@ describe("the graph scope's package", () => {
           problem: valueProblem({
             schema: schemaOf(scope, resource.type),
             value: resource.body,
-            relationships: relationshipSchemas(scope.catalog),
+            schemas: scope.catalog.schemas,
           }),
         }).toStrictEqual({ id: resource.id.id, problem: undefined });
     });
@@ -140,16 +139,13 @@ describe("the graph scope's package", () => {
 
   it("keeps formats, bounds, optionality, enums and nested records, and refuses a value outside them", async () => {
     await withStore(openSqliteGraph(), (store) => {
-      const schema = schemaOf(scopeOf(store), "Person");
+      const scope = scopeOf(store);
+      const schema = schemaOf(scope, "Person");
       const problemOf = (value: object) =>
         valueProblem({
           schema,
           value: jsonValueSchema.parse({ ...person("x"), ...value }),
-          relationships: () => ({
-            kind: "record",
-            properties: [],
-            open: false,
-          }),
+          schemas: scope.catalog.schemas,
         });
       expect(problemOf({})).toBeUndefined();
       expect(problemOf({ name: "" })).toMatch(/at least 1/u);
@@ -168,11 +164,7 @@ describe("the graph scope's package", () => {
         valueProblem({
           schema,
           value: jsonValueSchema.parse(unreachable),
-          relationships: () => ({
-            kind: "record",
-            properties: [],
-            open: false,
-          }),
+          schemas: scope.catalog.schemas,
         }),
       ).toMatch(/email/u);
     });
@@ -205,7 +197,7 @@ describe("the graph scope's package", () => {
         valueProblem({
           schema: doc,
           value: jsonValueSchema.parse(value),
-          relationships: relationshipSchemas(scope.catalog),
+          schemas: scope.catalog.schemas,
         });
       expect(
         fits({ vector: [1, 2, 3], extra: { a: 1 }, counts: { a: 1 } }),
@@ -219,7 +211,7 @@ describe("the graph scope's package", () => {
       const edge = schemaOf(scope, "tagged");
       const managed = (type: string) => ({
         kind: "link",
-        relationship: { authority: identity.authority, type },
+        relationship: { authority: identity.authority, memberName: type },
         compact: true,
       });
       expect(
@@ -359,13 +351,15 @@ describe.each(engines)("the graph scope on $name", (engine) => {
           storageClasses: ["durable"],
           revisionModel: "unversioned",
           idModel: "reusable",
+          adHoc: false,
+          provenance: false,
         },
-        basis: {
-          show: {},
-          list: { maxLimit: 200 },
+        intrinsics: {
+          show: { expand: true },
+          list: {},
           types: {},
           operations: {},
-          export: { history: false },
+          export: { history: false, dataOnly: true },
           call: {},
         },
       });
@@ -391,8 +385,11 @@ describe.each(engines)("the graph scope on $name", (engine) => {
         operations.map(({ id }) => id.id).toSorted(compareCodePoints),
       ).toStrictEqual([
         "sys/packages/core/export",
+        "sys/packages/core/invoke",
         "sys/packages/core/list",
+        "sys/packages/core/operations",
         "sys/packages/core/show",
+        "sys/packages/core/types",
         "sys/packages/stdlib/count",
         "sys/packages/stdlib/graph",
         "sys/packages/stdlib/groupCount",
@@ -479,9 +476,11 @@ describe("the graph scope's addressing", () => {
               );
             const scope = scopeOf(store, { kinds: ["Person", "knows"] });
             const { send } = serve({ store: scope });
-            const ids = (await listed(scope, limit))
-              .map(({ id }) => id.id)
-              .filter((id) => !id.startsWith("sys/"));
+            const everything = (await listed(scope)).map(({ id }) => id.id);
+            expect(
+              (await listed(scope, limit)).map(({ id }) => id.id),
+            ).toStrictEqual(everything.slice(0, limit));
+            const ids = everything.filter((id) => !id.startsWith("sys/"));
             expect(ids).toStrictEqual(ids.toSorted(compareCodePoints));
             expect(new Set(ids).size).toBe(ids.length);
             const expected = [

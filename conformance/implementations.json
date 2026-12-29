@@ -5,13 +5,16 @@
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
-        "idModel": "permanent"
+        "idModel": "permanent",
+        "provenance": true,
+        "adHoc": true,
+        "aliases": {}
       },
-      "basis": {
-        "show": {},
-        "list": {
-          "maxLimit": 200
+      "intrinsics": {
+        "show": {
+          "expand": true
         },
+        "list": {},
         "revisions": {
           "maxLimit": 200
         },
@@ -23,11 +26,21 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
-          "atomic": true
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
+          "atomic": true,
+          "maxRecords": 100000,
+          "maxBytes": 33554432,
+          "segmented": {
+            "minLifetimeSeconds": 86400
+          }
         },
         "call": {}
       }
@@ -40,12 +53,17 @@
       "annotation/removeLabels",
       "annotation/removeLabelsByPrefix",
       "annotation/renameLabel",
+      "core/changes",
       "core/create",
       "core/delete",
       "core/export",
       "core/import",
+      "core/invoke",
       "core/list",
+      "core/operations",
+      "core/revisions",
       "core/show",
+      "core/types",
       "core/update",
       "issue/addDependency",
       "issue/claimIssue",
@@ -101,13 +119,16 @@
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
-        "idModel": "permanent"
+        "idModel": "permanent",
+        "provenance": true,
+        "adHoc": true,
+        "aliases": {}
       },
-      "basis": {
-        "show": {},
-        "list": {
-          "maxLimit": 200
+      "intrinsics": {
+        "show": {
+          "expand": true
         },
+        "list": {},
         "revisions": {
           "maxLimit": 200
         },
@@ -119,11 +140,21 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
-          "atomic": true
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
+          "atomic": true,
+          "maxRecords": 100000,
+          "maxBytes": 33554432,
+          "segmented": {
+            "minLifetimeSeconds": 86400
+          }
         },
         "call": {}
       }
@@ -136,12 +167,17 @@
       "annotation/removeLabels",
       "annotation/removeLabelsByPrefix",
       "annotation/renameLabel",
+      "core/changes",
       "core/create",
       "core/delete",
       "core/export",
       "core/import",
+      "core/invoke",
       "core/list",
+      "core/operations",
+      "core/revisions",
       "core/show",
+      "core/types",
       "core/update",
       "issue/addDependency",
       "issue/claimIssue",
@@ -199,13 +235,16 @@
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
-        "idModel": "permanent"
+        "idModel": "permanent",
+        "provenance": true,
+        "adHoc": true,
+        "aliases": {}
       },
-      "basis": {
-        "show": {},
-        "list": {
-          "maxLimit": 200
+      "intrinsics": {
+        "show": {
+          "expand": true
         },
+        "list": {},
         "revisions": {
           "maxLimit": 200
         },
@@ -217,11 +256,21 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
-          "atomic": true
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
+          "atomic": true,
+          "maxRecords": 100000,
+          "maxBytes": 33554432,
+          "segmented": {
+            "minLifetimeSeconds": 86400
+          }
         },
         "call": {}
       }
@@ -234,12 +283,17 @@
       "annotation/removeLabels",
       "annotation/removeLabelsByPrefix",
       "annotation/renameLabel",
+      "core/changes",
       "core/create",
       "core/delete",
       "core/export",
       "core/import",
+      "core/invoke",
       "core/list",
+      "core/operations",
+      "core/revisions",
       "core/show",
+      "core/types",
       "core/update",
       "issue/addDependency",
       "issue/claimIssue",
@@ -296,13 +350,16 @@
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "versioned",
-        "idModel": "permanent"
+        "idModel": "permanent",
+        "provenance": true,
+        "adHoc": true,
+        "aliases": {}
       },
-      "basis": {
-        "show": {},
-        "list": {
-          "maxLimit": 200
+      "intrinsics": {
+        "show": {
+          "expand": true
         },
+        "list": {},
         "revisions": {
           "maxLimit": 200
         },
@@ -314,11 +371,21 @@
         "operations": {},
         "export": {
           "history": true,
+          "dataOnly": true,
           "continuation": true
         },
         "import": {
           "history": true,
-          "atomic": true
+          "dataOnly": true,
+          "dataOnlyLimits": {
+            "maxBytes": 134217728
+          },
+          "atomic": true,
+          "maxRecords": 100000,
+          "maxBytes": 33554432,
+          "segmented": {
+            "minLifetimeSeconds": 86400
+          }
         },
         "call": {}
       }
@@ -331,12 +398,17 @@
       "annotation/removeLabels",
       "annotation/removeLabelsByPrefix",
       "annotation/renameLabel",
+      "core/changes",
       "core/create",
       "core/delete",
       "core/export",
       "core/import",
+      "core/invoke",
       "core/list",
+      "core/operations",
+      "core/revisions",
       "core/show",
+      "core/types",
       "core/update",
       "issue/addDependency",
       "issue/claimIssue",
@@ -386,7 +458,8 @@
     ],
     "limits": {
       "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope.",
-      "absent-accept": "Miniflare’s dispatcher adds Accept: */* to every request, so none reaches the Worker without one."
+      "absent-accept": "Miniflare’s dispatcher adds Accept: */* to every request, so none reaches the Worker without one.",
+      "empty-headers": "workerd sends no Allow header at all when its value is empty."
     }
   },
   "nicia": {
@@ -395,16 +468,39 @@
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "unversioned",
-        "idModel": "reusable"
+        "idModel": "reusable",
+        "provenance": false,
+        "adHoc": false
       },
-      "basis": {
-        "show": {},
+      "intrinsics": {
+        "show": {
+          "expand": true
+        },
+        "list": {},
         "types": {},
-        "operations": {}
+        "operations": {},
+        "call": {}
       }
     },
-    "operations": ["core/show"],
-    "limits": {}
+    "operations": [
+      "core/create",
+      "core/delete",
+      "core/invoke",
+      "core/operations",
+      "core/show",
+      "core/types",
+      "core/update"
+    ],
+    "ownOperations": [
+      "nicia/apply",
+      "nicia/approve",
+      "nicia/propose",
+      "nicia/reject"
+    ],
+    "limits": {
+      "read-receipts": "Every Brain read commits a receipt, which the representation names, so two reads of one unchanged record differ in it.",
+      "record-bodies": "A Brain keeps a record's kind, label, fields and links, so it takes no body of a case's own making."
+    }
   },
   "graph": {
     "name": "graph scope",
@@ -412,32 +508,43 @@
       "scope": {
         "storageClasses": ["durable"],
         "revisionModel": "unversioned",
-        "idModel": "reusable"
+        "idModel": "reusable",
+        "provenance": false,
+        "adHoc": false
       },
-      "basis": {
-        "show": {},
-        "list": {
-          "maxLimit": 200
+      "intrinsics": {
+        "show": {
+          "expand": true
         },
+        "list": {},
         "types": {},
         "operations": {},
         "export": {
-          "history": false
+          "history": false,
+          "dataOnly": true
         },
         "import": {
           "history": false,
-          "atomic": true
+          "dataOnly": true,
+          "atomic": true,
+          "maxRecords": 100000,
+          "maxBytes": 33554432
         },
         "call": {}
       }
     },
     "operations": [
+      "core/changes",
       "core/create",
       "core/delete",
       "core/export",
       "core/import",
+      "core/invoke",
       "core/list",
+      "core/operations",
+      "core/revisions",
       "core/show",
+      "core/types",
       "core/update",
       "stdlib/count",
       "stdlib/graph",

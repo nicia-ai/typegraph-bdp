@@ -6,8 +6,7 @@ import type {
   ComputedProperties,
   ComputeProperty,
 } from "../../domain/packages/extension.ts";
-import { ok, requireDefined } from "../../result.ts";
-import { actorOf } from "../actors.ts";
+import { ok } from "../../result.ts";
 import { ANNOTATION_TARGET, COMMENT, LABEL } from "../annotation/types.ts";
 import {
   blockersOf,
@@ -21,10 +20,19 @@ import { ISSUE } from "./types.ts";
 
 const computing =
   (
-    value: (issue: LiveResource, view: ComputedView) => JsonValue,
+    value: (issue: LiveResource, view: ComputedView) => JsonValue | undefined,
   ): ComputeProperty =>
   (issue, view) =>
     ok(value(issue, view));
+
+// Whoever the revision being served says began this period of its existence,
+// when that is one principal and no doubt about it.
+function creatorOf({ provenance }: LiveResource): string | undefined {
+  const [only, other] = new Set(
+    provenance?.creation?.principals.map(({ id }) => id),
+  );
+  return other === undefined ? only : undefined;
+}
 
 const dependentsOf = (
   view: ComputedView,
@@ -71,13 +79,8 @@ export const issueComputed: ComputedProperties = {
     ready: computing((issue, view) => isReady(view, issue)),
     labels: inverseOf(LABEL, ANNOTATION_TARGET),
     comments: inverseOf(COMMENT, ANNOTATION_TARGET),
-    createdBy: computing(({ id }, view) =>
-      actorOf(view.origin(id.id)?.provenance()),
-    ),
-    updatedAt: computing(
-      ({ id, provenance }) =>
-        requireDefined(provenance, `${id.id} has no provenance`).committedAt,
-    ),
+    createdBy: computing(creatorOf),
+    updatedAt: computing(({ provenance }) => provenance?.committedAt),
   },
   Epic: {
     totalChildren: computing(({ id }, view) => childrenOf(view, id.id).length),

@@ -4,7 +4,8 @@ import { assertNever, err, ok, type Result } from "../result.ts";
 
 // What one Core write does to the identity it addresses, before its effects
 // are computed. An identity is absent, live or retired. Only an upsert revives
-// a retired one, and no guard holds without a live resource.
+// a retired one, and it can require the retirement it has seen. No other guard
+// holds without a live resource.
 
 export type WriteGuards = Readonly<{
   ifRevision?: string | undefined;
@@ -52,23 +53,24 @@ export function planTransition(
     case "delete": {
       if (current !== undefined && isLive(current))
         return planLive(current, command);
+      const { ifRevision, precondition } = command.guards;
       const upserts =
         command.kind === "update" &&
         command.absent !== "refuse" &&
-        !isGuarded(command.guards);
+        precondition === undefined;
       if (current === undefined)
-        return upserts ? ok({ kind: "create" }) : refuse("resource-not-found");
-      return upserts ?
+        return upserts && ifRevision === undefined ?
+            ok({ kind: "create" })
+          : refuse("resource-not-found");
+      if (!upserts) return refuse("resource-erased");
+      return ifRevision === undefined || ifRevision === current.id.rev ?
           ok({ kind: "revive", retired: current })
-        : refuse("resource-erased");
+        : refuse("revision-mismatch");
     }
     default:
       return assertNever(command);
   }
 }
-
-const isGuarded = ({ ifRevision, precondition }: WriteGuards): boolean =>
-  ifRevision !== undefined || precondition !== undefined;
 
 function planLive(
   current: LiveResource,

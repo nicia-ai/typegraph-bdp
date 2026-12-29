@@ -35,6 +35,7 @@ import {
   JSONL_TYPE,
   jsonRequest,
   linesOf,
+  PAGE_TYPE,
   serve,
   type Served,
 } from "./http-fixture.ts";
@@ -483,6 +484,41 @@ describe.each(engines)("a writable graph scope on $name", ({ open }) => {
 describe("what a graph scope offers", () => {
   const { open } = sqlite;
 
+  it("takes current data alone, and nothing ad hoc", async () => {
+    await withStore(open(), async (source) => {
+      const from = serve({ store: scopeOf(source) });
+      await populate(from);
+      const lines = (await (await from.send("-/export?dataOnly=true")).text())
+        .trimEnd()
+        .split("\n");
+      expect(lines[0]).toContain(`"authority":"${authority}"`);
+      await withStore(open(), async (target) => {
+        const into = serve({ store: scopeOf(target) });
+        const send = (query: string, body: ReadonlyArray<string>) =>
+          into.send(`-/import${query}`, {
+            method: "POST",
+            headers: { "content-type": JSONL_TYPE },
+            body: body.map((line) => `${line}\n`).join(""),
+          });
+        const adHoc = [
+          ...lines.slice(0, -1),
+          '{"id":{"id":"n"},"type":"Person","body":{"name":"N"}}',
+          `{"kind":"export-end","count":${lines.length - 1}}`,
+        ];
+        for (const policy of ["fail", "skip", "replace"])
+          await expectProblem(await send(`?conflict=${policy}`, adHoc), {
+            status: 501,
+            code: "capability-not-supported",
+          });
+        expect(await target.nodes.Person.count()).toBe(0);
+        expect(
+          await bodyOf(await send("", lines), importReportSchema),
+        ).toMatchObject({ created: 5, conflicts: [] });
+        expect(await target.nodes.Person.count()).toBe(2);
+      });
+    });
+  });
+
   it("refuses a revision guard before it dispatches", async () => {
     await withStore(open(), async (store) => {
       const { send } = serve({ store: scopeOf(store) });
@@ -498,7 +534,26 @@ describe("what a graph scope offers", () => {
     });
   });
 
-  it("refuses a key and a paged Call when the graph keeps no replies", async () => {
+  it("refuses a Core Alias, which it has no way to keep", async () => {
+    await withStore(open(), async (store) => {
+      const { outcome } = await call(
+        serve({ store: scopeOf(store) }),
+        "create",
+        {
+          arguments: {
+            type: "core/Alias",
+            body: { target: { id: "Person/a" } },
+          },
+        },
+      );
+      expect(outcome).toMatchObject({
+        kind: "fault",
+        problem: { status: 501, code: "capability-not-supported" },
+      });
+    });
+  });
+
+  it("refuses a key when the graph keeps no replies, and pages a safe Call from memory", async () => {
     await withStore(open(), async (store) => {
       const { send } = serve({ store: scopeOf(store, { access: "read" }) });
       await expectProblem(
@@ -508,13 +563,13 @@ describe("what a graph scope offers", () => {
         ),
         { status: 501, code: "capability-not-supported" },
       );
-      await expectProblem(
-        await send(
-          `${callPath("list")}?pageSize=1`,
-          jsonRequest({ arguments: {} }),
-        ),
-        { status: 501, code: "capability-not-supported" },
-      );
+      const page = await send(`${callPath("list")}?bdp-page-size=1`, {
+        method: "POST",
+        headers: { "content-type": JSON_TYPE, accept: PAGE_TYPE },
+        body: JSON.stringify({ arguments: {} }),
+      });
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toBe(PAGE_TYPE);
     });
   });
 
