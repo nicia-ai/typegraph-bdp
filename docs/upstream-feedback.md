@@ -159,7 +159,9 @@ URL-escaped. Set `BDP_PROBE_TOKEN` for authentication. [Read probe](../scripts/p
 
 ## Packaged provider HTTP checks
 
-On December 29, 2026, the RC8.1.2 read probe passed all nine observations over HTTP against a local SQLite provider.
+On December 29, 2026, RC8.1.2 was deployed to the control-plane Worker and its read probe passed all nine observations
+over the public internet, on a store created after the deployment. Between two such stores, a data-only file imported
+whole, and was refused once a package digest in it was changed.
 
 On December 3, 2026 the deployed Cloudflare Worker passed the read probe over the public internet after one fix. The
 first run failed the point-read ETag check: Cloudflare compressed the reply and weakened its ETag to `W/"…"`, which no
