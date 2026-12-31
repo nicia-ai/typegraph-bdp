@@ -62,6 +62,14 @@ export function problemCode(result: Result<Reply, Fault>): string | undefined {
   return outcome.kind === "fault" ? outcome.problem.code : undefined;
 }
 
+export function problemDetail(
+  result: Result<Reply, Fault>,
+): string | undefined {
+  if (!result.ok) return result.error.detail;
+  const { outcome } = result.value;
+  return outcome.kind === "fault" ? outcome.problem.detail : undefined;
+}
+
 // Every event of the change log, read through its first head.
 export async function wholeLog({
   changes,

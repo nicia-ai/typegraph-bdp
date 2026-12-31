@@ -47,7 +47,7 @@ export const HTTP_STATUS = {
 } as const;
 
 // The wire contract a scope serves, which clients select by exact match.
-export const PROTOCOL_VERSION = "0.2.3-rc.8.1.2";
+export const PROTOCOL_VERSION = "0.2.3-rc.8.1.3";
 // The version of the Set 1 packages that contract installs.
 export const SET1_VERSION = "0.2.3";
 
@@ -297,7 +297,7 @@ const FAULT_CODES = [
   "unauthenticated",
   "forbidden",
   "resource-not-found",
-  "resource-erased",
+  "resource-retired",
   "revision-mismatch",
   "precondition-failed",
   "identity-taken",

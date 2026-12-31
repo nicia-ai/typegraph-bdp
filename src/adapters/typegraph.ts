@@ -11,7 +11,7 @@ import {
   type Resource,
 } from "../contracts.ts";
 import { isReservedId } from "../domain/resource-id.ts";
-import { byId } from "../domain/sort.ts";
+import { byId, isPast } from "../domain/sort.ts";
 import type { HostPackage } from "../engine/implementation.ts";
 import {
   install,
@@ -270,7 +270,7 @@ async function readResource(
     return err({
       code:
         archived.length > 0 && revision === undefined ?
-          "resource-erased"
+          "resource-retired"
         : "resource-not-found",
     });
   }
@@ -280,7 +280,7 @@ async function readResource(
     : await readRevision(tx, { id, rev: revision });
   if (found === undefined) return err({ code: "resource-not-found" });
   return revision === undefined && !isLive(found) ?
-      err({ code: "resource-erased" })
+      err({ code: "resource-retired" })
     : present(found);
 }
 
@@ -295,7 +295,7 @@ async function listAt(
   }>,
 ): Promise<Result<Listing, Fault>> {
   const { installation, hooks, request } = input;
-  const { at, includeSystem, limit } = request;
+  const { at, includeSystem, after, matching, limit = Infinity } = request;
   const { catalog, descriptors } = installation;
   const { key, ordinal } = await scopeState(tx);
   const token = at === undefined ? undefined : pageCursorSchema.parse(at);
@@ -326,9 +326,13 @@ async function listAt(
   );
   const items: LiveResource[] = [];
   for (const resource of [...stored, ...(includeSystem ? descriptors : [])]
-    .toSorted(byId)
-    .slice(0, limit))
-    items.push(await presentCurrent(present, resource));
+    .filter(({ id }) => isPast(id.id, after))
+    .toSorted(byId)) {
+    if (items.length >= limit) break;
+    // A test reads the computed properties too.
+    const shown = await presentCurrent(present, resource);
+    if (matching?.(shown) !== false) items.push(shown);
+  }
   return ok({ at: encodeCursor(moment.value, key), items });
 }
 

@@ -40,11 +40,9 @@ function refusalOf(error: TypeGraphError): Fault | undefined {
     case "VALIDATION_ERROR": {
       const { issues = [] } = issuesSchema.safeParse(error.details).data ?? {};
       return issues.some((issue) => issue.code === EXISTS) ?
-          {
-            code: "identity-taken",
-            detail:
-              "The graph still holds a deleted edge under this key, and an edge is not revived",
-          }
+          // The graph still holds a deleted edge under this key, which a refusal
+          // does not tell.
+          { code: "identity-taken" }
         : {
             code: "validation-failed",
             detail: issues
@@ -53,6 +51,10 @@ function refusalOf(error: TypeGraphError): Fault | undefined {
           };
     }
     case "RESTRICTED_DELETE":
+      return {
+        code: "referential-integrity",
+        detail: "An edge of the graph still joins this node",
+      };
     case "ENDPOINT_NOT_FOUND":
       return { code: "referential-integrity", detail: error.message };
     default:
@@ -196,7 +198,7 @@ export function storeIn(
         )
           return refuse(
             "referential-integrity",
-            `${kind}/${key} is joined by an edge this scope does not serve`,
+            "An edge of the graph still joins this node",
           );
     }
     return admitting(() =>

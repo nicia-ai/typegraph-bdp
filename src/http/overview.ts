@@ -82,6 +82,7 @@ const FEATURES: Readonly<Record<string, (value: JsonValue) => string>> = {
   atomic: (value) => supports("atomic", value),
   sse: (value) => supports("SSE", value),
   tracing: (value) => supports("tracing", value),
+  maxResultSize: (value) => `up to ${canonicalJson(value)} matches per result`,
   maxLimit: (value) => `limit up to ${canonicalJson(value)}`,
   maxRecords: (value) => `up to ${canonicalJson(value)} records a request`,
   maxBytes: (value) => `up to ${canonicalJson(value)} bytes a request`,

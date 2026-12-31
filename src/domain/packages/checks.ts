@@ -29,10 +29,10 @@ export function checkType(
   const { type, types, schemas, relationshipOf } = input;
   const name = type.type.type;
   const refuse = (detail: string): Error => invalidPackage(name, detail);
-  const [nearest] = type.supertypes;
-  const parent =
-    nearest === undefined ? undefined : types.get(typeKey(nearest));
-  if (parent !== undefined) {
+  // A nearer parent may close what a farther one holds open to one type.
+  for (const supertype of type.supertypes) {
+    const parent = types.get(typeKey(supertype));
+    if (parent === undefined) continue;
     const problem = refinementProblem(schemas, type.schema, parent.schema);
     if (problem !== undefined) throw refuse(`refinement: ${problem}`);
   }

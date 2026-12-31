@@ -76,7 +76,11 @@ type Writing = Readonly<{
 }>;
 
 const OPEN: BeadSchema = { kind: "any" };
-const METADATA: BeadSchema = { kind: "record", properties: [], open: true };
+const METADATA: BeadSchema = {
+  kind: "record",
+  properties: [],
+  additionalProperties: OPEN,
+};
 
 const schemaOf = (definition: Definition): BeadSchema =>
   definition.kind === "installed" ? definition.type.schema : OPEN;

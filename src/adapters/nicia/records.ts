@@ -7,6 +7,7 @@ import {
   type Resource,
 } from "../../contracts.ts";
 import { toJsonObject } from "../../domain/json.ts";
+import { inWindow, type ListWindow } from "../../domain/sort.ts";
 import { isUpstreamFault, UpstreamError } from "../../errors.ts";
 import { err, ok, type Result } from "../../result.ts";
 import {
@@ -33,8 +34,8 @@ import {
 
 // The most a page holds when each record comes with its text.
 const QUERY_PAGE = 25;
-// A whole read costs a request a page, and all of it is held in memory.
-const RECORDS_MAXIMUM = 2000;
+// The most resources one List holds in memory. Any window of it can be read.
+export const RESULT_MAXIMUM = 2000;
 const REVIEW_REQUIRED = "review_required";
 // The conflicts that say the record is not in the state it was read in. Nicia
 // may give none for a stale token.
@@ -62,10 +63,11 @@ export class RecordMovedError extends UpstreamError {
 
 export type Records = Readonly<{
   find: (id: string) => Promise<Served | undefined>;
-  // The first `limit` in ID order, or all of them.
-  first: (
-    limit?: number,
-  ) => Promise<Result<ReadonlyArray<LiveResource>, Fault>>;
+  // The records a window takes, in ID order. A Brain pages from its first
+  // record alone, so this reads every page up to the last one needed.
+  within: (
+    window: ListWindow & Readonly<{ limit: number }>,
+  ) => Promise<ReadonlyArray<LiveResource>>;
 }>;
 
 function servedRecord(
@@ -104,7 +106,9 @@ export function recordsOf({ send }: BrainClient): Records {
         );
       return servedRecord(record, context);
     },
-    async first(limit = Number.POSITIVE_INFINITY) {
+    async within(window) {
+      const { after, matching, limit } = window;
+      const isWhole = after === undefined && matching === undefined;
       const found: LiveResource[] = [];
       for (let cursor: string | undefined; ;) {
         const response = await send({
@@ -113,7 +117,8 @@ export function recordsOf({ send }: BrainClient): Records {
           body: {
             documents: false,
             includeBody: true,
-            limit: Math.min(QUERY_PAGE, limit - found.length),
+            limit:
+              isWhole ? Math.min(QUERY_PAGE, limit - found.length) : QUERY_PAGE,
             ...(cursor === undefined ? {} : { cursor }),
           },
         });
@@ -122,16 +127,15 @@ export function recordsOf({ send }: BrainClient): Records {
         const { records, nextCursor, ...context } = (
           await read(response, queryEnvelope, "Query")
         ).data;
-        for (const record of records)
-          found.push(servedRecord(record, context).resource);
-        if (nextCursor === undefined || found.length >= limit) return ok(found);
+        found.push(
+          ...inWindow(
+            records.map((record) => servedRecord(record, context).resource),
+            { ...window, limit: limit - found.length },
+          ),
+        );
+        if (nextCursor === undefined || found.length >= limit) return found;
         if (nextCursor === cursor)
           throw new UpstreamError(SERVICE, "Query answered one page twice.");
-        if (found.length >= RECORDS_MAXIMUM)
-          return err({
-            code: "limit-exceeded",
-            detail: `This Brain holds more than ${RECORDS_MAXIMUM} records. Ask for the first with limit`,
-          });
         cursor = nextCursor;
       }
     },

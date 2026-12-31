@@ -371,6 +371,8 @@ describe("a query", () => {
       "definition",
       "depends",
       "epic",
+      // A Package names the definition of each package it imports.
+      "imports",
       "seeAlso",
       // Core's Alias names its target.
       "target",

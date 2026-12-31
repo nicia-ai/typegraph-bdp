@@ -1,7 +1,7 @@
 import type { LiveResource } from "../../contracts.ts";
 import { compareCodePoints } from "../../domain/compare.ts";
 import { typeKey } from "../../domain/packages/schemas.ts";
-import { byId } from "../../domain/sort.ts";
+import { byId, isPast, type ListWindow } from "../../domain/sort.ts";
 import type { ScopeReader } from "../../engine/workspace.ts";
 import { requireDefined } from "../../result.ts";
 import type { Exposure } from "./package.ts";
@@ -107,20 +107,27 @@ async function readSection(
   return rows.map((row) => edgeRecord(type, row));
 }
 
-// Up to `want` resources of one kind, or all of them.
+// The resources of one kind that a window takes, or all of them.
 async function readGroup(
   tx: GraphTransaction,
-  { sections }: Group,
-  want = Number.POSITIVE_INFINITY,
+  { prefix, sections }: Group,
+  window: ListWindow = {},
 ): Promise<ReadonlyArray<LiveResource>> {
-  const limit = Number.isFinite(want) ? BATCH_SIZE : SCAN_BATCH_SIZE;
+  const { after: boundary = "", matching, limit: want = Infinity } = window;
+  const first =
+    boundary.startsWith(prefix) ? boundary.slice(prefix.length) : "";
+  // How many records a test drops is unknown, so a tested read takes full batches.
+  const limit =
+    Number.isFinite(want) && matching === undefined ?
+      BATCH_SIZE
+    : SCAN_BATCH_SIZE;
   const resources: LiveResource[] = [];
   for (const section of sections) {
     let found = 0;
-    for (let after = ""; ;) {
+    for (let after = first; ;) {
       const batch = await readSection(tx, section, { after, limit });
       for (const { resource } of batch)
-        if (resource !== undefined) {
+        if (resource !== undefined && matching?.(resource) !== false) {
           resources.push(resource);
           found += 1;
         }
@@ -131,16 +138,24 @@ async function readGroup(
   return resources.toSorted(byId).slice(0, want);
 }
 
-// The first `limit` resources in ID order, or all of them.
-export async function listFirst(
+// The graph's part of a List, in ID order.
+export async function listWindow(
   tx: GraphTransaction,
   { groups }: Layout,
-  limit = Number.POSITIVE_INFINITY,
+  window: ListWindow,
 ): Promise<ReadonlyArray<LiveResource>> {
+  const { after, limit = Infinity } = window;
   const found: LiveResource[] = [];
   for (const group of groups) {
     if (found.length >= limit) break;
-    found.push(...(await readGroup(tx, group, limit - found.length)));
+    // Every ID of a kind sorts past a boundary its prefix does.
+    if (
+      !isPast(group.prefix, after) &&
+      after?.startsWith(group.prefix) !== true
+    )
+      continue;
+    const read = { ...window, limit: limit - found.length };
+    found.push(...(await readGroup(tx, group, read)));
   }
   return found;
 }

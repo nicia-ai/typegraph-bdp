@@ -49,6 +49,7 @@ function annotationProblem(
 const partsOf = ({
   arguments: supplied = [],
   items,
+  elements = [],
   anyOf = [],
   arms = {},
   properties = {},
@@ -57,6 +58,7 @@ const partsOf = ({
   [
     ...supplied,
     items,
+    ...elements,
     ...anyOf,
     ...Object.values(arms),
     ...Object.values(properties),

@@ -19,10 +19,8 @@ import {
   isJsonObject,
   memberOf,
   sameJson,
-  withMember,
 } from "../json.ts";
-import { opaqueProblem } from "./opaque.ts";
-import { resolved, type Schemas } from "./schemas.ts";
+import { memberSchema, resolved, type Schemas } from "./schemas.ts";
 
 // What a value is under a Model schema: whether it satisfies it, which
 // alternative it was written as, and what it equals.
@@ -72,6 +70,8 @@ function check(input: Check): string | undefined {
   switch (schema.kind) {
     case "any":
       return undefined;
+    case "never":
+      return problem(at, "absent");
     case "scalar":
       return checkScalar(schema, value, at);
     case "literal":
@@ -91,7 +91,7 @@ function check(input: Check): string | undefined {
         );
       return check({
         ...input,
-        schema: arm.payload ?? { kind: "record", properties: [], open: false },
+        schema: arm.payload ?? { kind: "record", properties: [] },
         value: fields,
       });
     }
@@ -110,6 +110,8 @@ function check(input: Check): string | undefined {
       return checkItems({ ...input, schema });
     case "set":
       return checkSet({ ...input, schema });
+    case "tuple":
+      return checkTuple({ ...input, schema });
     case "ref":
       return checkReference(value, at);
     case "link":
@@ -121,8 +123,6 @@ function check(input: Check): string | undefined {
           });
     case "rep":
       return checkRepresentation({ ...input, schema });
-    case "json-type":
-      return opaqueProblem(schema, value, at);
     default:
       return assertNever(schema);
   }
@@ -162,15 +162,15 @@ function checkRepresentation(
   if (body === undefined) return undefined;
   if (!isJsonObject(body)) return problem(`${at}/body`, "an object");
   return first(Object.entries(body), ([name, member]) => {
-    const property = schema.properties.find((item) => item.name === name);
-    if (property === undefined)
-      return schema.open ? undefined : `${at}/body/${name} is not declared`;
-    return check({
-      ...input,
-      schema: property.type,
-      value: member,
-      at: `${at}/body/${name}`,
-    });
+    const declared = memberSchema(schema, name);
+    return declared === undefined ?
+        `${at}/body/${name} is not declared`
+      : check({
+          ...input,
+          schema: declared,
+          value: member,
+          at: `${at}/body/${name}`,
+        });
   });
 }
 
@@ -180,11 +180,15 @@ function checkRecord(
   const { schema, value, at, from } = input;
   if (!isJsonObject(value)) return problem(at, "an object");
   const declared = new Set(schema.properties.map(({ name }) => name));
-  const unknown =
-    schema.open ? undefined : (
-      Object.keys(value).find((name) => !declared.has(name))
-    );
-  if (unknown !== undefined) return `${at}/${unknown} is not declared`;
+  const { additionalProperties: extra } = schema;
+  const stray = first(Object.entries(value), ([name, member]) => {
+    if (declared.has(name)) return undefined;
+    const path = `${at}/${name}`;
+    return extra === undefined ?
+        `${path} is not declared`
+      : check({ ...input, schema: extra, value: member, at: path });
+  });
+  if (stray !== undefined) return stray;
   return first(schema.properties, (property) => {
     const { name, type, required, access } = property;
     const present = Object.hasOwn(value, name) ? value[name] : undefined;
@@ -220,6 +224,24 @@ function checkItems(
       ...input,
       schema: schema.element,
       value: item,
+      at: `${at}/${index}`,
+    }),
+  );
+}
+
+function checkTuple(
+  input: Omit<Check, "schema"> &
+    Readonly<{ schema: Extract<BeadSchema, { kind: "tuple" }> }>,
+): string | undefined {
+  const { schema, value, at } = input;
+  const { elements } = schema;
+  if (!isJsonArray(value) || value.length !== elements.length)
+    return problem(at, `an array of exactly ${elements.length} items`);
+  return first(elements, (element, index) =>
+    check({
+      ...input,
+      schema: element,
+      value: value[index] ?? null,
       at: `${at}/${index}`,
     }),
   );
@@ -410,11 +432,20 @@ function comparableAs(
             compareCodeUnits(canonicalJson(left), canonicalJson(right)),
           );
     }
+    case "tuple":
+      return isJsonArray(value) ?
+          value.map((item, index) => {
+            const element = shape.elements[index];
+            return element === undefined ? item : (
+                comparable(schemas, element, item)
+              );
+          })
+        : value;
     case "ref":
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "rep":
     case "sequence":
     case "stream":
@@ -426,15 +457,22 @@ function comparableAs(
 
 const comparableRecord = (
   schemas: Schemas,
-  { properties }: RecordSchema,
+  record: RecordSchema,
   value: JsonValue,
 ): JsonValue =>
-  properties.reduce<JsonValue>((held, { name, type }) => {
-    const member = memberOf(held, name);
-    return member === undefined || !isJsonObject(held) ?
-        held
-      : withMember(held, name, comparable(schemas, type, member));
-  }, value);
+  isJsonObject(value) ?
+    Object.fromEntries(
+      Object.entries(value).map(([name, member]) => {
+        const declared = memberSchema(record, name);
+        return [
+          name,
+          declared === undefined ? member : (
+            comparable(schemas, declared, member)
+          ),
+        ];
+      }),
+    )
+  : value;
 
 // What a schema declares of the part of a valid value that a path leads to, or
 // nothing where the value is open there.
@@ -449,11 +487,11 @@ export function declaredAt(
   const inner = childOf(value, key);
   if (inner === undefined) return undefined;
   const options = writtenAs(schemas, schema, value).flatMap((shape) => {
+    const record = fieldsOf(schemas, shape);
     const next =
-      shape.kind === "array" || shape.kind === "set" ?
-        shape.element
-      : fieldsOf(schemas, shape)?.properties.find(({ name }) => name === key)
-          ?.type;
+      record === undefined ?
+        elementSchema(shape, Number(key))
+      : memberSchema(record, key);
     const found =
       next === undefined ? undefined : declaredAt(schemas, next, inner, rest);
     return found === undefined ? [] : [found];
@@ -461,6 +499,15 @@ export function declaredAt(
   const [only, second] = options;
   return second === undefined ? only : { kind: "union", options };
 }
+
+// What a shape declares of one item, where it is a collection.
+export const elementSchema = (
+  shape: BeadSchema,
+  index: number,
+): BeadSchema | undefined =>
+  shape.kind === "tuple" ? shape.elements[index]
+  : "element" in shape ? shape.element
+  : undefined;
 
 // The record a shape is, where it is one.
 export const fieldsOf = (

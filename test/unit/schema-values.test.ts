@@ -73,6 +73,17 @@ const catalog = catalogOf(
             },
             shape: { type: "Shape", optional: true },
             tree: { type: "Tree", optional: true },
+            pair: {
+              type: "tuple",
+              elements: [{ type: "model.integer" }, { type: "bool" }],
+              optional: true,
+            },
+            absent: { type: "never", optional: true },
+            titles: {
+              properties: { en: { type: "string" } },
+              additionalProperties: { type: "string", minLength: 2 },
+              optional: true,
+            },
             loose: {
               properties: {},
               additionalProperties: { type: "any" },
@@ -120,6 +131,8 @@ describe("checking a value against an installed type", () => {
       "a recursive value",
       { tree: { name: "r", children: [{ name: "c", children: [] }] } },
     ],
+    ["a tuple", { pair: [1, true] }],
+    ["extra members of one type", { titles: { en: "a", "a/b": "ok" } }],
     ["open members", { loose: { anything: [1, { deep: null }] } }],
     [
       "a reference",
@@ -160,6 +173,14 @@ describe("checking a value against an installed type", () => {
       { tree: { name: "r", children: [{ name: 1, children: [] }] } },
       /body\/tree/u,
     ],
+    ["a tuple out of order", { pair: [true, 1] }, /body\/pair\/0 must be an/u],
+    ["a short tuple", { pair: [1] }, /body\/pair must be .* exactly 2/u],
+    [
+      "a value where none fits",
+      { absent: null },
+      /body\/absent must be absent/u,
+    ],
+    ["a mistyped extra", { titles: { en: "a", fr: "x" } }, /body\/titles\/fr/u],
     ["an undeclared member", { other: 1 }, /body\/other is not declared/u],
     [
       "a malformed reference",
@@ -175,7 +196,6 @@ describe("checking a value against an installed type", () => {
       fc.property(fc.jsonValue(), (value) => {
         const record: RecordSchema = {
           kind: "record",
-          open: false,
           properties: [
             {
               name: "v",

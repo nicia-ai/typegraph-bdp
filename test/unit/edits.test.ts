@@ -24,7 +24,6 @@ import { propertyRuns } from "./property-budget.ts";
 
 const link = (): RecordSchema => ({
   kind: "record",
-  open: false,
   properties: [
     {
       name: "source",
@@ -136,7 +135,6 @@ describe("a JSON Patch", () => {
 describe("an edit", () => {
   const schema = beadSchemaSchema.parse({
     kind: "record",
-    open: false,
     properties: [
       { name: "title", type: { kind: "scalar", of: "string" }, required: true },
       {
@@ -150,7 +148,7 @@ describe("an edit", () => {
         required: false,
         type: {
           kind: "record",
-          open: true,
+          additionalProperties: { kind: "any" },
           properties: [
             {
               name: "stamp",
@@ -350,7 +348,6 @@ describe("an edit of a value written as one alternative", () => {
   const TEXT = { kind: "scalar", of: "string" } as const;
   const alternative = (kind: string, access?: "readonly") => ({
     kind: "record",
-    open: false,
     properties: [
       { name: "kind", type: { kind: "literal", value: kind }, required: true },
       { name: "note", type: TEXT, required: false },
@@ -383,7 +380,6 @@ describe("an edit of a value written as one alternative", () => {
   const holding = (type: object): BeadSchema =>
     beadSchemaSchema.parse({
       kind: "record",
-      open: false,
       properties: [
         { name: "held", type, required: false },
         {

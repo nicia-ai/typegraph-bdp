@@ -22,8 +22,8 @@ standalone Worker's single scope is not a machine here: it caches one open, and 
 
 ## Resource lifecycle
 
-The model follows Core in BDP `0.2.3-rc.8.1.2`, pinned at commit
-[`d69a6d4e`](https://github.com/gastownhall/bdp/blob/d69a6d4e0e889c91dc8ab1833f101620b5d81f65/specs/src/packages/core/core.lumen.md).
+The model follows Core in BDP `0.2.3-rc.8.1.3`, pinned at commit
+[`55ee8243`](https://github.com/gastownhall/bdp/blob/55ee8243499dbd1008488333eda929a7bad5044d/specs/src/packages/core/core.lumen.md).
 It uses one versioned scope with permanent IDs, two resource IDs, two distinct live bodies (a tombstone is `0`), and
 one replay key. Every write is a Call: the log records `call-enter`, the write's one effect if it has one, and
 `call-leave` in one transaction, and a keyed Call saves its reply in that transaction too. A retired ID keeps its

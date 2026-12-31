@@ -10,7 +10,6 @@ import {
   boundDistributionSchema,
 } from "../../src/domain/packages/distribution.ts";
 import { instantiate } from "../../src/domain/packages/instances.ts";
-import { createSchemaEmitter } from "../../src/domain/packages/json-schema.ts";
 import {
   type Namespace,
   openNamespace,
@@ -21,6 +20,7 @@ import memory from "../../src/packages/memory/distribution.json" with { type: "j
 import set1 from "../../src/packages/set1.json" with { type: "json" };
 import { parseJsonWith } from "../../src/parsing.ts";
 import { requireDefined } from "../../src/result.ts";
+import { createSchemaEmitter } from "./schema-emitter.ts";
 
 const packages = [...set1, annotation, issue, memory];
 
@@ -72,12 +72,7 @@ const SERVED_ONLY = [
 
 // The bundle constrains this name with a pattern its YAML omits.
 const UNCONSTRAINED = "model.AbsoluteUri";
-const SPELLED_ELSEWISE: ReadonlySet<string> = new Set([
-  UNCONSTRAINED,
-  // The bundle repeats the schema of `rev` beside the null that narrows it.
-  "core.unpinned__any",
-  "core.unpinned__model.Operation",
-]);
+const SPELLED_ELSEWISE: ReadonlySet<string> = new Set([UNCONSTRAINED]);
 
 // The bundle uses one definition for the stored and the read form of these.
 const READ_AS_STORED = ["model.GraphType", "model.Operation"];

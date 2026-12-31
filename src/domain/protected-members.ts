@@ -15,8 +15,13 @@ import {
   valueAt,
   withMember,
 } from "./json.ts";
-import { resolved, type Schemas } from "./packages/schemas.ts";
-import { fieldsOf, type Shape, writtenAs } from "./packages/value.ts";
+import { memberSchema, resolved, type Schemas } from "./packages/schemas.ts";
+import {
+  elementSchema,
+  fieldsOf,
+  type Shape,
+  writtenAs,
+} from "./packages/value.ts";
 
 // Members only the service writes. A caller can neither assign nor remove one,
 // and an edit that leaves one out keeps the stored value.
@@ -74,9 +79,12 @@ function recordOf(
     records.flatMap((record) => record.properties),
     ({ name }) => name,
   );
+  const extras = records.flatMap(
+    ({ additionalProperties }) => additionalProperties ?? [],
+  );
   return {
     kind: "record",
-    open: records.some(({ open }) => open),
+    ...(extras.length === 0 ? {} : { additionalProperties: either(extras) }),
     properties: [...properties].map(([name, declared]) => {
       const guarded = declared.find(({ access }) => access !== undefined);
       return {
@@ -89,21 +97,59 @@ function recordOf(
   };
 }
 
-function elementOf(
+// What a value declares of the item at one index, where it is a collection.
+function elementAt(
   scope: Scope,
   value: JsonValue | undefined,
+  index: number,
 ): BeadSchema | undefined {
-  const elements = possible(scope, value).flatMap((shape) =>
-    shape.kind === "array" || shape.kind === "set" ? [shape.element] : [],
+  const elements = possible(scope, value).flatMap(
+    (shape) => elementSchema(shape, index) ?? [],
   );
   return elements.length === 0 ? undefined : either(elements);
 }
+
+// Whether each index of a value has a meaning of its own, so that no item can
+// stand in for another.
+const isPositional = (scope: Scope, value: JsonValue): boolean =>
+  possible(scope, value).some(({ kind }) => kind === "tuple");
 
 const propertyOf = (
   record: RecordSchema | undefined,
   name: string,
 ): PropertySchema | undefined =>
   record?.properties.find((property) => property.name === name);
+
+// Each member a value holds, as its record declares it.
+function heldMembers(
+  record: RecordSchema,
+  value: JsonValue,
+): ReadonlyArray<Pick<PropertySchema, "name" | "type" | "access">> {
+  const { additionalProperties } = record;
+  if (!isJsonObject(value)) return [];
+  const named = new Set(record.properties.map(({ name }) => name));
+  return [
+    ...record.properties.filter(({ name }) => Object.hasOwn(value, name)),
+    ...(additionalProperties === undefined ?
+      []
+    : Object.keys(value)
+        .filter((name) => !named.has(name))
+        .map((name) => ({ name, type: additionalProperties }))),
+  ];
+}
+
+// The stored items that can vouch for the item at an index: any of them, or the
+// one at that index where each has a meaning of its own.
+function vouchersOf(
+  scope: Scope,
+  value: JsonValue,
+  stored: JsonValue | undefined,
+): (index: number) => ReadonlyArray<JsonValue> {
+  if (stored === undefined || !isJsonArray(stored)) return () => [];
+  return isPositional(scope, value) ?
+      (index) => stored.slice(index, index + 1)
+    : () => stored;
+}
 
 // Where a value assigns a protected member. An element of a collection that
 // matches a stored one carries it along unchanged and assigns nothing.
@@ -114,7 +160,7 @@ export function assignedMember(
   const { schemas, value, stored, at = "" } = input;
   const record = recordOf(input, value);
   if (record !== undefined && isJsonObject(value)) {
-    for (const { name, type, access } of record.properties) {
+    for (const { name, type, access } of heldMembers(record, value)) {
       const member = memberOf(value, name);
       if (member === undefined) continue;
       if (access !== undefined) return `${at}/${name}`;
@@ -129,11 +175,15 @@ export function assignedMember(
     }
     return undefined;
   }
-  const element = elementOf(input, value);
-  if (element === undefined || !isJsonArray(value)) return undefined;
-  const kept = stored !== undefined && isJsonArray(stored) ? stored : [];
+  if (!isJsonArray(value)) return undefined;
+  const kept = vouchersOf(input, value, stored);
   for (const [index, item] of value.entries()) {
-    if (kept.some((candidate) => sameJson(candidate, item))) continue;
+    const element = elementAt(input, value, index);
+    if (
+      element === undefined ||
+      kept(index).some((candidate) => sameJson(candidate, item))
+    )
+      continue;
     const found = assignedMember({
       schema: element,
       schemas,
@@ -151,10 +201,12 @@ export function restoreMembers(
   input: Scope & Readonly<{ stored: JsonValue; candidate: JsonValue }>,
 ): Result<JsonValue, Fault> {
   const { schemas, stored, candidate } = input;
+  if (isJsonArray(stored) && isPositional(input, stored))
+    return restoreItems(input, stored);
   const record = recordOf(input, stored);
   if (record === undefined || !isJsonObject(stored)) return ok(candidate);
   let restored = candidate;
-  for (const { name, type, access } of record.properties) {
+  for (const { name, type, access } of heldMembers(record, stored)) {
     const kept = memberOf(stored, name);
     if (kept === undefined) continue;
     if (access === "readonly") {
@@ -185,6 +237,31 @@ export function restoreMembers(
   return exposed === undefined ? ok(restored) : refuse(`/${exposed.name}`);
 }
 
+// Puts back what an edit left out of each position of a tuple.
+function restoreItems(
+  { schema, schemas, candidate }: Scope & Readonly<{ candidate: JsonValue }>,
+  stored: ReadonlyArray<JsonValue>,
+): Result<JsonValue, Fault> {
+  const items = isJsonArray(candidate) ? candidate : [];
+  const restored: JsonValue[] = [];
+  for (const [index, kept] of stored.entries()) {
+    const element = elementAt({ schema, schemas }, [...stored], index);
+    const nested =
+      element === undefined ?
+        ok(items[index] ?? null)
+      : restoreMembers({
+          schema: element,
+          schemas,
+          stored: kept,
+          candidate: items[index] ?? null,
+        });
+    if (!nested.ok) return nested;
+    restored.push(nested.value);
+  }
+  // A list of another length is no tuple, which the check that follows says.
+  return ok(items.length === stored.length ? restored : candidate);
+}
+
 // Where a finished edit holds something in the service's name that the service
 // did not write: a patch can turn a value into an alternative that protects
 // what the caller put there. An element may have moved, so any stored one can
@@ -197,7 +274,7 @@ export function forgedMember(
   const record = recordOf(input, value);
   if (record !== undefined && isJsonObject(value)) {
     const before = recordOf(input, stored);
-    for (const { name, type, access } of record.properties) {
+    for (const { name, type, access } of heldMembers(record, value)) {
       const member = memberOf(value, name);
       if (member === undefined) continue;
       const kept = memberOf(stored, name);
@@ -220,14 +297,12 @@ export function forgedMember(
     }
     return undefined;
   }
-  const element = elementOf(input, value);
-  if (element === undefined || !isJsonArray(value)) return undefined;
-  const held = [
-    undefined,
-    ...(stored !== undefined && isJsonArray(stored) ? stored : []),
-  ];
+  if (!isJsonArray(value)) return undefined;
+  const kept = vouchersOf(input, value, stored);
   for (const [index, item] of value.entries()) {
-    const problems = held.map((candidate) =>
+    const element = elementAt(input, value, index);
+    if (element === undefined) continue;
+    const problems = [undefined, ...kept(index)].map((candidate) =>
       forgedMember({
         schema: element,
         schemas,
@@ -274,6 +349,19 @@ export function checkPatch(
   return ok(patch);
 }
 
+// What a value declares of one member or item.
+function declaredOf(
+  scope: Scope,
+  value: JsonValue | undefined,
+  key: string,
+): BeadSchema | undefined {
+  const record = recordOf(scope, value);
+  return (
+    (record === undefined ? undefined : memberSchema(record, key)) ??
+    elementAt(scope, value, Number(key))
+  );
+}
+
 function isProtected(
   scope: Scope,
   value: JsonValue | undefined,
@@ -282,10 +370,9 @@ function isProtected(
   const [key, ...rest] = path;
   if (key === undefined) return false;
   const inner = value === undefined ? undefined : childOf(value, key);
-  const property = propertyOf(recordOf(scope, value), key);
-  const schema = property?.type ?? elementOf(scope, value);
+  const schema = declaredOf(scope, value, key);
   return (
-    property?.access !== undefined ||
+    propertyOf(recordOf(scope, value), key)?.access !== undefined ||
     (schema !== undefined && isProtected({ ...scope, schema }, inner, rest))
   );
 }
@@ -298,8 +385,7 @@ function schemaAt(
   const [key, ...rest] = path;
   if (key === undefined) return scope.schema;
   const inner = value === undefined ? undefined : childOf(value, key);
-  const schema =
-    propertyOf(recordOf(scope, value), key)?.type ?? elementOf(scope, value);
+  const schema = declaredOf(scope, value, key);
   return schema === undefined ? undefined : (
       schemaAt({ ...scope, schema }, inner, rest)
     );
@@ -319,13 +405,10 @@ export function transitionProblem(
 ): string | undefined {
   const { from, to, schemas, stored, at = "" } = input;
   if (isJsonArray(stored)) {
-    const elements = {
-      from: elementOf({ schema: from, schemas }, stored) ?? OPEN,
-      to: elementOf({ schema: to, schemas }, stored) ?? OPEN,
-    };
     for (const [index, item] of stored.entries()) {
       const found = transitionProblem({
-        ...elements,
+        from: elementAt({ schema: from, schemas }, stored, index) ?? OPEN,
+        to: elementAt({ schema: to, schemas }, stored, index) ?? OPEN,
         schemas,
         stored: item,
         at: `${at}/${index}`,
@@ -346,8 +429,8 @@ export function transitionProblem(
           `${pointer} is written only by the service, and the new type would drop or expose it`
         : `${pointer} would become the service's own under the new type`;
     const nested = transitionProblem({
-      from: before?.type ?? OPEN,
-      to: after?.type ?? OPEN,
+      from: before?.type ?? source?.additionalProperties ?? OPEN,
+      to: after?.type ?? destination?.additionalProperties ?? OPEN,
       schemas,
       stored: value,
       at: pointer,

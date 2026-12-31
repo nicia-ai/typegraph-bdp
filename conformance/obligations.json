@@ -1,5 +1,5 @@
 {
-  "commit": "d69a6d4e0e889c91dc8ab1833f101620b5d81f65",
+  "commit": "55ee8243499dbd1008488333eda929a7bad5044d",
   "obligations": [
     {
       "id": "protocol-requirements",
@@ -129,7 +129,7 @@
     {
       "id": "rep-tombstone-untyped",
       "source": "protocol.lumen.md",
-      "lines": [288, 290],
+      "lines": [290, 292],
       "sha256": "17cd43fbb71a25c66b648fcdb813b35ccf98ba15f156693164c698a3ae831ae7",
       "requires": ["scope.revisionModel=versioned"],
       "status": "partial",
@@ -139,7 +139,7 @@
     {
       "id": "storage-persistence",
       "source": "protocol.lumen.md",
-      "lines": [292, 294],
+      "lines": [294, 296],
       "sha256": "9a33ba32cd45e1ab67dafe17644988084c4389402a43ee2262e01fafaf8833b2",
       "requires": ["intrinsic:export"],
       "status": "covered",
@@ -152,7 +152,7 @@
     {
       "id": "provenance-authority",
       "source": "protocol.lumen.md",
-      "lines": [309, 330],
+      "lines": [311, 332],
       "sha256": "cb08f496dc4db79ff7c5b76f8ef1de1e86e22bdf13f210c3a36fe2f90cbe4cdd",
       "requires": ["operation:core/create"],
       "status": "gap",
@@ -161,8 +161,8 @@
     {
       "id": "http-target",
       "source": "protocol.lumen.md",
-      "lines": [340, 367],
-      "sha256": "7ee9e5afd55ba5877886de74940d20873bb30b01c2fa9004a304a37438f4c509",
+      "lines": [342, 369],
+      "sha256": "50e3d648fac8265ee87cb89af465c1924c35caa21448917f8bddb6d677533547",
       "status": "covered",
       "evidence": [
         "suite.target-paths",
@@ -176,7 +176,7 @@
     {
       "id": "url-action-fence",
       "source": "protocol.lumen.md",
-      "lines": [371, 387],
+      "lines": [373, 389],
       "sha256": "0b8b5d65a8bdf2f8a4d02e27cb6a01020f0125abb1bdd7649a13f9fea763168b",
       "status": "covered",
       "evidence": [
@@ -189,7 +189,7 @@
     {
       "id": "browser-format",
       "source": "protocol.lumen.md",
-      "lines": [423, 443],
+      "lines": [425, 445],
       "sha256": "e72326c04ef7ca032c72bd9fad6ac3b18f425547e0c120736e38540b236ec362",
       "status": "partial",
       "evidence": [
@@ -202,7 +202,7 @@
     {
       "id": "markdown-projection",
       "source": "protocol.lumen.md",
-      "lines": [445, 499],
+      "lines": [447, 501],
       "sha256": "b87aa747226e0a97c51c152641887edaac8400b7a3f9759f4f5bcc7761dbd0fc",
       "status": "partial",
       "evidence": [
@@ -226,7 +226,7 @@
     {
       "id": "markdown-body-property",
       "source": "protocol.lumen.md",
-      "lines": [501, 553],
+      "lines": [503, 555],
       "sha256": "859057575c421e712457c93d7fe1e7756f21fe7ab45a2e415cf69a374cd4a06b",
       "status": "covered",
       "evidence": [
@@ -241,7 +241,7 @@
     {
       "id": "http-metadata-fields",
       "source": "protocol.lumen.md",
-      "lines": [602, 704],
+      "lines": [604, 706],
       "sha256": "b876b207380661dd82a501c37bfd8eae8f5f36ea9fede479cec18f1e061e99a5",
       "status": "partial",
       "evidence": [
@@ -254,7 +254,7 @@
     {
       "id": "http-output-mode",
       "source": "protocol.lumen.md",
-      "lines": [706, 719],
+      "lines": [708, 721],
       "sha256": "005a9fc63b976420aad692771e23b828174f1a914d30475e26a7813220af385d",
       "status": "partial",
       "evidence": [
@@ -269,7 +269,7 @@
     {
       "id": "problem-response",
       "source": "protocol.lumen.md",
-      "lines": [767, 779],
+      "lines": [769, 781],
       "sha256": "65cf1493d545c83d0f9afacc22dd5b5a4a5b22f10c9efe164ea346dfb23e05e6",
       "status": "covered",
       "evidence": [
@@ -282,7 +282,7 @@
     {
       "id": "http-reuse",
       "source": "protocol.lumen.md",
-      "lines": [793, 856],
+      "lines": [795, 858],
       "sha256": "14cfcf81ff91558244b4db4803ab487b91bf42318a53f96d98f4d9258cee3e61",
       "status": "partial",
       "evidence": ["suite.caching", "suite.validators", "suite.get-call"],
@@ -291,7 +291,7 @@
     {
       "id": "validator-observation",
       "source": "protocol.lumen.md",
-      "lines": [858, 865],
+      "lines": [860, 867],
       "sha256": "caeaa4d0569fd77836685d79cf5559b19d34f0ad34e96b6b62bf57f751788dd6",
       "status": "outside",
       "reason": "Binds clients revalidating an unversioned point read (a client MAY); it places nothing on the origin server."
@@ -299,7 +299,7 @@
     {
       "id": "discovery-media",
       "source": "protocol.lumen.md",
-      "lines": [930, 952],
+      "lines": [948, 970],
       "sha256": "9dd3d275bb717957748231aa161e2afa499a8985d02e21ed3aba8a6762a5acca",
       "status": "partial",
       "evidence": [
@@ -316,7 +316,7 @@
     {
       "id": "discovery-overview",
       "source": "protocol.lumen.md",
-      "lines": [954, 971],
+      "lines": [972, 989],
       "sha256": "9c8107a379219c1dc7c2dde296732f023c7fd6b656be43bebbf2e98c9a163e3e",
       "status": "covered",
       "evidence": [
@@ -328,7 +328,7 @@
     {
       "id": "discovery-scope-identity",
       "source": "protocol.lumen.md",
-      "lines": [973, 987],
+      "lines": [991, 1005],
       "sha256": "398bd13508141dcef74148a8f770458713811645899989a6cddafd2d1a6ca7b1",
       "exceptions": {
         "graph": {
@@ -347,8 +347,8 @@
     {
       "id": "discovery-version",
       "source": "protocol.lumen.md",
-      "lines": [989, 1036],
-      "sha256": "a6db02e1969e4a6098d8f48225ebea4ebba88138d05ab1dc858ab76b3a803755",
+      "lines": [1007, 1054],
+      "sha256": "638588531a6edce0b1cfec9f4487f746bc11a76232088e86d262d4f635478503",
       "status": "covered",
       "evidence": [
         "suite.root-descriptor",
@@ -359,7 +359,7 @@
     {
       "id": "service-descriptor-root",
       "source": "protocol.lumen.md",
-      "lines": [1038, 1056],
+      "lines": [1056, 1074],
       "sha256": "761a4a5af76e9f4855ef593dbd9de94f21cc901633d040513f9bc9b5b62aa870",
       "status": "partial",
       "evidence": [
@@ -372,7 +372,7 @@
     {
       "id": "login-discovery",
       "source": "protocol.lumen.md",
-      "lines": [1058, 1076],
+      "lines": [1076, 1094],
       "sha256": "6db7d20e1e066d3feb9e85c8c85838c2662adf50fe4541a4bf4a9c4ec0d75adc",
       "status": "partial",
       "evidence": ["http.describes-scope-json-with-identity"],
@@ -381,7 +381,7 @@
     {
       "id": "login-client-methods",
       "source": "protocol.lumen.md",
-      "lines": [1078, 1106],
+      "lines": [1096, 1124],
       "sha256": "6d0375ac5998219ee8113949c39786882475a7b2b0e9279e3f0e6b29525c7a60",
       "status": "outside",
       "reason": "Binds generic clients choosing and validating login methods."
@@ -389,7 +389,7 @@
     {
       "id": "login-device-binding",
       "source": "protocol.lumen.md",
-      "lines": [1108, 1122],
+      "lines": [1126, 1140],
       "sha256": "0ff1bbd7a31643d82f436f3a5e2e6e3c0ea085bce061f31ee32ee584ca499aba",
       "status": "outside",
       "reason": "Binds generic clients performing device login and selecting credentials."
@@ -397,7 +397,7 @@
     {
       "id": "show-media",
       "source": "protocol.lumen.md",
-      "lines": [1179, 1237],
+      "lines": [1197, 1255],
       "sha256": "53d21bd7a33636aa3cc693618b8a78957ecfb7c81d1d795b104432cb9739ebe2",
       "status": "partial",
       "evidence": [
@@ -411,7 +411,7 @@
     {
       "id": "show-service-link",
       "source": "protocol.lumen.md",
-      "lines": [1239, 1259],
+      "lines": [1257, 1277],
       "sha256": "9c94b64aca574a2da4b576f05f0114f8a8db9ac7693562b60857a7bcd30f90e3",
       "status": "partial",
       "evidence": [
@@ -424,7 +424,7 @@
     {
       "id": "show-resolution",
       "source": "protocol.lumen.md",
-      "lines": [1261, 1263],
+      "lines": [1279, 1281],
       "sha256": "cc8fe6fc7f97158c4971eeb06849b5d0b2bf6ec5f5fc6b44b997e1775bca7c12",
       "status": "covered",
       "evidence": [
@@ -440,8 +440,8 @@
     {
       "id": "list-live",
       "source": "protocol.lumen.md",
-      "lines": [1277, 1314],
-      "sha256": "3db36cd48a167ab01913dd6c9951b0f5484540ca47e9f3ed32353bee7690c8b5",
+      "lines": [1295, 1332],
+      "sha256": "847d5646de6a79d930b2d85f2490876b2560961b37eddb6bbecf70861bb1ff78",
       "status": "covered",
       "evidence": [
         "suite.list-window",
@@ -449,27 +449,31 @@
         "http.lists-first-so-many",
         "graph-scope.lists-each-once-in-code",
         "graph-scope.serves-subclass-once",
-        "nicia-writes.walks-byte-order"
+        "nicia-writes.walks-byte-order",
+        "suite.id-windows"
       ]
     },
     {
       "id": "list-window",
       "source": "protocol.lumen.md",
-      "lines": [1316, 1339],
-      "sha256": "612c63284055765f755c3a633f60fce83fc2d312a9ecc54399fc84b5572c9e3b",
+      "lines": [1334, 1381],
+      "sha256": "eafe284c48efe85219fc91e532a8f6aa9e32875e212c23e5ecc1ce2f69242d32",
       "status": "partial",
       "evidence": [
         "suite.list-window",
         "http.refuses-zero-limit",
         "http.refuses-signed-limit",
-        "nicia-writes.walks-byte-order"
+        "nicia-writes.walks-byte-order",
+        "suite.id-windows",
+        "nicia-writes.reads-past-maximum",
+        "graph-scope.lists-each-once-in-code"
       ],
-      "reason": "No scope here advertises a maximum. Not tested: the default Markdown Page and its successors ending exactly at the limit."
+      "reason": "Not tested: the default Markdown Page and its successors ending exactly at the limit, and a window that changes between requests."
     },
     {
       "id": "revisions-continuation",
       "source": "protocol.lumen.md",
-      "lines": [1352, 1362],
+      "lines": [1394, 1404],
       "sha256": "d8f1dc84e9cf2f1b91f62798a35e3f90a108f5b6a17880876705913975df27b7",
       "requires": ["intrinsic:revisions"],
       "status": "partial",
@@ -483,7 +487,7 @@
     {
       "id": "revisions-refusal",
       "source": "protocol.lumen.md",
-      "lines": [1364, 1366],
+      "lines": [1406, 1408],
       "sha256": "c2702e2622a443fdac79757ff25b8619b37d0c2ff91f502a7fee587ee6cd542f",
       "requires": ["intrinsic:revisions"],
       "status": "partial",
@@ -493,7 +497,7 @@
     {
       "id": "changes-epoch",
       "source": "protocol.lumen.md",
-      "lines": [1400, 1415],
+      "lines": [1442, 1457],
       "sha256": "4da1dc0e71050346e13273768dab643a502988a5ef26626ccb3371f5145df253",
       "requires": ["intrinsic:changes"],
       "status": "covered",
@@ -506,8 +510,8 @@
     {
       "id": "changes-position",
       "source": "protocol.lumen.md",
-      "lines": [1417, 1440],
-      "sha256": "ac8562e54693aea83d7a3ac5161d99f767e6fcd332d1cba68ed157fc0538bfca",
+      "lines": [1459, 1489],
+      "sha256": "6fee02c6794140465d7f325d47cfd9502096f584ebf8383fac72daf15c8d819c",
       "requires": ["intrinsic:changes"],
       "status": "covered",
       "evidence": [
@@ -520,7 +524,7 @@
     {
       "id": "changes-delivery",
       "source": "protocol.lumen.md",
-      "lines": [1442, 1460],
+      "lines": [1491, 1509],
       "sha256": "3bc06af347ad3ea62b9bf3fc8e52c4fbc6f50bfbd7a27879a36b262c08f4b0bd",
       "requires": ["intrinsic:changes"],
       "status": "partial",
@@ -537,8 +541,8 @@
     {
       "id": "change-event-one-per-resource-commit",
       "source": "protocol.lumen.md",
-      "lines": [1462, 1473],
-      "sha256": "3b948b04ce73d4528cdb188a4fb0c933c5c483cd29a79be648cc9acee45905b5",
+      "lines": [1511, 1525],
+      "sha256": "82db42e8099d8a0c542aa14ae4829318e65fddd431511924aae3cccf459e1beb",
       "requires": ["intrinsic:changes"],
       "status": "partial",
       "evidence": [
@@ -552,7 +556,7 @@
     {
       "id": "change-patch",
       "source": "protocol.lumen.md",
-      "lines": [1475, 1503],
+      "lines": [1527, 1555],
       "sha256": "34b6350b80d73b6ca2afd4981f3281fd2f44fc566054116f421315d851f0794b",
       "requires": ["intrinsic:changes"],
       "status": "covered",
@@ -561,7 +565,7 @@
     {
       "id": "changes-transaction-end",
       "source": "protocol.lumen.md",
-      "lines": [1505, 1518],
+      "lines": [1557, 1570],
       "sha256": "ea297bb550bf8ccefe2cc8930690e690d5d1f1ba2380576dad54f7d937bfa88a",
       "requires": ["intrinsic:changes"],
       "status": "partial",
@@ -574,7 +578,7 @@
     {
       "id": "types-installed",
       "source": "protocol.lumen.md",
-      "lines": [1534, 1539],
+      "lines": [1586, 1591],
       "sha256": "56382c00fafd8bcdf4cb7cbac918392caed1475ee0d7e0ede85507a64781f649",
       "status": "covered",
       "evidence": [
@@ -585,7 +589,7 @@
     {
       "id": "discovery-index",
       "source": "protocol.lumen.md",
-      "lines": [1541, 1557],
+      "lines": [1593, 1609],
       "sha256": "8d0cd3c2a7524d537f12663e021a024783a89a8a8467d4d98884ab4dc30294a9",
       "status": "partial",
       "evidence": ["http.indexes-installed-types-operations-markdown"],
@@ -594,7 +598,7 @@
     {
       "id": "operations-installed",
       "source": "protocol.lumen.md",
-      "lines": [1577, 1580],
+      "lines": [1629, 1632],
       "sha256": "56a75bc658f3951935080e9174fbe30e7fad41b174746a9fe1aceed82d225180",
       "status": "partial",
       "evidence": [
@@ -607,7 +611,7 @@
     {
       "id": "page-transfer",
       "source": "protocol.lumen.md",
-      "lines": [1602, 1720],
+      "lines": [1654, 1772],
       "sha256": "ecbd0b028730044286c98b2bc325488eb2f826bab0e32e6e7f53308789ee85e7",
       "status": "partial",
       "evidence": [
@@ -622,7 +626,7 @@
     {
       "id": "page-resume",
       "source": "protocol.lumen.md",
-      "lines": [1722, 1770],
+      "lines": [1774, 1822],
       "sha256": "ce3db995bab0e513b5919926258d039ee3f4c54f086a45d2d40c5cedad67cb60",
       "status": "partial",
       "evidence": [
@@ -635,7 +639,7 @@
     {
       "id": "list-predicates",
       "source": "protocol.lumen.md",
-      "lines": [1772, 1792],
+      "lines": [1824, 1844],
       "sha256": "b223879ac68dd746cd951d035b45306d1982410e5a0997de8b5a4a5c1c9d027e",
       "requires": ["intrinsic:list"],
       "status": "covered",
@@ -644,39 +648,43 @@
     {
       "id": "call-addressed-by-path",
       "source": "protocol.lumen.md",
-      "lines": [1823, 1832],
-      "sha256": "e392140ecbe06b1cf60efaa6fb583f952380e6df09290c2293fbf006acc011ac",
+      "lines": [1875, 1885],
+      "sha256": "15c579eea6c525b5cb73c42cf8f97309a6059a95db14de5712b8041366ff4459",
       "requires": ["intrinsic:call"],
       "status": "partial",
-      "evidence": ["suite.call-input", "suite.call-reply"],
-      "reason": "Direct invocation and 404 for an unknown target are tested. 410 for a retired operation target is not."
+      "evidence": [
+        "suite.call-input",
+        "suite.call-reply",
+        "suite.bound-operations"
+      ],
+      "reason": "Direct invocation, and 404 for an unknown target and for a live one without a Call, are tested. 410 for a retired operation target is not."
     },
     {
       "id": "call-target-only",
       "source": "protocol.lumen.md",
-      "lines": [1834, 1872],
-      "sha256": "767c33b765473ec1154325b9d4e246cda0046ff82a4e0e7ac17850bd2f8da825",
+      "lines": [1887, 1929],
+      "sha256": "f922bd22e547c6328e3c8829eab1e005067b36a6b930c1ed8d37b2ec5a2ae5f7",
       "requires": ["intrinsic:call"],
       "status": "partial",
       "evidence": [
         "suite.bound-operations",
-        "suite.empty-allow",
+        "suite.call-methods",
         "suite.invoke-itself",
         "package-installation.binds-core-routes-by-authority"
       ],
-      "reason": "405 before media, arguments and keys is tested for every specialized member, as is a namesake under another authority. Challenge or concealment ahead of it, and 410 for a retired operation, are not."
+      "reason": "404 before media, arguments and keys is tested for every specialized member, as are a namesake under another authority and the methods named by each 405. Challenge or concealment ahead of it, and 410 for a retired operation, are not."
     },
     {
       "id": "call-safe-get",
       "source": "protocol.lumen.md",
-      "lines": [1874, 1997],
+      "lines": [1931, 2054],
       "sha256": "46b30a0dac92a8b823c5027978d0c4badcfe85d8e7ecf81bc8973ff2950f0cba",
       "requires": ["intrinsic:call"],
       "status": "covered",
       "evidence": [
         "suite.get-call",
         "suite.bound-operations",
-        "suite.empty-allow",
+        "suite.call-methods",
         "query-arguments.decodes-once",
         "query-arguments.no-get-for-guarded",
         "query-arguments.no-get-for-streamed",
@@ -691,7 +699,7 @@
     {
       "id": "call-success-always-200",
       "source": "protocol.lumen.md",
-      "lines": [1999, 2001],
+      "lines": [2056, 2058],
       "sha256": "1eb293b2ab764a467253553dd07fffdbd9e2c9cd3685636827d8a51e85984d45",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -705,7 +713,7 @@
     {
       "id": "call-local-scope",
       "source": "protocol.lumen.md",
-      "lines": [2003, 2015],
+      "lines": [2060, 2072],
       "sha256": "0c354eefecd08556534a9c5e88a0708a5afcdf413ee3cb571c6e224c72907447",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -719,7 +727,7 @@
     {
       "id": "call-atomic-guard",
       "source": "protocol.lumen.md",
-      "lines": [2017, 2032],
+      "lines": [2074, 2089],
       "sha256": "cf109147565d5ae0d0bc049b449fc86097109893465bd661d631c103f296cfc1",
       "requires": ["operation:core/update"],
       "status": "partial",
@@ -736,7 +744,7 @@
     {
       "id": "call-credential-terminates",
       "source": "protocol.lumen.md",
-      "lines": [2034, 2036],
+      "lines": [2091, 2093],
       "sha256": "df8865596ad66f369e9b92cebbabcc4ef60b200a14f4348a7e1548b59c894ee5",
       "requires": ["intrinsic:call"],
       "status": "gap",
@@ -745,7 +753,7 @@
     {
       "id": "call-dispatch-rule",
       "source": "protocol.lumen.md",
-      "lines": [2038, 2040],
+      "lines": [2095, 2097],
       "sha256": "bf4577f5a8c6b0d7a805233a9eaf28ff09af2945afc74463e2debba93d2f931a",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -760,7 +768,7 @@
     {
       "id": "call-input",
       "source": "protocol.lumen.md",
-      "lines": [2063, 2082],
+      "lines": [2120, 2139],
       "sha256": "52103e4a3691d46d647d7d150e3d64778012c1c287741a7bd49a1380b1fb9a81",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -777,7 +785,7 @@
     {
       "id": "call-jsonl-input",
       "source": "protocol.lumen.md",
-      "lines": [2084, 2112],
+      "lines": [2141, 2169],
       "sha256": "6c61246a0705b6f7f943256d111d28c34bece551e3ab6db400a79fdde90d3fda",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -790,7 +798,7 @@
     {
       "id": "caller-provenance-closed-input",
       "source": "protocol.lumen.md",
-      "lines": [2114, 2128],
+      "lines": [2171, 2185],
       "sha256": "3ecfdd8efc4581857f82da978876fd4e919b2ff392fc2b868217b293f4f6355e",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -799,7 +807,7 @@
     {
       "id": "reply-outcome-from-signature",
       "source": "protocol.lumen.md",
-      "lines": [2188, 2200],
+      "lines": [2245, 2257],
       "sha256": "613e93866bc3450d1c33ea4690d82a8bada4880919d9e48134c31198650c4430",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -812,7 +820,7 @@
     {
       "id": "upstream-outcome",
       "source": "protocol.lumen.md",
-      "lines": [2202, 2241],
+      "lines": [2259, 2298],
       "sha256": "07725f7d9c0fba5f6a7e7ebf1b63f08f552c895d525b5cfa450b25d0f01c3281",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -822,7 +830,7 @@
     {
       "id": "outcome-open-non-domain-arms",
       "source": "protocol.lumen.md",
-      "lines": [2243, 2245],
+      "lines": [2300, 2302],
       "sha256": "9d9bd4c50ab96e2db8dfb192f3671eacdbdb4c06d1dce98c24e3f7cf71ca4857",
       "status": "outside",
       "reason": "Binds readers of Replies, not the origin server."
@@ -830,7 +838,7 @@
     {
       "id": "call-sequence-signature",
       "source": "protocol.lumen.md",
-      "lines": [2278, 2286],
+      "lines": [2335, 2343],
       "sha256": "81acc905d74fbdfb9c228c1b88aa6a7627280dff44561edb477365af5e5909ca",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -844,7 +852,7 @@
     {
       "id": "call-format-selection",
       "source": "protocol.lumen.md",
-      "lines": [2288, 2309],
+      "lines": [2345, 2366],
       "sha256": "3546cfa846e01e4712cc19dffdc5b4346b44c970adb55207ea87759481e6efbb",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -858,7 +866,7 @@
     {
       "id": "service-ref-title",
       "source": "protocol.lumen.md",
-      "lines": [2311, 2320],
+      "lines": [2368, 2377],
       "sha256": "8e2c7ed483f1ac6c629d978608fccb4b8b175fc01585bed9b0611b4cbee33822",
       "status": "partial",
       "evidence": ["markdown.gives-back-any-resource-given"],
@@ -867,7 +875,7 @@
     {
       "id": "call-stream-settlement",
       "source": "protocol.lumen.md",
-      "lines": [2322, 2339],
+      "lines": [2379, 2396],
       "sha256": "1c25e40f454c0bb3b9e8889fb8292a977d78580ed7bb31b3b24d7816366ed92d",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -881,7 +889,7 @@
     {
       "id": "call-correlation",
       "source": "protocol.lumen.md",
-      "lines": [2374, 2396],
+      "lines": [2431, 2453],
       "sha256": "f08a0e07001dfd7dee745f6f0a84d31e86dcf77f5de46d29a10c75979093fb1e",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -896,7 +904,7 @@
     {
       "id": "call-stream-retry",
       "source": "protocol.lumen.md",
-      "lines": [2418, 2451],
+      "lines": [2475, 2508],
       "sha256": "ed16f36d4162c51ca239ab495b38b2bf7d5c74f89072064ae8eb9f9ffc5b00fe",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -912,7 +920,7 @@
     {
       "id": "call-create-retry",
       "source": "protocol.lumen.md",
-      "lines": [2453, 2496],
+      "lines": [2510, 2553],
       "sha256": "3d755f8f4b8af93f3eae91aa0484a84915a3070138022c3114f93c088e776d8e",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -926,7 +934,7 @@
     {
       "id": "change-event-call-frames-unsafe-only",
       "source": "protocol.lumen.md",
-      "lines": [2506, 2520],
+      "lines": [2563, 2577],
       "sha256": "e9aedeb492924fc7cbcb005f1342eb72c961ad00e1cc98d468e5ac5785b0151d",
       "requires": ["intrinsic:call", "intrinsic:changes"],
       "status": "partial",
@@ -940,7 +948,7 @@
     {
       "id": "data-only-file",
       "source": "protocol.lumen.md",
-      "lines": [2538, 2577],
+      "lines": [2595, 2634],
       "sha256": "4c5209b606790db45a6f9c9ddb81854aa8f78a6ec4d219790e3afabc7bb238cd",
       "status": "covered",
       "requires": ["intrinsic:export.dataOnly"],
@@ -954,7 +962,7 @@
     {
       "id": "export-end-required",
       "source": "protocol.lumen.md",
-      "lines": [2579, 2585],
+      "lines": [2636, 2642],
       "sha256": "af0871025f202bd6768094a78cac848590762b28a1885d24683d52c615e8c63f",
       "requires": ["intrinsic:export"],
       "status": "covered",
@@ -971,7 +979,7 @@
     {
       "id": "export-frame-metadata",
       "source": "protocol.lumen.md",
-      "lines": [2587, 2611],
+      "lines": [2644, 2668],
       "sha256": "1e498fac2dd1da5c0d29c9d9e81a27523bf39129800baf1121c56ecd1aac19f6",
       "requires": ["intrinsic:import"],
       "status": "covered",
@@ -980,7 +988,7 @@
     {
       "id": "export-change-position",
       "source": "protocol.lumen.md",
-      "lines": [2613, 2621],
+      "lines": [2670, 2678],
       "sha256": "4eca0f634b85ba9dd0cd0b905876865e093e82d346c12f1dcc53c238eb9bad53",
       "requires": ["intrinsic:export"],
       "status": "partial",
@@ -990,7 +998,7 @@
     {
       "id": "data-only-export",
       "source": "protocol.lumen.md",
-      "lines": [2653, 2676],
+      "lines": [2710, 2733],
       "sha256": "b1a773bb009232df99badd3848b8123afa889a29dbac462cb8cf58e1d5b4d9c3",
       "status": "partial",
       "requires": ["intrinsic:export.dataOnly"],
@@ -1006,7 +1014,7 @@
     {
       "id": "export-snapshot",
       "source": "protocol.lumen.md",
-      "lines": [2678, 2711],
+      "lines": [2735, 2768],
       "sha256": "c810022ade53bd9aca5bc2218ea74e57c9d86baeb1592a6814321e076839f890",
       "requires": ["intrinsic:export"],
       "status": "partial",
@@ -1020,7 +1028,7 @@
     {
       "id": "export-continuation",
       "source": "protocol.lumen.md",
-      "lines": [2713, 2737],
+      "lines": [2770, 2794],
       "sha256": "5ba25ca80c3eed84c09fcba5e8d51ebf88a48eff8ca24dfbf94da7759f467020",
       "requires": ["intrinsic:export"],
       "status": "partial",
@@ -1034,7 +1042,7 @@
     {
       "id": "data-only-preflight",
       "source": "protocol.lumen.md",
-      "lines": [2771, 2835],
+      "lines": [2828, 2892],
       "sha256": "876d48a21341ff52dd1fbd26a83f94eedc80f514da47ab5d107bd296a7c0efac",
       "status": "partial",
       "requires": ["intrinsic:import.dataOnly"],
@@ -1052,7 +1060,7 @@
     {
       "id": "import-record-identity",
       "source": "protocol.lumen.md",
-      "lines": [2837, 2872],
+      "lines": [2894, 2929],
       "sha256": "5ba3d728fd9bfc59cbc441d9712649fa65643cf9d6c2885098ce5584c454ae35",
       "requires": ["intrinsic:import"],
       "status": "partial",
@@ -1068,7 +1076,7 @@
     {
       "id": "import-file",
       "source": "protocol.lumen.md",
-      "lines": [2874, 2886],
+      "lines": [2931, 2943],
       "sha256": "53fd54bdc9c3cd2a39df96a8cdff5b27b4cfda126fadf2f5d4ad0d196a8a8d18",
       "requires": ["intrinsic:import"],
       "status": "covered",
@@ -1085,7 +1093,7 @@
     {
       "id": "import-segments",
       "source": "protocol.lumen.md",
-      "lines": [2888, 2978],
+      "lines": [2945, 3035],
       "sha256": "a7c80bc744553bba909bbe542e7d4215d08a0f932cff5642d68d86db32d7e08c",
       "requires": ["intrinsic:import"],
       "status": "partial",
@@ -1099,7 +1107,7 @@
     {
       "id": "import-segment-retry",
       "source": "protocol.lumen.md",
-      "lines": [2980, 3037],
+      "lines": [3037, 3094],
       "sha256": "d800789e91a99289a9a47801bb0dfb7c319434fdd3ec19467b9c3a05057f49a7",
       "requires": ["intrinsic:import.segmented"],
       "status": "covered",
@@ -1113,7 +1121,7 @@
     {
       "id": "import-current-counts",
       "source": "protocol.lumen.md",
-      "lines": [3039, 3078],
+      "lines": [3096, 3135],
       "sha256": "1c929b7f325f88b89c401755d3ff12e150901fd566af2ff4150b6d4f903492fd",
       "requires": ["intrinsic:import"],
       "status": "covered",
@@ -1128,7 +1136,7 @@
     {
       "id": "import-history-counts",
       "source": "protocol.lumen.md",
-      "lines": [3080, 3096],
+      "lines": [3137, 3153],
       "sha256": "438fbb6daa8a46ec4929a3d2fc89977003489df9a6f0aae1a7d359d8c9b49ebe",
       "status": "partial",
       "requires": ["intrinsic:import.history"],
@@ -1142,20 +1150,21 @@
     {
       "id": "import-inception",
       "source": "protocol.lumen.md",
-      "lines": [3098, 3126],
-      "sha256": "7e64b06e87400a5125c19844b1869b6236dcc4d02eb042cd7a060e868c9247a0",
+      "lines": [3155, 3183],
+      "sha256": "e0663542da2180d955bae8c5efd1e158334c687c4a0133542cb3684c90c7673f",
       "requires": ["intrinsic:import"],
       "status": "partial",
       "evidence": [
         "import.reports-what-current-state-would",
-        "import.commits-nothing-under-fail-everything"
+        "import.commits-nothing-under-fail-everything",
+        "import.revives-as-import"
       ],
       "reason": "Not tested: that source revision tokens are never presented as destination revisions, and that source provenance is kept apart from the importing principal."
     },
     {
       "id": "import-faithful",
       "source": "protocol.lumen.md",
-      "lines": [3128, 3144],
+      "lines": [3185, 3201],
       "sha256": "1fc5daca9889c13486088de541736b2dff6b00c4b84525cc7f4781b361ae5699",
       "requires": ["intrinsic:import"],
       "status": "partial",
@@ -1169,7 +1178,7 @@
     {
       "id": "import-progress",
       "source": "protocol.lumen.md",
-      "lines": [3146, 3194],
+      "lines": [3203, 3251],
       "sha256": "2216fa7cc83dcf7526bff78c0e1eaf6aab3882e677f6e1eac60de26c95bb5fbf",
       "requires": ["intrinsic:import"],
       "status": "covered",
@@ -1185,7 +1194,7 @@
     {
       "id": "capabilities-document",
       "source": "protocol.lumen.md",
-      "lines": [3283, 3292],
+      "lines": [3340, 3349],
       "sha256": "7521e77427c541952a1bd682610b14fe2a326b83cf64dc979dfd832e8ac87ecf",
       "status": "partial",
       "evidence": [
@@ -1198,19 +1207,19 @@
     {
       "id": "capabilities-markdown",
       "source": "protocol.lumen.md",
-      "lines": [3294, 3315],
-      "sha256": "164e95353b58267e009d1d9abd94aa4ac1bd7bd923e6dfee09f55c952c9b6fdb",
+      "lines": [3351, 3372],
+      "sha256": "d41eb745aedcfb5f1f5e45b4d3d132c7ffb630d7975bb9e9aec2caf85b841ca3",
       "status": "partial",
       "evidence": [
         "http.renders-capabilities-document-for-reader",
         "suite.capabilities"
       ],
-      "reason": "Not asserted: the scope-traits sentence and an explicit false feature."
+      "reason": "Not asserted: the scope-traits sentence and an explicit false feature. The List maximum is."
     },
     {
       "id": "scope-capabilities-versioned-requires-permanent",
       "source": "protocol.lumen.md",
-      "lines": [3324, 3337],
+      "lines": [3381, 3394],
       "sha256": "2c9127f076470978f5bd567bccdf5e2147bb8eac6456dd264779579b32de022a",
       "status": "covered",
       "evidence": [
@@ -1222,7 +1231,7 @@
     {
       "id": "capabilities-presence-means-support",
       "source": "protocol.lumen.md",
-      "lines": [3353, 3361],
+      "lines": [3410, 3418],
       "sha256": "cd5617dab389f9da15e38af09389f028594df8805078b8ce193c9a213ad680e8",
       "status": "covered",
       "evidence": [
@@ -1287,7 +1296,7 @@
       "id": "core-list-selection",
       "source": "core.lumen.md",
       "lines": [431, 526],
-      "sha256": "be69c6b9696b26932c3410295da6a6978cd29fd7395756d2d0d07e430ec07efb",
+      "sha256": "429b89f79421d7b353231bb2b25d815010545e418b70b1f456f2d4f06440765d",
       "requires": ["operation:core/list"],
       "status": "partial",
       "evidence": [
@@ -1358,10 +1367,11 @@
       "id": "core-list-limits",
       "source": "core.lumen.md",
       "lines": [624, 639],
-      "sha256": "c518abf391e3e14c65ff4a34413084cd0b66111e7cfbea354adf871e4f096f47",
+      "sha256": "579b6c21ffd6ee52bfd7d1a191a698a9fccda2101510e263ed3212c6d76617aa",
       "requires": ["operation:core/list"],
-      "status": "covered",
-      "evidence": ["suite.list-bounds", "annotation.limit"]
+      "status": "partial",
+      "evidence": ["suite.list-bounds", "annotation.limit"],
+      "reason": "Filters, sorts and selectors are never restricted here, and no installed List publishes a maximum, so neither refusal can be reached."
     },
     {
       "id": "core-invoke-binding",
@@ -1422,8 +1432,8 @@
     {
       "id": "write-atomic",
       "source": "core.lumen.md",
-      "lines": [852, 893],
-      "sha256": "6dd784cc18c48ee6079c86eb1cd1c0a2c6e531b2c2f88f0bfed100a2c3a20bae",
+      "lines": [852, 901],
+      "sha256": "65687ab6007ff96a01d90ab305955e535d9862a42f881ea7c98ccf7c02b211f2",
       "requires": ["operation:core/create"],
       "status": "partial",
       "evidence": [
@@ -1434,12 +1444,12 @@
         "resource-lifecycle.decides-every-state-command-tla",
         "suite.update-guard"
       ],
-      "reason": "The order of the not-found, erased, revision and precondition checks is tested only on the pure transition. No Call test refuses a pinned update or delete target or fails a precondition guard."
+      "reason": "The order of the not-found, retired, revision and precondition checks is tested only on the pure transition. No Call test refuses a pinned update or delete target or fails a precondition guard."
     },
     {
       "id": "write-guard-limits",
       "source": "core.lumen.md",
-      "lines": [895, 909],
+      "lines": [903, 917],
       "sha256": "ad26a5ff6aa03065fa6d9a0200a4f7f21fc3326ad7ac66b090bb17a603e43e14",
       "requires": ["operation:core/update|operation:core/delete"],
       "status": "covered",
@@ -1453,7 +1463,7 @@
     {
       "id": "write-type-resolution",
       "source": "core.lumen.md",
-      "lines": [919, 969],
+      "lines": [927, 977],
       "sha256": "fbab36445cd27f91fd7edf643be28f18fb197f85dff66ec964099ed66a333269",
       "requires": ["operation:core/create"],
       "status": "partial",
@@ -1471,7 +1481,7 @@
     {
       "id": "ad-hoc-write",
       "source": "core.lumen.md",
-      "lines": [971, 996],
+      "lines": [979, 1004],
       "sha256": "9a6a48685d682b5e3c47fb1c14a590d53f4ab275bc20754ea3ea4584aff72fb9",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -1489,7 +1499,7 @@
     {
       "id": "write-dispatch",
       "source": "core.lumen.md",
-      "lines": [998, 1027],
+      "lines": [1006, 1035],
       "sha256": "0785c9eed940ec85a8e5cc92d32813644f72072b6643e0f94678b72d364fcbef",
       "requires": [
         "operation:core/create|operation:core/update|operation:core/delete"
@@ -1505,7 +1515,7 @@
     {
       "id": "write-create",
       "source": "core.lumen.md",
-      "lines": [1064, 1078],
+      "lines": [1072, 1086],
       "sha256": "4a932ecbd7db7e3f6de77808507fdd6d79b71f4d2104a3d3dba0e42c66018241",
       "requires": ["operation:core/create"],
       "status": "partial",
@@ -1522,7 +1532,7 @@
     {
       "id": "write-type-change",
       "source": "core.lumen.md",
-      "lines": [1143, 1173],
+      "lines": [1151, 1181],
       "sha256": "c02bdc3b2599eed98a43b36ca7b8be7b3bac105f118dac2ab44e404e4a2d0766",
       "requires": ["operation:core/update"],
       "status": "partial",
@@ -1535,7 +1545,7 @@
     {
       "id": "write-edit",
       "source": "core.lumen.md",
-      "lines": [1175, 1211],
+      "lines": [1183, 1219],
       "sha256": "2a1ed76f486abe32ed44ef9c1beb1ea87f92acec4d9c4e2043d28bd8cca4dd63",
       "requires": ["operation:core/update"],
       "status": "partial",
@@ -1555,7 +1565,7 @@
     {
       "id": "write-upsert",
       "source": "core.lumen.md",
-      "lines": [1213, 1256],
+      "lines": [1221, 1264],
       "sha256": "2c459bec5a2c1a404570b7e2403046bfa3dc8630eb1a92e089552fe28e5f106c",
       "requires": ["operation:core/update"],
       "status": "partial",
@@ -1570,8 +1580,8 @@
     {
       "id": "write-delete",
       "source": "core.lumen.md",
-      "lines": [1314, 1342],
-      "sha256": "1f4f78abe4f5ccbc915e317d5d5426b3ac3c8244764f5e3b42eed98ebfb9991c",
+      "lines": [1322, 1359],
+      "sha256": "37dca063bdf334ffbb06d8fd904ff12cc7ab44fb5c5482d7d3e6e58203453da1",
       "requires": ["operation:core/delete"],
       "status": "partial",
       "evidence": [
@@ -1588,7 +1598,7 @@
     {
       "id": "write-preview",
       "source": "core.lumen.md",
-      "lines": [1344, 1381],
+      "lines": [1361, 1398],
       "sha256": "57914ba4f1e5995d8bba85830be19a55142a3bdef846e699b65e585b558da213",
       "requires": ["operation:core/delete"],
       "status": "partial",
@@ -1611,7 +1621,7 @@
       "status": "partial",
       "evidence": [
         "suite.tombstone",
-        "http.answers-retired-resource-erased",
+        "http.answers-retired-resource",
         "import.round-trips-whole-history-deletions"
       ],
       "reason": "No test checks that a tombstone keeps the last live type and authority, or that an earlier tombstone pin still reads it after revival."
@@ -1633,7 +1643,7 @@
     {
       "id": "wire-arguments",
       "source": "wire.lumen.md",
-      "lines": [506, 519],
+      "lines": [509, 522],
       "sha256": "2550b769ead683a11d7ab683fffd5cce23ec6abec0e860c9bc2f46466971d1b6",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -1646,7 +1656,7 @@
     {
       "id": "wire-outcome",
       "source": "wire.lumen.md",
-      "lines": [613, 615],
+      "lines": [616, 618],
       "sha256": "b0a980009fdd5b4cf5421fecd758727b0a899b0c9b5d6ef8b30222d246f4b0ea",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -1662,7 +1672,7 @@
     {
       "id": "wire-key",
       "source": "wire.lumen.md",
-      "lines": [656, 660],
+      "lines": [659, 663],
       "sha256": "d792aec2a6c46355439b206d823176b279f72a27502de3b82e95e17861d46ad8",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -1679,7 +1689,7 @@
     {
       "id": "wire-capabilities",
       "source": "wire.lumen.md",
-      "lines": [866, 868],
+      "lines": [869, 871],
       "sha256": "acd0cefc753be41b51b616ba5555ff9ce8a521f54d701224ff7725424f53fee8",
       "status": "covered",
       "evidence": [
@@ -1690,7 +1700,7 @@
     {
       "id": "service-metadata",
       "source": "wire.lumen.md",
-      "lines": [870, 888],
+      "lines": [873, 891],
       "sha256": "6aad8e2f541ae76db1c9e0acabde861119e1ce67ab119ac26db7cfe925506757",
       "status": "partial",
       "evidence": [
@@ -1703,7 +1713,7 @@
     {
       "id": "service-metadata-binding",
       "source": "wire.lumen.md",
-      "lines": [890, 912],
+      "lines": [893, 915],
       "sha256": "3b1a1b1608145066848f56709d04b90e0b5d91642ab8fb60a4d9483f9790c7d0",
       "status": "partial",
       "evidence": ["suite.service-metadata"],
@@ -1712,7 +1722,7 @@
     {
       "id": "service-metadata-cli",
       "source": "wire.lumen.md",
-      "lines": [914, 938],
+      "lines": [917, 941],
       "sha256": "089dcf03fd3a5b43fe3b9734a0f560e99e3c0b7fdd6a35987893458d1a439734",
       "status": "outside",
       "reason": "Binds CLI clients projecting service metadata declarations as flags."
@@ -1720,7 +1730,7 @@
     {
       "id": "service-actor-hint",
       "source": "wire.lumen.md",
-      "lines": [940, 944],
+      "lines": [943, 947],
       "sha256": "e522828d02353e4cf1e3f033184379134848eacbb9f0551a5cd67edb646f32c5",
       "status": "outside",
       "reason": "Binds CLI clients deciding whether to expose an --actor flag."
@@ -1728,7 +1738,7 @@
     {
       "id": "service-output-mode",
       "source": "wire.lumen.md",
-      "lines": [946, 957],
+      "lines": [949, 960],
       "sha256": "fe32f22793862ce28ec58d38b78cc27d15917e2d0eba9e689ad2722f0abc2e7d",
       "status": "outside",
       "reason": "Binds CLI clients mapping --output-mode to the Accept header."
@@ -1736,7 +1746,7 @@
     {
       "id": "type-identity",
       "source": "model.lumen.md",
-      "lines": [94, 114],
+      "lines": [113, 133],
       "sha256": "a1b914fe98716d2fdddf648148f02ba05e01d75d2c855772c0633022889e1eec",
       "status": "partial",
       "evidence": [
@@ -1751,7 +1761,7 @@
     {
       "id": "core-recognition",
       "source": "model.lumen.md",
-      "lines": [116, 131],
+      "lines": [135, 150],
       "sha256": "73fb5bf3abe86e25c56cc4ee7a24dc7043b36a9779198014f088ecc49d9009d0",
       "status": "outside",
       "reason": "Binds clients deciding whether a mounted package is the Core they trust."
@@ -1759,7 +1769,7 @@
     {
       "id": "type-lookup",
       "source": "model.lumen.md",
-      "lines": [133, 179],
+      "lines": [152, 198],
       "sha256": "c528a7ad87b31fe27fbe8cbe3d524d6a5bcda1b119e445c986b9d0662d590330",
       "status": "partial",
       "evidence": [
@@ -1781,7 +1791,7 @@
     {
       "id": "ad-hoc-type-test",
       "source": "model.lumen.md",
-      "lines": [181, 204],
+      "lines": [200, 223],
       "sha256": "834b8cca2d9e31218332c05dccfc68ade4754033ffc1cd301f51c6c848e26aeb",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -1794,7 +1804,7 @@
     {
       "id": "type-ancestry",
       "source": "model.lumen.md",
-      "lines": [325, 333],
+      "lines": [339, 347],
       "sha256": "3a609d118d9297f6eba7969c99e7d0b64eec28ab1321729b48be35bc9aad89c7",
       "status": "covered",
       "evidence": [
@@ -1808,7 +1818,7 @@
     {
       "id": "bead-schema-wire-form",
       "source": "model.lumen.md",
-      "lines": [335, 345],
+      "lines": [349, 359],
       "sha256": "9c8e9334adf614fb2f38f2425d4d238d7eea4a58dae5e36f694480504dffdd1e",
       "status": "partial",
       "evidence": [
@@ -1821,19 +1831,22 @@
     {
       "id": "bead-schema-native",
       "source": "model.lumen.md",
-      "lines": [347, 390],
-      "sha256": "9efc19e11faf40ce7ba2af3d618e88bd963a427d0c9dbd1865def22da454e7fe",
-      "status": "partial",
-      "reason": "The graph scope publishes a kind's $ref, keyed records and enums as declarations. Its allOf and not, tuple positions and any pattern its matcher refuses are widened, because the Distribution language declares no json-type.",
+      "lines": [361, 409],
+      "sha256": "2a655c0ae96cb409f079f6865fc1150b136fb1ba39fbd97cf889e3ce3c6bee74",
+      "status": "covered",
       "evidence": [
         "graph-scope.describes-embeddings-open-records-endpoints",
-        "package-installation.refuses-typed-extra-members"
+        "schema-values.admits-extra-members-one-type",
+        "package-installation.refuses-opaque-schema",
+        "graph-scope.publishes-every-constraint",
+        "graph-scope.refuses-open-tuple",
+        "graph-scope.refuses-intersection"
       ]
     },
     {
       "id": "relationship-definition",
       "source": "model.lumen.md",
-      "lines": [392, 447],
+      "lines": [411, 466],
       "sha256": "64069cac252d13a566f0c0eeabde30a11242f69edaff8cc8d32c5ddaeba6ba1a",
       "status": "partial",
       "evidence": [
@@ -1851,7 +1864,7 @@
     {
       "id": "relationship-occurrence",
       "source": "model.lumen.md",
-      "lines": [449, 480],
+      "lines": [468, 499],
       "sha256": "2773542fe7f6098b7f6ddff4d96ecac7cab4476cfb0054ca498884a627261678",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -1862,14 +1875,15 @@
         "query-language.matches-path-nothing-held",
         "query-language.walks-breadth-first-each-node",
         "core-writes.lets-ordinary-reference-dangle-though",
-        "core-writes.restricts-retirement-while-incoming-link"
+        "core-writes.restricts-retirement-while-incoming-link",
+        "schema-forms.finds-references-in-tuples-extras"
       ],
       "reason": "Untested: that a reference-shaped literal inside `any`/JSON adds no occurrence, that an ordinary reference never restricts deleting its target, and that retiring an owner drops its outgoing occurrences for later traversal. Also untested: that a record link counts its target once while its other payload references are inspected separately."
     },
     {
       "id": "relationship-policy",
       "source": "model.lumen.md",
-      "lines": [482, 510],
+      "lines": [501, 529],
       "sha256": "f33663709e31dbb0ad3ac902c8daf1f2c7e379ba33d4c8e8df1678cb3193073f",
       "requires": ["intrinsic:call", "operation:core/create"],
       "status": "covered",
@@ -1892,7 +1906,7 @@
     {
       "id": "relationship-union",
       "source": "model.lumen.md",
-      "lines": [512, 530],
+      "lines": [531, 549],
       "sha256": "6ba2573576fc15437d0609f265d7a51d59b3eab781a4d05612a23e8126ea91e7",
       "status": "covered",
       "evidence": [
@@ -1909,8 +1923,8 @@
     {
       "id": "schema-values",
       "source": "model.lumen.md",
-      "lines": [532, 607],
-      "sha256": "66b880044c0ae1c23eae5d757f313d096f4660e777d260eb6ea994b8e1cc232b",
+      "lines": [551, 622],
+      "sha256": "90e39bc5a88b4848a61dd9639e193871ef268f23323c269d01b8aadb09a20960",
       "status": "partial",
       "evidence": [
         "schema-values.admits-nothing-optional",
@@ -1944,15 +1958,21 @@
         "core-writes.refuses-target-another-type",
         "package-installation.refuses-optional-set-key",
         "package-installation.refuses-absent-set-key",
-        "package-installation.refuses-typed-extra-members"
+        "schema-values.admits-tuple",
+        "schema-values.admits-extra-members-one-type",
+        "schema-values.names-place-tuple-out-order",
+        "schema-values.names-place-short-tuple",
+        "schema-values.names-place-value-where-none",
+        "schema-values.names-place-mistyped-extra",
+        "package-installation.refuses-short-tuple"
       ],
-      "reason": "Untested: refusing empty unions, empty or payload-redeclaring DUs, and reporting an opaque schema that cannot be evaluated instead of substituting `any`."
+      "reason": "Untested: refusing empty unions, and empty or payload-redeclaring DUs."
     },
     {
       "id": "type-refinement",
       "source": "model.lumen.md",
-      "lines": [609, 649],
-      "sha256": "c2b5c6bab65901174b5823bedd8fa4e34ce80a29bbbd38ba44fabed935533047",
+      "lines": [624, 671],
+      "sha256": "373d64bd7d27da59c25e149b344ceba7b5ca6d09c0e20d331dd00ed45fcf3549",
       "status": "partial",
       "evidence": [
         "package-installation.refuses-refinement-that-drops-requirement",
@@ -1960,14 +1980,17 @@
         "package-installation.refuses-refinement-that-widens-bound",
         "package-installation.accepts-refinement-that-narrows-keeps",
         "package-installation.reflects-every-member-ancestry-package",
-        "core-writes.refuses-abstract-type"
+        "core-writes.refuses-abstract-type",
+        "schema-forms.refines-only-within-parent",
+        "schema-forms.keeps-inherited-extras",
+        "schema-forms.rules-member-out"
       ],
       "reason": "Untested: refusing a refinement that drops an inherited access restriction, and refusing a concrete bead whose effective body is not a record."
     },
     {
       "id": "type-presentation",
       "source": "model.lumen.md",
-      "lines": [744, 780],
+      "lines": [766, 802],
       "sha256": "22e9400cc96340072f964e924e24a4f7f3f2c8757f8ce49a187e7bb6bb4ef5ed",
       "status": "partial",
       "evidence": [
@@ -1985,7 +2008,7 @@
     {
       "id": "member-address",
       "source": "model.lumen.md",
-      "lines": [847, 854],
+      "lines": [869, 876],
       "sha256": "0a98ea3a71ba9b9da4ea244e204f8ef256903bf869e568ab719c1c255e706dc0",
       "status": "partial",
       "evidence": [
@@ -1998,7 +2021,7 @@
     {
       "id": "operation-is-resource",
       "source": "model.lumen.md",
-      "lines": [856, 868],
+      "lines": [878, 890],
       "sha256": "dfd1a3f74cce37c37274987da4459363d47b5f6d88ec2a35e83e2bae33c6dbe2",
       "status": "covered",
       "evidence": [
@@ -2010,7 +2033,7 @@
     {
       "id": "operation-effect-markers",
       "source": "model.lumen.md",
-      "lines": [870, 889],
+      "lines": [892, 911],
       "sha256": "230805b8d570fd0761809c14616500c8ee29ea9739730152b57f8bf9ab983aac",
       "status": "partial",
       "evidence": [
@@ -2024,7 +2047,7 @@
     {
       "id": "parameter-sensitivity",
       "source": "model.lumen.md",
-      "lines": [891, 904],
+      "lines": [913, 926],
       "sha256": "ec179699094e41de1a3c54f01c590197dc1c5c182a84285806077eed3454df2c",
       "requires": ["intrinsic:call"],
       "status": "covered",
@@ -2036,7 +2059,7 @@
     {
       "id": "parameter-default",
       "source": "model.lumen.md",
-      "lines": [906, 918],
+      "lines": [928, 940],
       "sha256": "3e0495b3d0cab20a826595def7e1e0f2f15f1147763affb8fcbaaf71e3e3cf7f",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -2049,7 +2072,7 @@
     {
       "id": "signature-binding",
       "source": "model.lumen.md",
-      "lines": [920, 942],
+      "lines": [942, 964],
       "sha256": "460cfa4d456d2246292cd755be8fd0c6a54a06126ffa666ca4e088202ed35519",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -2059,7 +2082,7 @@
     {
       "id": "signature-sequences",
       "source": "model.lumen.md",
-      "lines": [944, 964],
+      "lines": [966, 986],
       "sha256": "050051c77da8f0a3c744239c0281d2fb4ebe7548b6502637ebe97e4f175bc3bd",
       "status": "partial",
       "evidence": [
@@ -2072,7 +2095,7 @@
     {
       "id": "signature-transfer",
       "source": "model.lumen.md",
-      "lines": [966, 972],
+      "lines": [988, 994],
       "sha256": "fabd605544baa1e40967d7477e44fec4bce99df10c8f330ab2e0820e0820ae5b",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -2090,7 +2113,7 @@
     {
       "id": "operation-limits-install",
       "source": "model.lumen.md",
-      "lines": [983, 1014],
+      "lines": [1005, 1036],
       "sha256": "04479a8ff3af1715fe425299185e7729a3505a1ad2d4fc6065b18b6adef0bdd8",
       "status": "gap",
       "reason": "No test reads `limitsFor` or `limits`. src/domain/packages/operations.ts:206-245 sets `limitsFor` to the package version, validates binding limits against a closed optional record and refuses limits nothing declares (probed). Nothing checks that ordinary writes cannot alter them or that the descriptor and enforcement are published atomically."
@@ -2098,7 +2121,7 @@
     {
       "id": "operation-limits-read",
       "source": "model.lumen.md",
-      "lines": [1016, 1049],
+      "lines": [1038, 1071],
       "sha256": "9a3f92422d68c2fcabe01e13f814f7bf34aa0df23e2757e90a5195bf579872e6",
       "status": "partial",
       "evidence": [
@@ -2111,7 +2134,7 @@
     {
       "id": "operation-limits-call",
       "source": "model.lumen.md",
-      "lines": [1051, 1074],
+      "lines": [1073, 1096],
       "sha256": "3803c9221cef7ef122f765b5d4e205bbbf91d58c1074a6110fe1cc9bd668d73d",
       "requires": ["intrinsic:call"],
       "status": "partial",
@@ -2125,7 +2148,7 @@
     {
       "id": "member-path",
       "source": "model.lumen.md",
-      "lines": [1103, 1120],
+      "lines": [1125, 1142],
       "sha256": "23ecb66413f65431779d1a27cce1832649d7377c624391fda7b59ac9a2d9f30b",
       "status": "partial",
       "evidence": [
@@ -2137,7 +2160,7 @@
     {
       "id": "member-target",
       "source": "model.lumen.md",
-      "lines": [1122, 1139],
+      "lines": [1144, 1161],
       "sha256": "5b47e45a922fc10c914a6f599f7c185e3288f4f71bcb973ecec2a2f7a9f85720",
       "status": "partial",
       "evidence": [
@@ -2151,7 +2174,7 @@
     {
       "id": "package-resolution",
       "source": "model.lumen.md",
-      "lines": [1188, 1207],
+      "lines": [1210, 1229],
       "sha256": "e64a2baacfdf252f7b45a6f95c80054897f00dc9731091006b7c67bd1cf0fa60",
       "status": "partial",
       "evidence": [
@@ -2164,7 +2187,7 @@
     {
       "id": "package-activation",
       "source": "model.lumen.md",
-      "lines": [1209, 1225],
+      "lines": [1231, 1247],
       "sha256": "9b4bd89c417de9001677b68772a9b9cc40b5810cbca59dbbc05e349e3ddf6920",
       "status": "covered",
       "evidence": [
@@ -2175,7 +2198,7 @@
     {
       "id": "package-install",
       "source": "model.lumen.md",
-      "lines": [1227, 1283],
+      "lines": [1249, 1305],
       "sha256": "34fad5a96a3662dec489b0e5c74d60159929dad540bcd99ce98b7cc3867c713f",
       "status": "partial",
       "evidence": [
@@ -2192,7 +2215,7 @@
     {
       "id": "package-visibility",
       "source": "model.lumen.md",
-      "lines": [1289, 1315],
+      "lines": [1311, 1337],
       "sha256": "2dd2dbf49d3d29f35b64579c488e7a7d3914dc21c3ba06a6c8ca8c6f8db09cb3",
       "status": "partial",
       "reason": "A read-only graph scope withholds the operations it does not offer. No scope hides one resource from one caller.",
@@ -2201,7 +2224,7 @@
     {
       "id": "package-reflection",
       "source": "model.lumen.md",
-      "lines": [1317, 1348],
+      "lines": [1339, 1370],
       "sha256": "ae5045aa9b4d20f9b62e397c6a2e9b7a4945d2e454af50ee05ccac740e4d5b74",
       "status": "partial",
       "evidence": [
@@ -2216,7 +2239,7 @@
     {
       "id": "package-write-registration",
       "source": "model.lumen.md",
-      "lines": [1383, 1409],
+      "lines": [1405, 1431],
       "sha256": "693f7bb1dd2d7b56cedec11535c1584f6ae9916a781980786b842e6b67b65404",
       "status": "partial",
       "evidence": [
@@ -2361,8 +2384,8 @@
     {
       "id": "package-named-collections",
       "source": "distribution.lumen.md",
-      "lines": [223, 273],
-      "sha256": "28234fd94b67f1a183626d47bbaafe140d8e226baeef885aa0f118014edc1e22",
+      "lines": [223, 272],
+      "sha256": "6c24b12112b24797eacc826ddecbb665acd655427ebc0d85ae16d5fa95c917b6",
       "status": "partial",
       "evidence": [
         "package-installation.offers-sequence-only-in-formats",
@@ -2374,7 +2397,7 @@
     {
       "id": "package-operation-limits",
       "source": "distribution.lumen.md",
-      "lines": [275, 320],
+      "lines": [274, 319],
       "sha256": "16c676a4ca85e4470eae054c945c7ccd1a144f31e58193ab9543210d5e46b0ec",
       "status": "gap",
       "reason": "No test installs an operation's limits declaration. src/domain/packages/operations.ts:228-250 requires a closed record of optional fields, and the strict operation schema refuses an author's `limitsFor`. The package-bundle projection tests (`stdlib.*.limits`) cover JSON Schema output only. Checking a restriction against the contract (e.g. `maxHits < 100`) is left to the host implementation."
@@ -2382,7 +2405,7 @@
     {
       "id": "package-composition",
       "source": "distribution.lumen.md",
-      "lines": [322, 358],
+      "lines": [321, 357],
       "sha256": "49a189804036318494db0a4a309185e0798f58336e259717ef36d0714c8823c8",
       "status": "partial",
       "evidence": [
@@ -2394,21 +2417,24 @@
     {
       "id": "package-value-reference",
       "source": "distribution.lumen.md",
-      "lines": [360, 413],
-      "sha256": "0fe56fd29ef460ce21fe341e337a303762c13e1ba057489d23c65d365c6d9e41",
+      "lines": [359, 425],
+      "sha256": "4102c1589a8d4061261369c21755e29b61219695bd6a6cbb27f69a5fc12459ed",
       "status": "covered",
       "evidence": [
         "schema-values.admits-recursive-value",
         "schema-values.names-place-deep-mistake",
         "schema-values.installs-recursive-type-by-name",
         "graph-scope.describes-embeddings-open-records-endpoints",
-        "package-installation.refuses-alias-cycle"
+        "package-installation.refuses-alias-cycle",
+        "package-installation.refuses-opaque-schema",
+        "graph-scope.refuses-open-tuple",
+        "schema-values.admits-extra-members-one-type"
       ]
     },
     {
       "id": "package-bundle",
       "source": "distribution.lumen.md",
-      "lines": [415, 425],
+      "lines": [427, 437],
       "sha256": "333523d7a65bd933c7dc42ee32ca51795c49f56fd15e6a2b4c365426098d55be",
       "status": "outside",
       "reason": "Binds package publishers and tools that assemble Markdown distributions into a bundle. This service installs only assembled distributions its host supplies. Its vendored Set1 bundle is checked against the pinned sources by check:bdp (test/unit/bdp-pin.test.ts), which is not in the ledger's test list."
@@ -2416,7 +2442,7 @@
     {
       "id": "package-addresses",
       "source": "distribution.lumen.md",
-      "lines": [442, 452],
+      "lines": [454, 464],
       "sha256": "450bbcb3d0e130cbaeea7da6ffc2aa2cb916badd25105500b6d402d9b63cfe9b",
       "status": "outside",
       "reason": "Binds package authors and publishers (document layout and heading anchors); headings play no part in resolution."
@@ -2424,7 +2450,7 @@
     {
       "id": "package-requirements",
       "source": "distribution.lumen.md",
-      "lines": [454, 479],
+      "lines": [466, 491],
       "sha256": "828cfbcdb2cc079f930fc16b18d605af3fdbd94fbb2460c6490e2db6f9d0df23",
       "status": "outside",
       "reason": "Binds package authors (requirement heading layout) and conformance tooling that reads normative prose."
@@ -2432,7 +2458,7 @@
     {
       "id": "package-authority",
       "source": "distribution.lumen.md",
-      "lines": [481, 498],
+      "lines": [493, 510],
       "sha256": "e22aacfbedf31ad897f483d81038185ba1ef78716cdf36a1d9888f84b4dd3aae",
       "status": "covered",
       "evidence": ["package-installation.refuses-member-declared-twice"]

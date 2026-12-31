@@ -46,12 +46,24 @@ export function withDefaults(
       }
       return ok(filled);
     }
+    case "tuple": {
+      if (!isJsonArray(value)) return ok(value);
+      const filled: JsonValue[] = [];
+      for (const [index, item] of value.entries()) {
+        const place = shape.elements[index];
+        const element =
+          place === undefined ? ok(item) : withDefaults(schemas, place, item);
+        if (!element.ok) return element;
+        filled.push(element.value);
+      }
+      return ok(filled);
+    }
     case "union":
       return fillUnion(schemas, shape.options, value);
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "rep":
     case "ref":
     case "sequence":
@@ -64,11 +76,20 @@ export function withDefaults(
 
 function fillRecord(
   schemas: Schemas,
-  { properties }: RecordSchema,
+  { properties, additionalProperties }: RecordSchema,
   value: JsonValue,
 ): Result<JsonValue, string> {
   if (!isJsonObject(value)) return ok(value);
   let filled = value;
+  if (additionalProperties !== undefined) {
+    const declared = new Set(properties.map(({ name }) => name));
+    for (const [name, member] of Object.entries(value)) {
+      if (declared.has(name)) continue;
+      const extra = withDefaults(schemas, additionalProperties, member);
+      if (!extra.ok) return extra;
+      filled = withMember(filled, name, extra.value);
+    }
+  }
   for (const { name, type, default: fallback } of properties) {
     const supplied = memberOf(filled, name) ?? fallback;
     if (supplied === undefined) continue;

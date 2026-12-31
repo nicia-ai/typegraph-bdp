@@ -25,8 +25,13 @@ import type { Catalog } from "./packages/catalog.ts";
 import type { InstalledType } from "./packages/descriptors.ts";
 import { RELATIONSHIP_TAG } from "./packages/extension.ts";
 import { type Relationship } from "./packages/relationships.ts";
-import { resolved, schemaKey, typeKey } from "./packages/schemas.ts";
-import { writtenAs } from "./packages/value.ts";
+import {
+  memberSchema,
+  resolved,
+  schemaKey,
+  typeKey,
+} from "./packages/schemas.ts";
+import { elementSchema, writtenAs } from "./packages/value.ts";
 
 // The references a body stores at the places its type declares. A
 // reference-shaped literal inside open JSON is not one of them.
@@ -57,6 +62,18 @@ const storedProperties = ({
   properties,
 }: RecordSchema): RecordSchema["properties"] =>
   properties.filter(({ access }) => access !== "computed");
+
+// Each member a value holds beyond the ones its record names, with its schema.
+function extraMembers(
+  { properties, additionalProperties }: RecordSchema,
+  value: JsonValue,
+): ReadonlyArray<readonly [string, JsonValue, BeadSchema]> {
+  if (additionalProperties === undefined || !isJsonObject(value)) return [];
+  const named = new Set(properties.map(({ name }) => name));
+  return Object.entries(value).flatMap(([name, member]) =>
+    named.has(name) ? [] : [[name, member, additionalProperties] as const],
+  );
+}
 
 const relationshipOf = (
   catalog: Catalog,
@@ -137,6 +154,22 @@ function occurrencesAt(
             path: [...path, name],
           });
     });
+  // An item or an extra member has no declared name of its own.
+  const inside = (
+    key: string,
+    item: JsonValue,
+    declared: BeadSchema,
+  ): ReadonlyArray<Occurrence> =>
+    occurrencesAt(catalog, {
+      schema: declared,
+      value: item,
+      at: [...at, key],
+      path,
+    });
+  const extras = (record: RecordSchema): ReadonlyArray<Occurrence> =>
+    extraMembers(record, value).flatMap(([name, member, declared]) =>
+      inside(name, member, declared),
+    );
   switch (schema.kind) {
     case "ref":
       return found(
@@ -158,21 +191,21 @@ function occurrencesAt(
               relationship,
             }),
             ...members(relationship.schema, [SOURCE, TARGET]),
+            ...extras(relationship.schema),
           ];
     }
     case "record":
-      return members(schema);
+      return [...members(schema), ...extras(schema)];
     case "array":
     case "set":
+    case "tuple":
       return isJsonArray(value) ?
-          value.flatMap((item, index) =>
-            occurrencesAt(catalog, {
-              schema: schema.element,
-              value: item,
-              at: [...at, String(index)],
-              path,
-            }),
-          )
+          value.flatMap((item, index) => {
+            const element = elementSchema(schema, index);
+            return element === undefined ?
+                []
+              : inside(String(index), item, element);
+          })
         : [];
     case "d-u":
     case "union": {
@@ -183,9 +216,9 @@ function occurrencesAt(
         : occurrencesAt(catalog, { ...place, schema: written });
     }
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "rep":
     case "sequence":
     case "stream":
@@ -225,6 +258,13 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
           : []
         : walk(type, [...path, name], inside),
       );
+    const extras = (
+      { additionalProperties }: RecordSchema,
+      inside: ReadonlySet<string>,
+    ): ReadonlyArray<string> =>
+      additionalProperties === undefined ?
+        []
+      : walk(additionalProperties, path, inside);
     switch (schema.kind) {
       case "ref":
         return [path.join("/")];
@@ -234,15 +274,21 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
           typeOfMember(schema.relationship),
         );
         const key = typeKey(typeOfMember(schema.relationship));
+        const inner = new Set([...within, key]);
         return relationship === undefined || schema.compact || within.has(key) ?
             [path.join("/")]
           : [
               path.join("/"),
-              ...members(relationship.schema, new Set([...within, key])),
+              ...members(relationship.schema, inner),
+              ...extras(relationship.schema, inner),
             ];
       }
       case "record":
-        return members(schema, within);
+        return [...members(schema, within), ...extras(schema, within)];
+      case "tuple":
+        return schema.elements.flatMap((element) =>
+          walk(element, path, within),
+        );
       case "array":
       case "set":
         return walk(schema.element, path, within);
@@ -253,9 +299,9 @@ export function declaredPaths(catalog: Catalog): ReadonlySet<string> {
           payload === undefined ? [] : walk(payload, path, within),
         );
       case "any":
+      case "never":
       case "literal":
       case "scalar":
-      case "json-type":
       case "rep":
       case "sequence":
       case "stream":
@@ -296,21 +342,25 @@ function mapReferences(input: ReferenceMap): JsonValue {
   const [written] = writtenAs(schemas, declared, value);
   if (written === undefined) return value;
   const members = (
-    { properties }: RecordSchema,
+    record: RecordSchema,
     names?: ReadonlyArray<string>,
   ): JsonValue =>
-    properties
-      .filter(({ name }) => names?.includes(name) !== false)
-      .reduce<JsonValue>((held, { name, type }) => {
-        const member = memberOf(held, name);
-        return member === undefined || !isJsonObject(held) ?
-            held
-          : withMember(
-              held,
-              name,
-              mapReferences({ ...input, schema: type, value: member }),
-            );
-      }, value);
+    isJsonObject(value) ?
+      Object.fromEntries(
+        Object.entries(value).map(([name, member]) => {
+          const type =
+            names?.includes(name) === false ?
+              undefined
+            : memberSchema(record, name);
+          return [
+            name,
+            type === undefined ? member : (
+              mapReferences({ ...input, schema: type, value: member })
+            ),
+          ];
+        }),
+      )
+    : value;
   switch (written.kind) {
     case "ref":
       return map(value);
@@ -325,15 +375,19 @@ function mapReferences(input: ReferenceMap): JsonValue {
       return reach === "direct" ? value : members(written);
     case "array":
     case "set":
+    case "tuple":
       return isJsonArray(value) ?
-          value.map((item) =>
-            mapReferences({ ...input, schema: written.element, value: item }),
-          )
+          value.map((item, index) => {
+            const element = elementSchema(written, index);
+            return element === undefined ? item : (
+                mapReferences({ ...input, schema: element, value: item })
+              );
+          })
         : value;
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "rep":
     case "sequence":
     case "stream":

@@ -8,6 +8,7 @@ import { assertNever } from "../result.ts";
 import { compareCodePoints } from "./compare.ts";
 import { isJsonArray, isJsonObject, memberOf } from "./json.ts";
 import { resolved, type Schemas } from "./packages/schemas.ts";
+import { elementSchema } from "./packages/value.ts";
 import { localUrl, referenceUrl } from "./resource-url.ts";
 
 // The Model package's read-only Markdown view of a value, selected and labeled
@@ -73,7 +74,10 @@ function shapeOf(
           { name: "kind", type: { kind: "any" }, required: true },
           ...(properties ?? []),
         ],
-        open: properties === undefined,
+        ...(properties === undefined ? { additionalProperties: ANY }
+        : payload?.kind === "record" ?
+          { additionalProperties: payload.additionalProperties }
+        : {}),
       };
     }
     case "union": {
@@ -85,13 +89,14 @@ function shapeOf(
         : shapeOf(only, value, rendering);
     }
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "record":
     case "rep":
     case "ref":
     case "array":
+    case "tuple":
     case "set":
     case "sequence":
     case "stream":
@@ -120,6 +125,7 @@ function couldHold(
     case "link":
       return isJsonObject(value) && typeof value["id"] === "string";
     case "array":
+    case "tuple":
     case "set":
     case "sequence":
     case "stream":
@@ -129,7 +135,7 @@ function couldHold(
     case "scalar":
       return value !== null && typeof value !== "object";
     case "any":
-    case "json-type":
+    case "never":
     case "union":
       return true;
     default:
@@ -145,7 +151,7 @@ const recordFor = (
   const shape = shapeOf(schema, value, rendering);
   return shape.kind === "record" ?
       shape
-    : { kind: "record", properties: [], open: true };
+    : { kind: "record", properties: [], additionalProperties: ANY };
 };
 
 // Every present property: the declared ones in order, then the open ones.
@@ -161,7 +167,11 @@ function presentFields(
   const open = Object.entries(value)
     .filter(([name]) => !names.has(name))
     .toSorted(([left], [right]) => compareCodePoints(left, right))
-    .map(([name, member]) => ({ name, value: member, schema: ANY }));
+    .map(([name, member]) => ({
+      name,
+      value: member,
+      schema: record.additionalProperties ?? ANY,
+    }));
   return new Map(
     [...declared, ...open].map((field) => [field.name, field] as const),
   );
@@ -299,13 +309,12 @@ export function renderValue(
   const { schema, value } = input;
   if (isJsonArray(value)) {
     const shape = shapeOf(schema, value, input);
-    const element = "element" in shape ? shape.element : ANY;
     return withFrontMatter(
       value,
       value
         .map(
-          (item) =>
-            `- ${renderRow({ ...input, schema: element, value: item })}\n`,
+          (item, index) =>
+            `- ${renderRow({ ...input, schema: elementSchema(shape, index) ?? ANY, value: item })}\n`,
         )
         .join(""),
     );
@@ -372,9 +381,14 @@ export function renderRow(
   }
   if (typeof value === "string") return escapeInline(value);
   if (isJsonArray(value)) {
-    const element = "element" in shape ? shape.element : ANY;
     return value
-      .map((item) => renderRow({ ...input, schema: element, value: item }))
+      .map((item, index) =>
+        renderRow({
+          ...input,
+          schema: elementSchema(shape, index) ?? ANY,
+          value: item,
+        }),
+      )
       .join(", ");
   }
   if (!isJsonObject(value)) return JSON.stringify(value);

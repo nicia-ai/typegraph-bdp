@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Fault } from "../contracts.ts";
 import { compareCodePoints } from "../domain/compare.ts";
 import { operationId } from "../domain/packages/descriptors.ts";
-import { byId } from "../domain/sort.ts";
+import { inWindow } from "../domain/sort.ts";
 import { contractOf, fingerprintOf } from "../engine/call.ts";
 import { install, type Installation } from "../engine/installation.ts";
 import {
@@ -27,6 +27,7 @@ import {
   type Records,
   recordsOf,
   recordWriterOf,
+  RESULT_MAXIMUM,
   type Served,
 } from "./nicia/records.ts";
 import { claimKey, type ReplyLog, savedReplies } from "./nicia/replies.ts";
@@ -54,7 +55,7 @@ const CAPABILITIES = {
   },
   intrinsics: {
     show: { expand: true },
-    list: {},
+    list: { maxResultSize: RESULT_MAXIMUM },
     types: {},
     operations: {},
     call: {},
@@ -103,27 +104,32 @@ export async function openNiciaStore(
           err({ code: "resource-not-found" })
         : ok(found);
     },
-    list: async ({ at, includeSystem, limit }) => {
+    list: async ({ at, includeSystem, limit, ...bounds }) => {
       // No moment of a Brain can be read twice, so none was ever named.
       if (at !== undefined) return err({ code: "cursor-expired" });
-      const found = await records.first(limit);
-      if (!found.ok) return found;
-      const last = found.value.at(-1)?.id.id;
+      // One match past the maximum says that there are more.
+      const window = { ...bounds, limit: limit ?? RESULT_MAXIMUM + 1 };
+      const found = await records.within(window);
+      const last = found.at(-1)?.id.id;
       // Enough records before the proposals leave none of them wanted.
       const reachesProposals =
-        limit === undefined ||
-        found.value.length < limit ||
+        found.length < window.limit ||
         last === undefined ||
         compareCodePoints(last, PROPOSALS) > 0;
-      return ok({
-        items: [
-          ...found.value,
+      const items = inWindow(
+        [
+          ...found,
           ...(reachesProposals ? await proposals.waiting() : []),
           ...(includeSystem ? descriptors : []),
-        ]
-          .toSorted(byId)
-          .slice(0, limit),
-      });
+        ],
+        window,
+      );
+      return items.length > RESULT_MAXIMUM ?
+          err({
+            code: "limit-exceeded",
+            detail: `More than ${RESULT_MAXIMUM} resources match. Read them in windows with orderById, afterId and limit`,
+          })
+        : ok({ items });
     },
     call: callsOf(scope),
   };

@@ -252,12 +252,15 @@ async function targetProblem(
           id,
           fault: {
             code: "referential-integrity",
-            detail: `${owner.id.id} still links to ${id}`,
+            detail: LINKED,
           },
         };
     }
   return undefined;
 }
+
+// The same words whoever holds the link, so a refusal names no blocker.
+const LINKED = "A managed link still needs this resource";
 
 // The live resources that hold a reference to an identity, their own aside.
 async function owners(
@@ -305,7 +308,8 @@ export async function retirementSet(
       )
         return err({
           code: "capability-not-supported",
-          detail: `${owner.id.id} is deleted by ${registered}, which a cascade does not run`,
+          detail:
+            "Something attached to this is deleted by an operation of its own, which a cascade does not run",
         });
       affected.set(owner.id.id, owner);
       if (affected.size > LIMITS.resultMaximum)
@@ -328,13 +332,13 @@ export async function retirementFault(
   for (const id of retired)
     for (const owner of await owners(workspace, id)) {
       if (retired.has(owner.id.id)) continue;
-      const link = linksTo(workspace, owner, id).find(
+      const isManaged = linksTo(workspace, owner, id).some(
         ({ relationship }) => relationship !== undefined,
       );
-      if (link !== undefined)
+      if (isManaged)
         return {
           code: "referential-integrity",
-          detail: `${owner.id.id} still links to ${id} at body${link.pointer}`,
+          detail: LINKED,
         };
     }
   return undefined;

@@ -140,6 +140,37 @@ describe.each(storageEngines)("importing into $name", (engine) => {
     });
   });
 
+  it("revives a retired identity as an import, once, at its first creation time", async () => {
+    await withStore(opened(), async (store) => {
+      const { createdAt } = resourceSchema.parse(
+        valueOf(
+          await core(store, "create", {
+            type: "my/note",
+            body: { n: 1 },
+            requestedId: { kind: "exact", value: "gone" },
+          }),
+        ),
+      );
+      valueOf(await core(store, "delete", { target: { id: "gone" } }));
+      await load(store, [note("gone", { n: 2 })], { conflict: "replace" });
+      const revived = success(await store.get({ id: idOf("gone") }));
+      expect(revived).toMatchObject({
+        body: { n: 2 },
+        createdAt,
+        provenance: { inception: "import" },
+      });
+      const { provenance } = revived;
+      // The importer is not known to have created anything.
+      expect(provenance?.creation).toBeUndefined();
+      const kinds = (await wholeLog(store)).map(({ kind }) => kind);
+      expect(kinds.filter((kind) => !kind.startsWith("call-"))).toStrictEqual([
+        "created",
+        "deleted",
+        "created",
+      ]);
+    });
+  });
+
   it("commits nothing under `fail`, and everything else under `skip`", async () => {
     await withStore(opened(), async (store) => {
       await load(store, [note("taken", { n: 1 }), note("gone")]);

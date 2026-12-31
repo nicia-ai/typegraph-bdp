@@ -7,7 +7,7 @@ import type { Catalog } from "../domain/packages/catalog.ts";
 import type { PackageExtension } from "../domain/packages/extension.ts";
 import { refinementProblem } from "../domain/packages/refinement.ts";
 import { typeKey } from "../domain/packages/schemas.ts";
-import { byId } from "../domain/sort.ts";
+import { inWindow } from "../domain/sort.ts";
 import type { HostPackage, TypeWrites } from "../engine/implementation.ts";
 import { type Pass, planImport } from "../engine/import.ts";
 import {
@@ -51,7 +51,7 @@ import {
 import {
   type Layout,
   layoutOf,
-  listFirst,
+  listWindow,
   readerOf,
   readRecord,
 } from "./graph-scope/reader.ts";
@@ -176,14 +176,15 @@ export function createGraphScope(options: GraphScopeOptions): GraphScope {
           err({ code: "resource-not-found" })
         : ok(found);
     },
-    async list({ at, includeSystem, limit }) {
+    async list({ at, includeSystem, ...window }) {
       // No moment of a graph can be read twice, so none was ever named.
       if (at !== undefined) return err({ code: "cursor-expired" });
-      const found = await read((tx) => listFirst(tx, layout, limit));
+      const found = await read((tx) => listWindow(tx, layout, window));
       return ok({
-        items: [...found, ...(includeSystem ? descriptors : [])]
-          .toSorted(byId)
-          .slice(0, limit),
+        items: inWindow(
+          [...found, ...(includeSystem ? descriptors : [])],
+          window,
+        ),
       });
     },
     call: callEngineOf(scope),

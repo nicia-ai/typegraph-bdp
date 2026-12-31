@@ -30,7 +30,7 @@ export type ResourceTransition =
 export const LIFECYCLE_REFUSALS = [
   "identity-taken",
   "resource-not-found",
-  "resource-erased",
+  "resource-retired",
   "revision-mismatch",
   "precondition-failed",
 ] as const satisfies ReadonlyArray<Fault["code"]>;
@@ -62,7 +62,7 @@ export function planTransition(
         return upserts && ifRevision === undefined ?
             ok({ kind: "create" })
           : refuse("resource-not-found");
-      if (!upserts) return refuse("resource-erased");
+      if (!upserts) return refuse("resource-retired");
       return ifRevision === undefined || ifRevision === current.id.rev ?
           ok({ kind: "revive", retired: current })
         : refuse("revision-mismatch");

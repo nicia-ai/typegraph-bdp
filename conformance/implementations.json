@@ -458,8 +458,7 @@
     ],
     "limits": {
       "concurrent-stores": "A Durable Object is the single instance of its scope, so two writers cannot race on one scope.",
-      "absent-accept": "Miniflare’s dispatcher adds Accept: */* to every request, so none reaches the Worker without one.",
-      "empty-headers": "workerd sends no Allow header at all when its value is empty."
+      "absent-accept": "Miniflare’s dispatcher adds Accept: */* to every request, so none reaches the Worker without one."
     }
   },
   "nicia": {
@@ -476,7 +475,9 @@
         "show": {
           "expand": true
         },
-        "list": {},
+        "list": {
+          "maxResultSize": 2000
+        },
         "types": {},
         "operations": {},
         "call": {}

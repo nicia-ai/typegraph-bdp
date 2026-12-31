@@ -38,7 +38,7 @@ describe("the Nicia Brain adapter", () => {
       },
       intrinsics: {
         show: { expand: true },
-        list: {},
+        list: { maxResultSize: 2000 },
         types: {},
         operations: {},
         call: {},

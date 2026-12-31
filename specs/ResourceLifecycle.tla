@@ -73,7 +73,7 @@ Create(id, value, keyed, fail) ==
      ELSE IF Head(id) > 0 THEN Settle(Fault("identity-taken"), keyed, fail)
      ELSE Effect(id, value, keyed, fail)
 
-Absent(id) == IF Head(id) = 0 THEN Fault("resource-not-found") ELSE Fault("resource-erased")
+Absent(id) == IF Head(id) = 0 THEN Fault("resource-not-found") ELSE Fault("resource-retired")
 
 Update(id, value, expected, condition, absent, fail) ==
   /\ absent = "require" => (expected = 0 /\ condition = 0)
@@ -245,7 +245,7 @@ ReadStep ==
         found == IF rev = 0 THEN Live(id) ELSE request'.owner = id /\ rev \in DOMAIN history[id]
     IN /\ UNCHANGED durable
        /\ IF found THEN reply' = Reply("ok", id, at, 0, history[id][at])
-          ELSE reply' = Fault(IF rev = 0 /\ Head(id) > 0 THEN "resource-erased"
+          ELSE reply' = Fault(IF rev = 0 /\ Head(id) > 0 THEN "resource-retired"
                               ELSE "resource-not-found")
 
 AppendOnly == [][AppendOnlyStep]_vars

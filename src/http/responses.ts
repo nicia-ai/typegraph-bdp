@@ -27,8 +27,6 @@ export function refusal(fault: Fault): Response {
   const response = problemReply(problemOf(fault));
   if (fault.code === "temporarily-unavailable")
     response.headers.set("retry-after", String(RETRY_AFTER_SECONDS));
-  // A target that takes no method at all still says so.
-  if (fault.code === "method-not-allowed") response.headers.set("allow", "");
   return response;
 }
 

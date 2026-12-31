@@ -24,7 +24,21 @@ export function refinementProblem(
     const fault = propertyProblem(schemas, refined, inherited);
     if (fault !== undefined) return `${inherited.name} ${fault}`;
   }
-  return undefined;
+  const { additionalProperties: extra } = parent;
+  if (extra === undefined) return undefined;
+  // What the parent asks of every other member binds the ones a child names.
+  const known = new Set(parent.properties.map(({ name }) => name));
+  const wider = child.properties.find(
+    ({ name, type }) => !known.has(name) && !narrows(schemas, type, extra),
+  );
+  if (wider !== undefined)
+    return `${wider.name} admits values its parent refuses`;
+  return (
+      child.additionalProperties === undefined ||
+        narrows(schemas, child.additionalProperties, extra)
+    ) ?
+      undefined
+    : "the additional members admit values its parent refuses";
 }
 
 function propertyProblem(
@@ -33,6 +47,8 @@ function propertyProblem(
   inherited: PropertySchema,
 ): string | undefined {
   if (inherited.required && !refined.required) return "is no longer required";
+  if (refined.required && resolved(schemas, refined.type).kind === "never")
+    return "is required, and no value satisfies it";
   if (inherited.access !== undefined && refined.access !== inherited.access)
     return `is no longer ${inherited.access}`;
   return narrows(schemas, refined.type, inherited.type) ? undefined : (
@@ -47,7 +63,12 @@ function narrows(
 ): boolean {
   const child = resolved(schemas, refined);
   const parent = resolved(schemas, inherited);
-  if (parent.kind === "any" || sameSchema(schemas, child, parent)) return true;
+  if (
+    child.kind === "never" ||
+    parent.kind === "any" ||
+    sameSchema(schemas, child, parent)
+  )
+    return true;
   if (child.kind === "union")
     return child.options.every((option) => narrows(schemas, option, parent));
   if (parent.kind === "union")
@@ -66,9 +87,39 @@ function narrows(
   if (child.kind === "record" && parent.kind === "record")
     return (
       refinementProblem(schemas, child, parent) === undefined &&
-      (parent.open ||
-        (!child.open && child.properties.length === parent.properties.length))
+      (parent.additionalProperties !== undefined ||
+        (child.additionalProperties === undefined &&
+          child.properties.length === parent.properties.length))
     );
+  if (child.kind === "d-u" && parent.kind === "d-u")
+    return child.arms.every(({ tag, payload }) => {
+      const arm = parent.arms.find((candidate) => candidate.tag === tag);
+      if (payload === undefined || arm?.payload === undefined)
+        return arm !== undefined && payload === arm.payload;
+      return narrows(schemas, payload, arm.payload);
+    });
+  if (child.kind === "tuple" && parent.kind === "tuple")
+    return (
+      child.elements.length === parent.elements.length &&
+      parent.elements.every((element, index) => {
+        const own = child.elements[index];
+        return own !== undefined && narrows(schemas, own, element);
+      })
+    );
+  if (child.kind === "tuple" && parent.kind === "array") {
+    const {
+      minItems = 0,
+      maxItems = Infinity,
+      uniqueItems,
+    } = parent.constraints ?? {};
+    const { length } = child.elements;
+    return (
+      uniqueItems !== true &&
+      minItems <= length &&
+      length <= maxItems &&
+      child.elements.every((item) => narrows(schemas, item, parent.element))
+    );
+  }
   if (
     (child.kind === "array" || child.kind === "set") &&
     parent.kind === "array" &&

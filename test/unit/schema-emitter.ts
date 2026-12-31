@@ -1,24 +1,33 @@
-import type { JsonValue, Metadata } from "../../contracts.ts";
-import { assertNever } from "../../result.ts";
-import { canonicalJson } from "../json.ts";
+import type { JsonValue, Metadata } from "../../src/contracts.ts";
+import { canonicalJson } from "../../src/domain/json.ts";
+import {
+  CORE,
+  MODEL,
+  modelMember,
+} from "../../src/domain/packages/authorities.ts";
 import {
   ARRAY_FACETS,
   type Declaration,
   SCALAR_FACETS,
-} from "./distribution.ts";
+} from "../../src/domain/packages/distribution.ts";
 import {
   type BuiltIn,
-  concreteTypesOf,
   dereference,
   type EffectiveRecord,
   effectiveRecord,
   type Instance,
-  representedType,
+  instantiate,
+  parentOf,
   type Scoped,
   targetOf,
   within,
-} from "./instances.ts";
-import { invalidPackage } from "./namespace.ts";
+} from "../../src/domain/packages/instances.ts";
+import {
+  elementOf,
+  elementsOf,
+  recordSchema,
+} from "../../src/domain/packages/lowering.ts";
+import { assertNever } from "../../src/result.ts";
 
 // Projects declarations as JSON Schema 2020-12. A named declaration becomes a
 // definition, so a recursive type stays finite.
@@ -71,16 +80,6 @@ export function createSchemaEmitter(): SchemaEmitter {
       return Object.fromEntries(definitions);
     },
   };
-}
-
-// A self-contained schema for one declaration.
-export function standaloneSchema(scoped: Scoped): Metadata {
-  const emitter = createSchemaEmitter();
-  const schema = emitter.schemaOf(scoped);
-  const definitions = emitter.definitions();
-  return Object.keys(definitions).length === 0 ?
-      schema
-    : { ...schema, $defs: definitions };
 }
 
 // A bead type has two forms: its stored state, and the state a read serves,
@@ -162,6 +161,19 @@ function emitBuiltIn(
       return { type: "string", contentEncoding: "base64" };
     case "any":
       return {};
+    case "never":
+      return { not: {} };
+    case "tuple": {
+      const positions = elementsOf(scoped).map((position) =>
+        emit(within(scoped, position), refer),
+      );
+      return {
+        type: "array",
+        prefixItems: positions,
+        minItems: positions.length,
+        maxItems: positions.length,
+      };
+    }
     case "ref":
       return REFERENCE;
     case "array":
@@ -175,28 +187,6 @@ function emitBuiltIn(
     default:
       return assertNever(name);
   }
-}
-
-// A collection names its element in `items`, or as its one type argument when
-// it is written as an application such as `set<T>`.
-export function elementOf(scoped: Scoped): Declaration {
-  const {
-    items,
-    arguments: supplied = [],
-    type = "array",
-  } = scoped.declaration;
-  const [argument, ...rest] = supplied;
-  if (items !== undefined && argument !== undefined)
-    throw invalidPackage(
-      scoped.space.name,
-      `${type} names its element twice, in items and as an argument`,
-    );
-  if (rest.length > 0)
-    throw invalidPackage(scoped.space.name, `${type} takes one type argument`);
-  const element = items ?? argument;
-  if (element === undefined)
-    throw invalidPackage(scoped.space.name, `${type} needs items`);
-  return element;
 }
 
 function emitRecord(
@@ -216,8 +206,24 @@ function emitRecord(
         property.declaration.optional !== true && !isComputed(property),
     )
     .map(([name]) => name);
-  const properties = new Map<string, Metadata>(
+  const properties = new Map<string, JsonValue>(
     entries.map(([name, property]) => {
+      const inherited = record.narrowed.get(name);
+      const narrowed =
+        inherited === undefined ? undefined : (
+          recordSchema(record).properties.find((item) => item.name === name)
+            ?.type
+        );
+      if (narrowed?.kind === "never") return [name, false] as const;
+      if (inherited !== undefined && narrowed?.kind === "d-u")
+        return [
+          name,
+          {
+            allOf: [...inherited, property].map((declared) =>
+              emit(declared, refer),
+            ),
+          },
+        ] as const;
       const fallback = property.declaration.default;
       return [
         name,
@@ -239,4 +245,41 @@ function emitRecord(
       record.additional === undefined ? false : emit(record.additional, refer),
     ...(required.length === 0 ? {} : { required }),
   };
+}
+
+// The bead type a Core representation is of. Its body position names a type
+// parameter, and a bead type bound there stands for the state a read serves.
+function representedType(source: Scoped): Instance | undefined {
+  const scoped = dereference(source);
+  const { type } = scoped.declaration;
+  if (source === scoped || source.space.authority !== CORE) return undefined;
+  const target = type === undefined ? undefined : targetOf(scoped, type);
+  return target?.kind === "instance" && target.instance.member.kind === "type" ?
+      target.instance
+    : undefined;
+}
+
+// The concrete types whose resources are of a bead type, itself included, over
+// every installed package. The root has them all, so its representation is
+// open and lists none.
+function concreteTypesOf({ member }: Instance): ReadonlyArray<Instance> {
+  if (member.space.authority === MODEL && member.path === modelMember.bead)
+    return [];
+  const descends = (instance: Instance): boolean => {
+    const { space, path } = instance.member;
+    if (space === member.space && path === member.path) return true;
+    const parent = parentOf(instance.scoped);
+    return parent !== undefined && descends(parent);
+  };
+  return [...member.space.installed.values()]
+    .flatMap(({ members }) => [...members.values()])
+    .flatMap((candidate) =>
+      (
+        candidate.kind === "type" &&
+        candidate.declaration.abstract !== true &&
+        descends(instantiate(candidate))
+      ) ?
+        [instantiate(candidate)]
+      : [],
+    );
 }

@@ -14,7 +14,7 @@ The key's capabilities decide what works: `read` for Show and List, `write` for 
 | Resource | A record is a `Record` of the scope's `nicia` package. Its ID is the bare record ID: lowercase words joined by hyphens. |
 | Body | `kind`, `label`, `fields` and `links` can be written. Prose is `fields.body`. Everything else, such as `validity` and `evidence`, is read-only. |
 | Show | `GET /v1/brains/{handle}/records/{id}`. `metadata.nicia` carries the receipt ID, staged count and warnings of that read. A null `staged` means Nicia could not count staged changes. |
-| List | `POST /v1/brains/{handle}/query` with prose included, in ascending ID order, together with the waiting proposals and the installed descriptors. Every record is what Show serves, under the receipt of the page that read it. |
+| List | `POST /v1/brains/{handle}/query` with prose included, in ascending ID order, up to 2,000 matches at once, together with the waiting proposals and the installed descriptors. Every record is what Show serves, under the receipt of the page that read it. |
 | Revisions and identity | The scope advertises `unversioned` and `reusable`. A record ID follows its current occupant and can resolve to a different record after deletion and recreation. |
 
 Every read commits a receipt, so two reads of one unchanged record differ in `metadata.nicia` and have different
@@ -66,6 +66,24 @@ and List leaves it out.
 that carries a key is refused with `501`. The Brain commits outside that file, so a key is claimed before the write and
 settled after it. If the gateway is cut off in between, later uses of the key answer `outcome-unknown`:
 read the record to see whether the write landed. [Reply claim model](./state-machines.md#nicia-reply-claim)
+
+## Known gaps
+
+The gateway is not ready to serve a real Brain.
+
+- **Some valid records are refused.** Reads are parsed strictly, and the Brain's API has gained response members and
+  warning kinds since the gateway was written. A response that carries one fails with `upstream-failure`, and one such
+  record fails a List that reaches it.
+- **Supplied provenance is dropped.** The scope declares `provenance: false`, so it must refuse a Call that carries
+  caller provenance. It performs the write and discards the evidence.
+- **A late window of a List is slow.** One List holds at most 2,000 resources, which the scope advertises as
+  `maxResultSize`, and `orderById` with `afterId` reaches the rest. The Brain's pages always start at its first record,
+  so each window reads every record before it.
+- **A List is not one snapshot of the Brain.** It is read 25 records at a time, so a write in between can give a result
+  that never existed.
+- **One generic type.** Every record is a `Record`. A client that expects the Issue, Memory or Annotation packages
+  cannot use a Brain.
+- **No hosted gateway.** One process serves one Brain, and its reply log is a local file.
 
 ## Verify against a Brain
 
