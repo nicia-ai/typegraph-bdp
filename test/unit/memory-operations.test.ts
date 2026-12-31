@@ -301,7 +301,7 @@ describe.each(storageEngines)("memory operations in $name", (engine) => {
       expect(await value("memory/forget", { key: ref("two") })).toBe(rev);
       expect(await changed()).toEqual(["two"]);
       expect(await refusal("memory/recall", { key: ref("two") })).toBe(
-        "resource-erased",
+        "resource-retired",
       );
       expect(
         await value("memory/remember", { title: "Back", key: ref("two") }),

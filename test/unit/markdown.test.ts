@@ -34,7 +34,6 @@ const schemas: Schemas = {
   },
   link: () => ({
     kind: "record",
-    open: false,
     properties: [
       { name: "target", type: { kind: "ref" }, required: true },
       { name: "why", type: { kind: "scalar", of: "string" }, required: false },
@@ -53,7 +52,7 @@ const record = (
   ],
 ): RecordSchema => ({
   kind: "record",
-  open: true,
+  additionalProperties: { kind: "any" },
   properties,
   ...presentation,
 });
@@ -215,7 +214,6 @@ describe("the Markdown view of a body", () => {
   it("renders links in nested collections and a link's own record", () => {
     const schema: BeadSchema = {
       kind: "record",
-      open: false,
       properties: [
         {
           name: "links",

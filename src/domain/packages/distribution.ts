@@ -62,6 +62,8 @@ export type Declaration = Readonly<{
   arguments?: ReadonlyArray<Declaration> | undefined;
   typeParameters?: Readonly<Record<string, unknown>> | undefined;
   items?: Declaration | undefined;
+  // The schema of each position of a tuple.
+  elements?: ReadonlyArray<Declaration> | undefined;
   on?: ReadonlyArray<string> | undefined;
   const?: JsonValue | undefined;
   anyOf?: ReadonlyArray<Declaration> | undefined;
@@ -72,8 +74,6 @@ export type Declaration = Readonly<{
   abstract?: boolean | undefined;
   // Whether a reference must name a resource of its type argument.
   enforce?: boolean | undefined;
-  // A JSON Schema where no native spelling keeps the constraint.
-  jsonSchema?: JsonValue | undefined;
   title?: string | undefined;
   body?: string | undefined;
   show?: ReadonlyArray<string> | undefined;
@@ -96,6 +96,7 @@ const declarationSchema: z.ZodType<Declaration> = z.lazy(() =>
         .readonly()
         .optional(),
       items: declarationSchema.optional(),
+      elements: z.array(declarationSchema).readonly().optional(),
       on: z.array(z.string()).readonly().optional(),
       const: jsonValueSchema.optional(),
       anyOf: z.array(declarationSchema).readonly().optional(),
@@ -108,7 +109,6 @@ const declarationSchema: z.ZodType<Declaration> = z.lazy(() =>
       refines: z.string().optional(),
       abstract: z.boolean().optional(),
       enforce: z.boolean().optional(),
-      jsonSchema: z.union([z.boolean(), metadataSchema]).optional(),
       title: nameSegmentSchema.optional(),
       body: nameSegmentSchema.optional(),
       show: z.array(nameSegmentSchema).readonly().optional(),

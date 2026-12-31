@@ -284,9 +284,9 @@
     "test": "routing a request > answers a capability this scope lacks as not supported",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
-  "http.answers-retired-resource-erased": {
+  "http.answers-retired-resource": {
     "file": "test/unit/http.test.ts",
-    "test": "reading > answers a retired resource as erased",
+    "test": "reading > answers a retired resource as retired",
     "implementations": ["sqlite", "pglite", "postgres", "durable-object"]
   },
   "http.answers-upstream-fault-upstream-failure": {
@@ -1701,6 +1701,10 @@
     "requires": ["intrinsic:list"],
     "limits": ["read-receipts"]
   },
+  "suite.id-windows": {
+    "case": "reads every resource once in windows that each start past an ID",
+    "requires": ["intrinsic:list"]
+  },
   "suite.list-window": {
     "case": "lists its resources once each in ID order, the first so many on request",
     "requires": ["intrinsic:list"]
@@ -1727,7 +1731,7 @@
   "suite.preflight": {
     "case": "answers a CORS preflight before authorization",
     "requires": [],
-    "rule": "protocol.lumen.md:897"
+    "rule": "protocol.lumen.md:915"
   },
   "suite.problem-shape": {
     "case": "answers a missing resource with a problem document",
@@ -1828,7 +1832,7 @@
     ]
   },
   "suite.list-bounds": {
-    "case": "sorts before it cuts a list and refuses a limit past the one it publishes",
+    "case": "sorts before it cuts a list, and holds every match without a limit",
     "requires": [
       "intrinsic:call",
       "operation:core/list",
@@ -1868,13 +1872,12 @@
     "limits": ["record-bodies"]
   },
   "suite.bound-operations": {
-    "case": "takes no method at the Call of an operation bound to its own route",
+    "case": "finds no Call at an operation bound to its own route, or at no operation",
     "requires": ["intrinsic:call"]
   },
-  "suite.empty-allow": {
-    "case": "names no method for an address whose Call takes none",
-    "requires": ["intrinsic:call"],
-    "limits": ["empty-headers"]
+  "suite.call-methods": {
+    "case": "names the methods of every Call that refuses one",
+    "requires": ["intrinsic:call"]
   },
   "suite.round-trip": {
     "case": "returns a nested body exactly as it was created, under an ID it chose",
@@ -1961,18 +1964,6 @@
   "package-installation.refuses-absent-set-key": {
     "file": "test/unit/package-installation.test.ts",
     "test": "installing a package > refuses a set keyed on a member its element lacks",
-    "implementations": [
-      "sqlite",
-      "pglite",
-      "postgres",
-      "durable-object",
-      "graph",
-      "nicia"
-    ]
-  },
-  "package-installation.refuses-typed-extra-members": {
-    "file": "test/unit/package-installation.test.ts",
-    "test": "installing a package > refuses a body that types its extra members",
     "implementations": [
       "sqlite",
       "pglite",
@@ -2758,5 +2749,174 @@
     "file": "test/unit/graph-scope-writes.test.ts",
     "test": "what a graph scope offers > takes current data alone, and nothing ad hoc",
     "implementations": ["graph"]
+  },
+  "schema-values.admits-tuple": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits a tuple",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.admits-extra-members-one-type": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > admits extra members of one type",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-tuple-out-order": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a tuple out of order",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-short-tuple": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a short tuple",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-value-where-none": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a value where none fits",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-values.names-place-mistyped-extra": {
+    "file": "test/unit/schema-values.test.ts",
+    "test": "checking a value against an installed type > names the place of a mistyped extra",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-forms.refines-only-within-parent": {
+    "file": "test/unit/schema-forms.test.ts",
+    "test": "comparing schemas > calls a record a refinement only where its values are all its parent's",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-forms.keeps-inherited-extras": {
+    "file": "test/unit/schema-forms.test.ts",
+    "test": "comparing schemas > judges a child that widens the extras",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-forms.rules-member-out": {
+    "file": "test/unit/schema-forms.test.ts",
+    "test": "comparing schemas > judges a child that rules a member out",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "schema-forms.finds-references-in-tuples-extras": {
+    "file": "test/unit/schema-forms.test.ts",
+    "test": "references in tuples and further members > finds each at its own place, under the path that declares it",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-opaque-schema": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses an opaque JSON Schema",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "package-installation.refuses-short-tuple": {
+    "file": "test/unit/package-installation.test.ts",
+    "test": "installing a package > refuses a tuple of one element",
+    "implementations": [
+      "sqlite",
+      "pglite",
+      "postgres",
+      "durable-object",
+      "graph",
+      "nicia"
+    ]
+  },
+  "graph-scope.publishes-every-constraint": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's package > publishes every constraint a kind's schema states",
+    "implementations": ["graph"]
+  },
+  "graph-scope.refuses-open-tuple": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's package > refuses a kind with a tuple with an open tail",
+    "implementations": ["graph"]
+  },
+  "graph-scope.refuses-intersection": {
+    "file": "test/unit/graph-scope.test.ts",
+    "test": "the graph scope's package > refuses a kind with an intersection",
+    "implementations": ["graph"]
+  },
+  "import.revives-as-import": {
+    "file": "test/unit/import.test.ts",
+    "test": "importing into {name} > revives a retired identity as an import, once, at its first creation time",
+    "implementations": ["sqlite", "pglite", "postgres"]
+  },
+  "nicia-writes.reads-past-maximum": {
+    "file": "test/unit/nicia-writes.test.ts",
+    "test": "listing a Nicia Brain > refuses more than it holds at once, and reaches all of it in windows",
+    "implementations": ["nicia"]
   }
 }

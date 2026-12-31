@@ -3,7 +3,7 @@ import type { TypeRef } from "../../contracts/model.ts";
 // The packages every versioned scope installs, under the authorities their
 // pinned distributions name.
 const SET1 =
-  "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39";
+  "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4";
 export const MODEL = `${SET1}:model`;
 export const CORE = `${SET1}:core`;
 export const STDLIB = `${SET1}:stdlib`;

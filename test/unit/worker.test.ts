@@ -130,7 +130,7 @@ describe("standalone Worker", () => {
       expect(removed.outcome.kind).toBe("success");
       await expectProblem(await send(id), {
         status: 410,
-        code: "resource-erased",
+        code: "resource-retired",
       });
       const history = await bodyOf(await send(`${id}/-/revisions`), rows);
       expect(history.map(({ body }) => body)).toStrictEqual([

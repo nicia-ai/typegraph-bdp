@@ -462,6 +462,33 @@ describe("listing a Nicia Brain", () => {
     });
   });
 
+  it("refuses more than it holds at once, and reaches all of it in windows", async () => {
+    const brain = fakeBrain();
+    const ids = Array.from(
+      { length: 2001 },
+      (_, index) => `r-${String(index).padStart(4, "0")}`,
+    );
+    for (const id of ids) brain.put(id, {});
+    const { list, send } = await gateway(brain);
+    for (const [query, status, code] of [
+      ["", 422, "limit-exceeded"],
+      ["?limit=0", 422, "limit-exceeded"],
+      ["?bdp-page-size=2&bdp-format=page", 422, "limit-exceeded"],
+      ["?limit=2001", 400, "invalid-parameter"],
+    ] as const)
+      await expectProblem(
+        await send(`-/list${query}`, asJson),
+        { status, code },
+        query,
+      );
+    const first = await list("?orderById=true&limit=2000");
+    expect(first.map(({ id }) => id.id)).toStrictEqual(ids.slice(0, 2000));
+    const last = await list("?orderById=true&afterId=r-1999");
+    expect(last.map(({ id }) => id.id)).toStrictEqual(["r-2000"]);
+    // A predicate is bounded by what matches, not by what is read.
+    expect(await list("?type=Proposal")).toStrictEqual([]);
+  });
+
   it("stops at a limit, and pages the rest from one reading", async () => {
     const brain = fakeBrain();
     for (const id of ["0", "a", "r", "r-1", "r-10", "r-2", "z"])

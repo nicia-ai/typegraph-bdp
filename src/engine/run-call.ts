@@ -175,17 +175,11 @@ async function resolveOperation(
   id: ResourceId,
 ): Promise<Result<InstalledOperation, Fault>> {
   const operation = installation.catalog.operations.get(id);
-  if (operation !== undefined)
-    return operation.binding === "call" ?
-        ok(operation)
-      : err({
-          code: "method-not-allowed",
-          detail: `${id} is bound to its own route and cannot be called`,
-        });
+  if (operation?.binding === "call") return ok(operation);
   return err(
     (await absence(tx, installation, id)) ?? {
-      code: "method-not-allowed",
-      detail: `${id} is not an operation`,
+      code: "resource-not-found",
+      detail: `${id} has no Call`,
     },
   );
 }
@@ -201,7 +195,7 @@ async function absence(
   return {
     code:
       head !== undefined || (await tx.wasInstalled?.(id)) === true ?
-        "resource-erased"
+        "resource-retired"
       : "resource-not-found",
   };
 }

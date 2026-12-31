@@ -102,7 +102,7 @@ function specified(): ReadonlyArray<Specified> {
               absent === "require" ?
                 "precondition-failed"
               : (refusal ?? "update"),
-            retired: revives ? (refusal ?? "revive") : "resource-erased",
+            retired: revives ? (refusal ?? "revive") : "resource-retired",
           } as const,
         };
       }),
@@ -112,7 +112,7 @@ function specified(): ReadonlyArray<Specified> {
         outcomes: {
           absent: "resource-not-found",
           live: refusal ?? "retire",
-          retired: "resource-erased",
+          retired: "resource-retired",
         } as const,
       },
     ]),

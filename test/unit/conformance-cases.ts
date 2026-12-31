@@ -95,6 +95,8 @@ const rootOverview: Case = async (scope) => {
   expect(text.slice(text.indexOf("\n---\n") + 5)).toBe(about ?? "");
 };
 
+const listLimits = z.object({ maxResultSize: z.int().positive().optional() });
+
 const capabilitiesDocument: Case = async (scope) => {
   const reply = await getJson(scope, "-/capabilities");
   expect(reply.headers.get("link")).toBe(`<${scope.base}>; rel="service"`);
@@ -111,6 +113,16 @@ const capabilitiesDocument: Case = async (scope) => {
   ).text();
   expect(markdown).toMatch(/^# Capabilities\n/mu);
   expect(frontMatterOf(markdown)).toStrictEqual(scope.profile.capabilities);
+  const { list } = scope.profile.capabilities.intrinsics;
+  const { maxResultSize } = listLimits.parse(list);
+  expect(markdown).toMatch(
+    maxResultSize === undefined ? /^- List$/mu : (
+      new RegExp(
+        `^- List \\(up to ${maxResultSize} matches per result\\)$`,
+        "mu",
+      )
+    ),
+  );
 };
 
 const operationsIndex: Case = async (scope) => {
@@ -272,6 +284,73 @@ const unversionedPin: Case = async (scope) => {
   });
 };
 
+// Every window of a scope read past the last ID of the one before it.
+const idWindows: Case = async (scope) => {
+  const windowAt = async (query: string) =>
+    (
+      await bodyOf(
+        await getJson(
+          scope,
+          `-/list?includeSystem=true&orderById=true${query}`,
+        ),
+        rows,
+      )
+    ).map(({ id }) => id.id);
+  const after = (id: string) => `&afterId=${encodeURIComponent(id)}`;
+  const whole = await windowAt("");
+  const size = Math.ceil(whole.length / 5);
+  const windows: string[] = [];
+  for (let boundary = ""; ;) {
+    const found = await windowAt(`${boundary}&limit=${size}`);
+    windows.push(...found);
+    if (found.length < size) break;
+    boundary = after(requireDefined(found.at(-1), "A full window has a last"));
+  }
+  expect(windows).toStrictEqual(whole);
+  // A boundary need name nothing, and stands between the IDs around it.
+  const middle = requireDefined(whole[size], "The scope has a middle");
+  expect(await windowAt(after(`${middle}~`))).toStrictEqual(
+    whole.filter((id) => compareCodePoints(id, `${middle}~`) > 0),
+  );
+  const { type } = scope.sample;
+  const ofType = await windowAt(`&type=${encodeURIComponent(type)}`);
+  expect(
+    await windowAt(
+      `&type=${encodeURIComponent(type)}${after(requireDefined(ofType[0], type))}&limit=1`,
+    ),
+  ).toStrictEqual(ofType.slice(1, 2));
+  const paged = rows.parse(
+    await walk(
+      scope,
+      await getPage(
+        scope,
+        `-/list?includeSystem=true&orderById=true${after(middle)}&bdp-page-size=2&limit=5`,
+      ),
+      2,
+    ),
+  );
+  expect(paged.map(({ id }) => id.id)).toStrictEqual(
+    whole.slice(size + 1, size + 6),
+  );
+  for (const query of [
+    "orderById=false",
+    "orderById=",
+    "orderById=true&orderById=true",
+    "afterId=a",
+    "orderById=true&afterId=a&afterId=b",
+    "orderById=true&afterId=",
+    "orderById=true&afterId=a%2F..",
+    "orderById=true&afterId=a%2F%2Fb",
+    "orderById=true&afterId=a@r7",
+    "orderById=true&sort=id",
+  ])
+    await expectProblem(
+      await getJson(scope, `-/list?${query}`),
+      { status: 400, code: "invalid-parameter" },
+      query,
+    );
+};
+
 const listWindow: Case = async (scope) => {
   const everything = await bodyOf(
     await getJson(scope, "-/list?includeSystem=true"),
@@ -292,8 +371,21 @@ const listWindow: Case = async (scope) => {
   expect(await idsAt("?limit=3&includeSystem=true")).toStrictEqual(
     ids.slice(0, 3),
   );
-  expect(await idsAt(`?limit=${"9".repeat(40)}`)).toStrictEqual(own);
-  for (const query of ["?limit=-1", "?limit=x", "?after=a", "?includeSystem=1"])
+  const { maxResultSize } = listLimits.parse(
+    scope.profile.capabilities.intrinsics["list"],
+  );
+  if (maxResultSize === undefined)
+    expect(await idsAt(`?limit=${"9".repeat(40)}`)).toStrictEqual(own);
+  else expect(await idsAt(`?limit=${maxResultSize}`)).toStrictEqual(own);
+  for (const query of [
+    "?limit=-1",
+    "?limit=x",
+    "?after=a",
+    "?includeSystem=1",
+    ...(maxResultSize === undefined ?
+      []
+    : [`?limit=${maxResultSize + 1}`, `?limit=${maxResultSize + 1}&body.no=1`]),
+  ])
     await expectProblem(
       await getJson(scope, `-/list${query}`),
       { status: 400, code: "invalid-parameter" },
@@ -490,7 +582,7 @@ const tombstone: Case = async (scope) => {
   successOf(await core(scope, "delete", { target: { id: "doomed" } }));
   await expectProblem(await scope.send("doomed"), {
     status: 410,
-    code: "resource-erased",
+    code: "resource-retired",
   });
   const history = await bodyOf(
     await getJson(scope, "doomed/-/revisions"),
@@ -1193,6 +1285,7 @@ export const cases: Readonly<Record<string, Case>> = {
   "suite.preflight": preflightAnswer,
   "suite.unversioned-pin": unversionedPin,
   "suite.list-window": listWindow,
+  "suite.id-windows": idWindows,
   "suite.call-reply": callReply,
   "suite.call-fault-status": callFaultStatus,
   "suite.call-replay": callReplay,

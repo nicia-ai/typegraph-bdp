@@ -127,7 +127,7 @@ describe.each(storageEngines)("TypeGraph $name BDP storage", (engine) => {
       await withStore(engine.open({ location }), async (store) => {
         expect(await store.get({ id })).toMatchObject({
           ok: false,
-          error: { code: "resource-erased" },
+          error: { code: "resource-retired" },
         });
         expect(
           success(

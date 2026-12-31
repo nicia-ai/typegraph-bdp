@@ -105,9 +105,10 @@ const listBounds: Case = async (scope) => {
   expect(await listed({ limit: 0 })).toHaveLength(3);
   expect(await listed({ where: [UNMATCHED] })).toStrictEqual([]);
   const { limits } = await operationAt(scope, "core/list");
-  const { maxLimit } = z.looseObject({ maxLimit: z.int() }).parse(limits);
-  expect(Object.keys(limits ?? {})).toStrictEqual(["maxLimit"]);
-  for (const limit of [-1, 0.5, maxLimit + 1])
+  // It holds every match, so it publishes no maximum and refuses no count.
+  expect(limits).toStrictEqual({});
+  expect(await listed({ limit: Number.MAX_SAFE_INTEGER })).toHaveLength(3);
+  for (const limit of [-1, 0.5])
     await expectProblem(
       await postJson(scope, callPath("list"), { arguments: { limit } }),
       { status: 400, code: "invalid-parameter" },
@@ -308,31 +309,37 @@ const callBound = async (scope: ConformanceScope) => {
   return replies;
 };
 
-const emptyAllow: Case = async (scope) => {
-  for (const { call, reply } of [
-    ...(await callBound(scope)),
-    {
-      call: "a sample",
-      reply: await scope.send(`${scope.sample.id}/-/call`),
-    },
-  ])
-    expect({ call, allow: reply.headers.get("allow") }).toStrictEqual({
-      call,
-      allow: "",
+// Only an address with a Call can refuse a method, and then says what it takes.
+const callMethods: Case = async (scope) => {
+  for (const name of scope.profile.operations) {
+    const reply = await scope.send(`sys/packages/${name}/-/call`, {
+      method: "PUT",
     });
+    const allow = reply.headers.get("allow");
+    if (SPECIALIZED.some((member) => name === `core/${member}`)) {
+      expect({ name, status: reply.status, allow }).toStrictEqual({
+        name,
+        status: 404,
+        allow: null,
+      });
+      continue;
+    }
+    expect({ name, status: reply.status }).toStrictEqual({ name, status: 405 });
+    expect(`${name}: ${allow ?? ""}`).toMatch(/: OPTIONS, (?:GET, )?POST$/u);
+  }
 };
 
 const boundOperations: Case = async (scope) => {
   for (const { call, reply } of await callBound(scope))
     await expectProblem(
       reply,
-      { status: 405, code: "method-not-allowed" },
+      { status: 404, code: "resource-not-found" },
       call,
     );
-  // A readable resource that is no operation takes no Call either.
+  // A readable resource that is no operation has no Call either.
   await expectProblem(await scope.send(`${scope.sample.id}/-/call`), {
-    status: 405,
-    code: "method-not-allowed",
+    status: 404,
+    code: "resource-not-found",
   });
 };
 
@@ -355,7 +362,7 @@ const invokeItself: Case = async (scope) => {
   ])
     await expectProblem(
       await postJson(scope, callPath("invoke"), body),
-      { status: 405, code: "method-not-allowed" },
+      { status: 404, code: "resource-not-found" },
       JSON.stringify(body),
     );
   await expectProblem(await getJson(scope, id), {
@@ -495,7 +502,7 @@ export const callCases: Readonly<Record<string, Case>> = {
   "suite.search-hits": searchHits,
   "suite.write-refusals": writeRefusals,
   "suite.bound-operations": boundOperations,
-  "suite.empty-allow": emptyAllow,
+  "suite.call-methods": callMethods,
   "suite.invoke-itself": invokeItself,
   "suite.round-trip": roundTrip,
   "suite.import-annotations": importAnnotations,

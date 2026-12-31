@@ -20,6 +20,7 @@ import type {
 import type { Backup, ExportMode } from "./domain/backup.ts";
 import type { SegmentReply } from "./domain/import-transfer.ts";
 import type { Catalog } from "./domain/packages/catalog.ts";
+import type { ListWindow } from "./domain/sort.ts";
 import type { CallContract } from "./engine/call.ts";
 import type { Result } from "./result.ts";
 
@@ -38,8 +39,8 @@ export type BdpStore = Readonly<{
   get: (
     input: Readonly<{ id: ResourceId; revision?: Revision }>,
   ) => Promise<Result<Resource, Fault>>;
-  // Every current resource in UTF-8 byte order of ID, or the first `limit` of
-  // them, or the same answer again as the moment `at` names gave it.
+  // Every current resource in UTF-8 byte order of ID, or the window of them asked
+  // for, or the same answer again as the moment `at` names gave it.
   list: (input: ListInput) => Promise<Result<Listing, Fault>>;
   // Present where a read can pin a revision.
   revisions?: (
@@ -56,12 +57,12 @@ export type BdpStore = Readonly<{
   ) => Promise<Result<SegmentReply, Fault>>;
 }>;
 
-export type ListInput = Readonly<{
-  // Whether the installed descriptors and all else under `sys/` are included.
-  includeSystem: boolean;
-  limit?: number;
-  at?: string;
-}>;
+export type ListInput = ListWindow &
+  Readonly<{
+    // Whether the installed descriptors and all else under `sys/` are included.
+    includeSystem: boolean;
+    at?: string;
+  }>;
 export type Listing = Readonly<{
   items: ReadonlyArray<LiveResource>;
   // Names the moment it was read at. A scope without one keeps no past state to

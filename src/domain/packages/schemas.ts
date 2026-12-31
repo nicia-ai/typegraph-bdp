@@ -64,6 +64,9 @@ export function normalForm(
           ...property,
           type: inner(property.type),
         })),
+        ...(schema.additionalProperties === undefined ?
+          {}
+        : { additionalProperties: inner(schema.additionalProperties) }),
       };
     case "d-u":
       return {
@@ -80,12 +83,14 @@ export function normalForm(
     case "sequence":
     case "stream":
       return { ...schema, element: inner(schema.element) };
+    case "tuple":
+      return { ...schema, elements: schema.elements.map(inner) };
     case "rep":
       return { ...schema, body: inner(schema.body) };
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "ref":
     case "link":
       return schema;
@@ -101,6 +106,14 @@ export const sameSchema = (
 ): boolean =>
   canonicalJson(toJson(normalForm(schemas, left)) ?? null) ===
   canonicalJson(toJson(normalForm(schemas, right)) ?? null);
+
+// What a record declares of a member: its own property, or what any other holds.
+export const memberSchema = (
+  { properties, additionalProperties }: RecordSchema,
+  name: string,
+): BeadSchema | undefined =>
+  properties.find((property) => property.name === name)?.type ??
+  additionalProperties;
 
 export const typeKey = ({ authority, type }: TypeRef): string =>
   canonicalJson([authority ?? null, type]);
@@ -121,7 +134,11 @@ export function schemasIn(
       return inner(schemas.named(schema));
     }
     case "record":
-      return [schema, ...schema.properties.flatMap(({ type }) => inner(type))];
+      return [
+        schema,
+        ...schema.properties.flatMap(({ type }) => inner(type)),
+        ...inner(schema.additionalProperties),
+      ];
     case "d-u":
       return [schema, ...schema.arms.flatMap(({ payload }) => inner(payload))];
     case "union":
@@ -131,10 +148,12 @@ export function schemasIn(
     case "sequence":
     case "stream":
       return [schema, ...inner(schema.element)];
+    case "tuple":
+      return [schema, ...schema.elements.flatMap(inner)];
     case "any":
+    case "never":
     case "literal":
     case "scalar":
-    case "json-type":
     case "rep":
     case "ref":
     case "link":

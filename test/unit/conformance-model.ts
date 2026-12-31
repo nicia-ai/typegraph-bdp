@@ -29,7 +29,6 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const limitSchema = z.enum([
   "concurrent-stores",
   "absent-accept",
-  "empty-headers",
   "read-receipts",
   "record-bodies",
 ]);

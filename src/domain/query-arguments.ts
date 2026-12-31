@@ -56,14 +56,15 @@ function scalarOf(schemas: Schemas, declared: BeadSchema): Scalar | undefined {
       return other === undefined ? only : undefined;
     }
     case "any":
+    case "never":
     case "record":
     case "d-u":
     case "array":
+    case "tuple":
     case "set":
     case "sequence":
     case "stream":
     case "rep":
-    case "json-type":
       return undefined;
     default:
       return assertNever(schema);

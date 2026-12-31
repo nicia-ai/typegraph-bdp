@@ -238,7 +238,7 @@ function limitsOf(
 
 const isLimitsSchema = (schema: BeadSchema): schema is RecordSchema =>
   schema.kind === "record" &&
-  !schema.open &&
+  schema.additionalProperties === undefined &&
   schema.properties.every(({ required }) => !required);
 
 // Whether a registered write can stand in for its Core operation: the same

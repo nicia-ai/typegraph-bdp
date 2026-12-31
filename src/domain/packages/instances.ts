@@ -1,6 +1,5 @@
 import type { JsonValue } from "../../contracts.ts";
 import { canonicalJson, toJson } from "../json.ts";
-import { CORE, MODEL, modelMember } from "./authorities.ts";
 import type { Declaration } from "./distribution.ts";
 import {
   invalidPackage,
@@ -25,8 +24,10 @@ const BUILT_INS = [
   "bool",
   "bytes",
   "any",
+  "never",
   "null",
   "array",
+  "tuple",
   "sequence",
   "stream",
   "set",
@@ -133,6 +134,8 @@ function nameOf(scoped: Scoped): string {
 // Every property keeps the scope it was declared in.
 export type EffectiveRecord = Readonly<{
   properties: ReadonlyMap<string, Scoped>;
+  // The declarations each property replaces, from the farthest ancestor's in.
+  narrowed: ReadonlyMap<string, ReadonlyArray<Scoped>>;
   additional: Scoped | undefined;
   presentation: Pick<Declaration, "title" | "body" | "show" | "list">;
 }>;
@@ -161,6 +164,19 @@ export function effectiveRecord(
   const { title, body, show, list } = declaration;
   const additional = declaration.additionalProperties;
   return {
+    narrowed: new Map([
+      ...(inherited?.narrowed ?? []),
+      ...[...(inherited?.properties ?? [])].flatMap(([name, property]) =>
+        declaration.properties?.[name] === undefined ?
+          []
+        : [
+            [
+              name,
+              [...(inherited?.narrowed.get(name) ?? []), property],
+            ] as const,
+          ],
+      ),
+    ]),
     properties: new Map([
       ...(inherited?.properties ?? []),
       ...Object.entries(declaration.properties ?? {}).map(
@@ -194,41 +210,4 @@ function recordOf(
   if (target.kind === "built-in")
     throw invalidPackage(scoped.space.name, `${name} is not a record`);
   return recordOf(target.instance, next);
-}
-
-// The bead type a Core representation is of. Its body position names a type
-// parameter, and a bead type bound there stands for the state a read serves.
-export function representedType(source: Scoped): Instance | undefined {
-  const scoped = dereference(source);
-  const { type } = scoped.declaration;
-  if (source === scoped || source.space.authority !== CORE) return undefined;
-  const target = type === undefined ? undefined : targetOf(scoped, type);
-  return target?.kind === "instance" && target.instance.member.kind === "type" ?
-      target.instance
-    : undefined;
-}
-
-// The concrete types whose resources are of a bead type, itself included, over
-// every installed package. The root has them all, so its representation is
-// open and lists none.
-export function concreteTypesOf({ member }: Instance): ReadonlyArray<Instance> {
-  if (member.space.authority === MODEL && member.path === modelMember.bead)
-    return [];
-  const descends = (instance: Instance): boolean => {
-    const { space, path } = instance.member;
-    if (space === member.space && path === member.path) return true;
-    const parent = parentOf(instance.scoped);
-    return parent !== undefined && descends(parent);
-  };
-  return [...member.space.installed.values()]
-    .flatMap(({ members }) => [...members.values()])
-    .flatMap((candidate) =>
-      (
-        candidate.kind === "type" &&
-        candidate.declaration.abstract !== true &&
-        descends(instantiate(candidate))
-      ) ?
-        [instantiate(candidate)]
-      : [],
-    );
 }

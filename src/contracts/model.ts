@@ -85,7 +85,8 @@ type Presentation = Readonly<{
 export type RecordSchema = Readonly<{
   kind: "record";
   properties: ReadonlyArray<PropertySchema>;
-  open: boolean;
+  // What every member outside the properties holds. Without it there are none.
+  additionalProperties?: BeadSchema | undefined;
 }> &
   Presentation;
 export type ScalarSchema = Readonly<{
@@ -100,6 +101,7 @@ type SequenceSchema = Readonly<{
 export type BeadSchema =
   | ScalarSchema
   | Readonly<{ kind: "any" }>
+  | Readonly<{ kind: "never" }>
   | Readonly<{ kind: "literal"; value: JsonValue }>
   | RecordSchema
   | Readonly<{
@@ -114,6 +116,7 @@ export type BeadSchema =
       element: BeadSchema;
       constraints?: z.infer<typeof arrayConstraintsSchema> | undefined;
     }>
+  | Readonly<{ kind: "tuple"; elements: ReadonlyArray<BeadSchema> }>
   | SequenceSchema
   | Readonly<{
       kind: "set";
@@ -127,14 +130,36 @@ export type BeadSchema =
     }>
   | Readonly<{ kind: "rep"; body: BeadSchema }>
   | Readonly<{ kind: "ref"; to?: MemberId | undefined }>
-  | Readonly<{ kind: "link"; relationship: MemberId; compact: boolean }>
-  | Readonly<{
-      kind: "json-type";
-      jsonSchema:
-        | Readonly<{ kind: "inline"; text: string }>
-        | Readonly<{ kind: "url"; url: string }>;
-      id?: string | undefined;
-    }>;
+  | Readonly<{ kind: "link"; relationship: MemberId; compact: boolean }>;
+
+export const TUPLE_MINIMUM = 2;
+
+// The one arm a graph type's body may take.
+const recordSchemaSchema = z
+  .strictObject({
+    kind: z.literal("record"),
+    properties: z
+      .array(
+        z
+          .strictObject({
+            name: nameSegmentSchema,
+            type: z.lazy(() => beadSchemaSchema),
+            required: z.boolean(),
+            default: jsonValueSchema.optional(),
+            access: z.enum(["computed", "readonly"]).optional(),
+            about: z.string().optional(),
+            metadata: metadataSchema.optional(),
+          })
+          .readonly(),
+      )
+      .readonly(),
+    additionalProperties: z.lazy(() => beadSchemaSchema).optional(),
+    title: nameSegmentSchema.optional(),
+    body: nameSegmentSchema.optional(),
+    show: z.array(nameSegmentSchema).readonly().optional(),
+    list: z.array(nameSegmentSchema).readonly().optional(),
+  })
+  .readonly();
 
 export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
   z.discriminatedUnion("kind", [
@@ -145,35 +170,11 @@ export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
         constraints: scalarConstraintsSchema.optional(),
       })
       .readonly(),
-    z.strictObject({ kind: z.literal("any") }).readonly(),
+    z.strictObject({ kind: z.enum(["any", "never"]) }).readonly(),
     z
       .strictObject({ kind: z.literal("literal"), value: jsonValueSchema })
       .readonly(),
-    z
-      .strictObject({
-        kind: z.literal("record"),
-        properties: z
-          .array(
-            z
-              .strictObject({
-                name: nameSegmentSchema,
-                type: beadSchemaSchema,
-                required: z.boolean(),
-                default: jsonValueSchema.optional(),
-                access: z.enum(["computed", "readonly"]).optional(),
-                about: z.string().optional(),
-                metadata: metadataSchema.optional(),
-              })
-              .readonly(),
-          )
-          .readonly(),
-        open: z.boolean(),
-        title: nameSegmentSchema.optional(),
-        body: nameSegmentSchema.optional(),
-        show: z.array(nameSegmentSchema).readonly().optional(),
-        list: z.array(nameSegmentSchema).readonly().optional(),
-      })
-      .readonly(),
+    recordSchemaSchema,
     z
       .strictObject({
         kind: z.literal("d-u"),
@@ -200,6 +201,12 @@ export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
         kind: z.literal("array"),
         element: beadSchemaSchema,
         constraints: arrayConstraintsSchema.optional(),
+      })
+      .readonly(),
+    z
+      .strictObject({
+        kind: z.literal("tuple"),
+        elements: z.array(beadSchemaSchema).min(TUPLE_MINIMUM).readonly(),
       })
       .readonly(),
     z
@@ -233,20 +240,6 @@ export const beadSchemaSchema: z.ZodType<BeadSchema> = z.lazy(() =>
         kind: z.literal("link"),
         relationship: memberIdSchema,
         compact: z.boolean(),
-      })
-      .readonly(),
-    z
-      .strictObject({
-        kind: z.literal("json-type"),
-        jsonSchema: z.discriminatedUnion("kind", [
-          z
-            .strictObject({ kind: z.literal("inline"), text: z.string() })
-            .readonly(),
-          z
-            .strictObject({ kind: z.literal("url"), url: z.string() })
-            .readonly(),
-        ]),
-        id: z.string().optional(),
       })
       .readonly(),
   ]),
@@ -307,7 +300,7 @@ export type OperationBody = z.infer<typeof operationBodySchema>;
 export const graphTypeBodySchema = memberObject
   .extend({
     refines: beadSchemaSchema.optional(),
-    bodySchema: beadSchemaSchema,
+    bodySchema: recordSchemaSchema,
     abstract: z.boolean().optional(),
     supertypes: z.array(memberIdSchema).readonly(),
   })

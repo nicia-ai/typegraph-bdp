@@ -14,6 +14,7 @@ import {
   core,
   idOf,
   problemCode,
+  problemDetail,
   resourceOf,
   send,
   valueOf,
@@ -315,10 +316,19 @@ describe("a managed relationship", () => {
     await withStore(opened(), async (store) => {
       valueOf(await create(store, "Saga", "e"));
       valueOf(await create(store, "Ticket", "t", { epic: { id: "e" } }));
-      for (const dryRun of [true, false])
-        expect(problemCode(await remove(store, "e", { dryRun }))).toBe(
-          "referential-integrity",
-        );
+      const refusals = [];
+      for (const dryRun of [true, false]) {
+        const refused = await remove(store, "e", { dryRun });
+        expect(problemCode(refused)).toBe("referential-integrity");
+        refusals.push(problemDetail(refused));
+      }
+      // One more link changes nothing the caller is told.
+      valueOf(await create(store, "Ticket", "blocker", { epic: { id: "e" } }));
+      refusals.push(problemDetail(await remove(store, "e", {})));
+      expect(new Set(refusals)).toStrictEqual(
+        new Set(["A managed link still needs this resource"]),
+      );
+      valueOf(await remove(store, "blocker"));
       expect(valueOf(await remove(store, "t", { dryRun: true }))).toStrictEqual(
         {
           affected: [{ id: "t" }],

@@ -40,7 +40,6 @@ const disagrees = (
 
 const REFERENCE: RecordSchema = {
   kind: "record",
-  open: false,
   properties: [
     { name: "scope", type: { kind: "any" }, required: false },
     { name: "id", type: { kind: "scalar", of: "string" }, required: true },
@@ -50,25 +49,29 @@ const REFERENCE: RecordSchema = {
 
 type JsonKind = "null" | "boolean" | "number" | "string" | "array" | "object";
 
+// What it takes to see the forms of a schema.
+export type Shapes = Pick<Schemas, "named" | "link">;
+
 // The forms one value of a schema can take, each a record where it is an
-// object. An opaque schema can take any.
+// object. An open one can take any, and one no value satisfies takes none.
 type Form =
-  | Readonly<{ kind: "opaque" }>
+  | Readonly<{ kind: "open" }>
   | Readonly<{ kind: "plain"; json: JsonKind; schema: BeadSchema }>
   | Readonly<{ kind: "object"; record: RecordSchema }>;
 
-function formsOf(schemas: Schemas, schema: BeadSchema): ReadonlyArray<Form> {
+function formsOf(schemas: Shapes, schema: BeadSchema): ReadonlyArray<Form> {
   const shape = resolved(schemas, schema);
   const plain = (json: JsonKind): ReadonlyArray<Form> => [
     { kind: "plain", json, schema: shape },
   ];
   switch (shape.kind) {
+    case "never":
+      return [];
     case "any":
-    case "json-type":
     case "rep":
     case "sequence":
     case "stream":
-      return [{ kind: "opaque" }];
+      return [{ kind: "open" }];
     case "scalar":
       return plain(
         shape.of === "bool" ? "boolean"
@@ -80,10 +83,11 @@ function formsOf(schemas: Schemas, schema: BeadSchema): ReadonlyArray<Form> {
       if (value === null) return plain("null");
       if (typeof value === "boolean") return plain("boolean");
       if (typeof value === "number") return plain("number");
-      return typeof value === "string" ? plain("string") : [{ kind: "opaque" }];
+      return typeof value === "string" ? plain("string") : [{ kind: "open" }];
     }
     case "array":
     case "set":
+    case "tuple":
       return plain("array");
     case "record":
       return [{ kind: "object", record: shape }];
@@ -103,8 +107,8 @@ function formsOf(schemas: Schemas, schema: BeadSchema): ReadonlyArray<Form> {
         return {
           kind: "object",
           record: {
+            ...(record?.kind === "record" ? record : {}),
             kind: "record",
-            open: record?.kind === "record" && record.open,
             properties: [
               {
                 name: "kind",
@@ -123,8 +127,9 @@ function formsOf(schemas: Schemas, schema: BeadSchema): ReadonlyArray<Form> {
   }
 }
 
-const isDisjoint = (
-  schemas: Schemas,
+// Whether no value satisfies both schemas, as far as their shapes show.
+export const isDisjoint = (
+  schemas: Shapes,
   left: BeadSchema,
   right: BeadSchema,
 ): boolean =>
@@ -132,14 +137,24 @@ const isDisjoint = (
     formsOf(schemas, right).every((other) => areApart(schemas, one, other)),
   );
 
-function areApart(schemas: Schemas, left: Form, right: Form): boolean {
-  if (left.kind === "opaque" || right.kind === "opaque") return false;
+function areApart(schemas: Shapes, left: Form, right: Form): boolean {
+  if (left.kind === "open" || right.kind === "open") return false;
   if (left.kind === "object" && right.kind === "object")
     return (
       separates(schemas, left.record, right.record) ||
       separates(schemas, right.record, left.record)
     );
   if (left.kind === "object" || right.kind === "object") return true;
+  if (left.schema.kind === "tuple" && right.schema.kind === "tuple") {
+    const { elements } = right.schema;
+    return (
+      left.schema.elements.length !== elements.length ||
+      left.schema.elements.some((element, index) => {
+        const other = elements[index];
+        return other !== undefined && isDisjoint(schemas, element, other);
+      })
+    );
+  }
   return (
     left.json !== right.json ||
     (left.schema.kind === "literal" &&
@@ -151,14 +166,17 @@ function areApart(schemas: Schemas, left: Form, right: Form): boolean {
 // Whether a property one record requires keeps every value of it out of the
 // other.
 const separates = (
-  schemas: Schemas,
+  schemas: Shapes,
   record: RecordSchema,
   other: RecordSchema,
 ): boolean =>
   record.properties.some(({ name, type, required, access }) => {
     if (!required || access === "computed") return false;
     const counterpart = other.properties.find((item) => item.name === name);
-    return counterpart === undefined ?
-        !other.open
-      : counterpart.required && isDisjoint(schemas, type, counterpart.type);
+    if (counterpart !== undefined)
+      return (
+        counterpart.required && isDisjoint(schemas, type, counterpart.type)
+      );
+    const { additionalProperties: extra } = other;
+    return extra === undefined || isDisjoint(schemas, type, extra);
   });

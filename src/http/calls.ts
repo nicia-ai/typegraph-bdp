@@ -71,8 +71,7 @@ async function readCall(
   const { engine, operation: id } = target;
   const installed = await engine.contract({ operation: id });
   if (!installed.ok) {
-    if (method !== "POST" || installed.error.code === "method-not-allowed")
-      return installed;
+    if (method !== "POST") return installed;
     // Only a key accepted while the operation was installed still answers.
     const kept = await readPostCall(intake, {
       ...target,

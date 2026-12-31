@@ -1,6 +1,6 @@
 # Architecture
 
-The provider serves one BDP `0.2.3-rc.8.1.2` scope per store. It is layered from the outside in: entry points own lifetimes,
+The provider serves one BDP `0.2.3-rc.8.1.3` scope per store. It is layered from the outside in: entry points own lifetimes,
 `src/http/` owns the wire, `src/store.ts` is the port, `src/engine/` runs Calls and installs packages, the TypeGraph
 adapter owns storage, and `src/domain/` holds pure rules.
 

@@ -131,26 +131,27 @@ export const show: Implementation = {
   },
 };
 
+// A List with no limit returns every match, so a limit needs no maximum.
 export const list: Implementation = {
-  limits: { maxLimit: LIMITS.resultMaximum },
+  limits: {},
   prepare: ({ arguments: args, catalog }) => {
-    const bounded = parseBounded(listArgumentsSchema, args);
-    if (!bounded.ok) return bounded;
-    const { value, limit, select } = bounded.value;
-    const test = compileFilter(catalog, value.where ?? []);
+    const parsed = parseWith(listArgumentsSchema, args);
+    if (!parsed.ok) return invalid(parsed.error);
+    const { where = [], sort, limit, select, includeSystem } = parsed.value;
+    const test = compileFilter(catalog, where);
     if (!test.ok) return invalid(test.error.detail ?? "Invalid filter");
     const types = candidateTypes(catalog, {
       kind: "all",
-      of: (value.where ?? []).map((condition) => ({ kind: "cond", condition })),
+      of: where.map((condition) => ({ kind: "cond", condition })),
     });
     return ok(async (context) =>
       deliver(context, {
         matches: (await context.resources(types)).filter(
           (resource) =>
-            (value.includeSystem === true || !isReservedId(resource.id.id)) &&
+            (includeSystem === true || !isReservedId(resource.id.id)) &&
             test.value(resource),
         ),
-        sort: value.sort,
+        sort,
         // Zero asks for every match, as an omitted limit does.
         limit: limit === 0 ? undefined : limit,
         select,
@@ -316,7 +317,7 @@ const runGraph =
       const root = await context.read(id);
       if (root === undefined || !isLive(root))
         return faulted({
-          code: root === undefined ? "resource-not-found" : "resource-erased",
+          code: root === undefined ? "resource-not-found" : "resource-retired",
           detail: `${id} is not a current resource`,
         });
       roots.push(root);

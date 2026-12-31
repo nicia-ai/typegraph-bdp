@@ -1,10 +1,12 @@
 # BDP upstream analysis and feedback
 
-This provider implements Beads Protocol `0.2.3-rc.8.1.2` at
-[`d69a6d4e`](https://github.com/gastownhall/bdp/tree/d69a6d4e0e889c91dc8ab1833f101620b5d81f65) (profile
-`rc7-model-experiment`, a name the bundle kept), locked in [bdp-pin.json](../conformance/bdp-pin.json). On December 29,
-2026 that was the latest commit on upstream `main`. It speaks that contract alone, and refuses a request that names
-another in `BDP-Version`.
+This provider implements Beads Protocol `0.2.3-rc.8.1.3` at
+[`55ee8243`](https://github.com/gastownhall/bdp/tree/55ee8243499dbd1008488333eda929a7bad5044d) (profile
+`rc7-model-experiment`, a name the bundle kept), locked in [bdp-pin.json](../conformance/bdp-pin.json). It speaks that
+contract alone, and refuses a request that names another in `BDP-Version`.
+
+On December 31, 2026 that commit was the head of upstream `main`. RC8.1.3 has no tag or release yet, and its
+[playtest](https://github.com/gastownhall/bdp/issues/1483) is still open.
 
 This is the one place for what we think of the contract, what we have asked for and what came back. Earlier reviews are
 in Git history.
@@ -18,7 +20,6 @@ in Git history.
 | [#1159](https://github.com/gastownhall/bdp/issues/1159) An edit that breaks scheduling | Ruled, open for conformance work | A cycle the input alone makes is `400 validation-failed`. One that needs a stored link, or a close that open work blocks, is `409 referential-integrity`. |
 | [#1166](https://github.com/gastownhall/bdp/issues/1166) Restoring a claimed Issue | Restore is settled. How to free the restored assignment waits for RC9 | Keeps the assignee and status and drops the lease, so `reclaimIssues` never frees it. Someone has to release it by naming the assignee. |
 | [#1171](https://github.com/gastownhall/bdp/issues/1171) Small gaps found while implementing RC7 | What remains is for RC9 | See below |
-| [#1449](https://github.com/gastownhall/bdp/issues/1449) An empty `Allow` cannot always be sent | Raised December 29, no answer yet | `/-/call` takes no method on a Core member with a binding of its own, so its `405` must carry an empty `Allow`. Cloudflare's workerd drops a header with an empty value, so our Worker answers without one. |
 
 What this provider does meanwhile about the rest of [#1171](https://github.com/gastownhall/bdp/issues/1171):
 
@@ -29,6 +30,11 @@ What this provider does meanwhile about the rest of [#1171](https://github.com/g
 - **A reopen reason has no stored form.** It is kept in the provenance metadata as `issue.reopenReason`
   ([#1191](https://github.com/gastownhall/bdp/pull/1191) drafts this).
 - **Search's `select` has no valid result shape.** Refused with `400`.
+
+## Markdown presentation
+
+[#1436](https://github.com/gastownhall/bdp/issues/1436) asks for useful Markdown for every ordinary finite result,
+including any Call. The design is still open.
 
 ## What RC9 drafts would change here
 
@@ -41,15 +47,55 @@ None has merged, so none is implemented.
 | [#1366](https://github.com/gastownhall/bdp/pull/1366), [#1373](https://github.com/gastownhall/bdp/pull/1373) | Generated contracts for Model, Stdlib search, Issue and Memory |
 | [#1372](https://github.com/gastownhall/bdp/pull/1372) | `forget` takes on the Core delete contract |
 | [#1411](https://github.com/gastownhall/bdp/pull/1411) | Write receipts for connected commands |
-| [#1450](https://github.com/gastownhall/bdp/pull/1450) | Model types say how open they are through a typed record remainder and `Never`, and lose `JsonType` |
 
 ## Not raised upstream yet
 
+- **Erasure has no rule.** [#12](https://github.com/gastownhall/bdp/issues/12) ruled that erasure must propagate and
+  retention must not, and [#16](https://github.com/gastownhall/bdp/pull/16) merged that on August 31. Three questions
+  stayed open: what a reader that missed the notice must stop serving, what keeps an old replica or import from
+  bringing the content back, and what "erased" promises. The pinned contract has none of it. A log event must carry
+  enough to replay, so content leaves the log only by losing a prefix or starting a new epoch. `resource-retired`
+  means retired. We would ask for erasure as an optional capability.
+- **A package cannot say why it refused a write.** A rule such as "this needs approval" belongs in a package, and we
+  would rather it were a declared failure than a Problem code. Core's create, update and delete declare no failure
+  type, and an implementation registered for a type must keep their signature, so a package cannot add one. We would
+  ask for one failure type on those three that lists at least one violation: a code, a detail, and where they apply the
+  path at fault, the operation to call next and the package's own data. The list need not be complete, nothing was
+  written, and system failures stay Problems. A violation must never hint that a hidden resource is behind it. Until
+  then the Nicia gateway answers `forbidden` and names `propose` in the detail, which a generic client cannot tell from
+  a lack of permission. [#1477](https://github.com/gastownhall/bdp/issues/1477) holds the wider question of what a
+  refusal can carry.
+- **Reading your own write is not promised.** We found no rule that a read after a committed write must see it.
+- **Nothing says when two installations have the same authority.** Different imports must give different authorities,
+  but no rule makes the same definition with the same imports give the same one.
 - **A data-only file cannot hold a resource typed by a registry.** §6.1 lists a requirement for each installed
   authority, and a media type such as `text/plain` has none. The text also mentions registry evidence, without saying
   how a file would carry it. We refuse the whole export with `409 referential-integrity`.
 - **Whether an unenforced reference must still find its named type.** §6.3 asks for type-compatible targets. We require
   that where an ordinary write would, which is a relationship or a reference marked `enforce`.
+
+## Types as resources
+
+Reflection names most value types without giving them an address, so a client that wants an operation's full contract
+has to parse package documents. We favor a resource for every declaration, with each use of a type a reference to it.
+Nothing is specified yet, so nothing is implemented. Of our 64 operations, 60 use a named type and 49 need another
+package's.
+
+What we would want settled:
+
+- **Identity stays beside the address.** Local IDs differ between scopes, so a use of a type needs its authority and
+  member name as well as its reference.
+- **Whether the references are pinned.** Unpinned, an old operation revision resolves to today's types. Pinned, a
+  changed type gives a new revision to everything that uses it, and types that refer to each other need their
+  revisions minted together.
+- **How a body names its own parameter.** A use of a type can already carry arguments. A declaration also needs a list
+  of parameters, and a schema form for each place one is used.
+- **Plain reads are enough.** `graph` belongs to Stdlib, which a scope may leave out.
+- **Whoever can read an operation can read every type it uses.**
+
+Two things here would change. A descriptor's revision is a hash of its content, which a pinned cycle such as
+`BeadSchema` cannot have, so a cycle would need one hash over all its members. And the catalog keeps each generic type
+only as the uses made of it, not as its declaration.
 
 ## Asked for and not adopted
 
@@ -65,12 +111,18 @@ We are not pursuing these, and record them because they still limit a client:
 
 ## Settled
 
-Upstream settled these between December 17 and 28.
+Upstream settled these between December 17 and 30.
 
 | Item | Answer |
 | --- | --- |
+| Constraints a schema cannot spell ([#1401](https://github.com/gastownhall/bdp/issues/1401), [#1474](https://github.com/gastownhall/bdp/issues/1474)) | `JsonType` is gone. A record types its further members, a tuple has positions, and `never` admits nothing. What none of these can say is refused, never widened. |
+| A List larger than a service can hold | A scope may advertise `maxResultSize`. A larger result is `422`, and every List can be read in windows by ID, so nothing is out of reach. |
+| A Call at an address without one ([#1449](https://github.com/gastownhall/bdp/issues/1449)) | `404 resource-not-found`. A `405` always names a method. |
+| The code for a retired resource ([#1475](https://github.com/gastownhall/bdp/issues/1475)) | `resource-retired`, so that nothing reads it as erasure. |
+| The CLI's default author | Left out where `scope.provenance` is false. |
+| Command paths ([#1456](https://github.com/gastownhall/bdp/issues/1456)) | A client derives them from the visible packages, and `bdp.cli.paths` is optional. We do not publish it. |
 | Structured arguments in a GET Call ([#1443](https://github.com/gastownhall/bdp/issues/1443)) | `bdp-args` holds the one JSON object a `POST` would, and cannot be mixed with ordinary arguments. |
-| Walking a list by ID ([#1444](https://github.com/gastownhall/bdp/issues/1444)) | Independent reads, each past the last ID returned, through `bdp-args` on Core List. Nothing holds across them. |
+| Walking a list by ID ([#1444](https://github.com/gastownhall/bdp/issues/1444)) | Independent reads, each past the last ID returned, through `bdp-args` on Core List. Nothing holds across them. RC8.1.3 gives the mandatory List the same windows. |
 | Moving data without its packages | `dataOnly=true` exports current data and names the packages it needs. Import detects the mode from the file, and refuses it whole unless the same packages are installed. |
 | Caching and segmented import ([#1175](https://github.com/gastownhall/bdp/issues/1175)) | Closed. Its two checks on a deployment moved to [#1219](https://github.com/gastownhall/bdp/issues/1219). We implement both features and have run neither check. |
 | Consent for a previewed delete ([#1168](https://github.com/gastownhall/bdp/issues/1168)) | Delete takes `ifAffected`, the token a preview returned, and refuses once the affected set has changed. |
@@ -103,7 +155,13 @@ Upstream settled these between December 17 and 28.
   storage server is another service under `upstream-outcome`. A failure of the process itself stays a bare `500`.
 - An unversioned scope holds a paged result in memory for 15 minutes, so a restart ends the walk with
   `410 cursor-expired`.
-- The Nicia gateway has run only against a simulated Brain.
+- **Supplied provenance is dropped where it must be refused.** The Nicia gateway and the graph scope declare
+  `provenance: false`, so `caller-provenance-closed-input` has them refuse a Call that carries it before any effect.
+  Both perform the write and answer success. Confirmed on both, December 29.
+- A graph scope refuses a kind whose schema BDP cannot express, by the path to it: an intersection, a tuple with
+  optional places or an open tail, keys held to a pattern, or a pattern with flags. Leave the kind out or simplify it.
+- The Nicia gateway has run only against a simulated Brain, and has gaps of its own.
+  [Known gaps](./nicia-integration.md#known-gaps)
 
 ## For TypeGraph
 

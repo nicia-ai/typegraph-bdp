@@ -21,8 +21,13 @@ import {
 } from "./descriptors.ts";
 import type { BoundDistribution, Declaration } from "./distribution.ts";
 import type { ComputeProperty, PackageExtension } from "./extension.ts";
-import { instantiate, parentOf, type Scoped } from "./instances.ts";
-import { bodyRecord, lower, recordSchema, typeRefOf } from "./lowering.ts";
+import {
+  effectiveRecord,
+  instantiate,
+  parentOf,
+  type Scoped,
+} from "./instances.ts";
+import { lower, recordSchema, typeRefOf } from "./lowering.ts";
 import {
   invalidPackage,
   type Member,
@@ -246,8 +251,12 @@ function checkNamed(schemas: Schemas, member: Member): void {
     throw invalidPackage(member.space.name, `${member.path}: ${problem}`);
 }
 
-const ANY_RECORD: RecordSchema = { kind: "record", properties: [], open: true };
-const NOTHING: RecordSchema = { kind: "record", properties: [], open: false };
+const ANY_RECORD: RecordSchema = {
+  kind: "record",
+  properties: [],
+  additionalProperties: { kind: "any" },
+};
+const NOTHING: RecordSchema = { kind: "record", properties: [] };
 
 function schemasOf(
   input: Readonly<{
@@ -384,7 +393,7 @@ function installMembers(
           throw invalidPackage(space.name, `${path} refines itself`);
       }
       const type = typeRefOf(instance);
-      const schema = recordSchema(bodyRecord(instance.scoped));
+      const schema = recordSchema(effectiveRecord(instance.scoped));
       return [
         [
           typeKey(type),

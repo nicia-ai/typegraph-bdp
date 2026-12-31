@@ -1,13 +1,14 @@
 import type { JsonValue } from "../../contracts.ts";
-import type {
-  BeadSchema,
-  DeclaredType,
-  PropertySchema,
-  RecordSchema,
-  ScalarConstraints,
-  ScalarSchema,
+import {
+  type BeadSchema,
+  type DeclaredType,
+  memberIdOf,
+  type PropertySchema,
+  type RecordSchema,
+  type ScalarConstraints,
+  type ScalarSchema,
+  TUPLE_MINIMUM,
 } from "../../contracts/model.ts";
-import { memberIdOf } from "../../contracts/model.ts";
 import { assertNever, requireDefined } from "../../result.ts";
 import { canonicalJson } from "../json.ts";
 import { describedBy } from "./annotations.ts";
@@ -29,7 +30,7 @@ import {
   targetOf,
   within,
 } from "./instances.ts";
-import { elementOf, standaloneSchema } from "./json-schema.ts";
+import { intersected } from "./intersection.ts";
 import { invalidPackage, valueMember } from "./namespace.ts";
 import {
   type NamedSchema,
@@ -39,9 +40,7 @@ import {
 } from "./schemas.ts";
 
 // Lowers a declaration to the schema an installed descriptor carries. A named
-// type stays a name, and what it stands for joins the installation's schemas. A
-// record whose extra members are typed has no native arm and becomes the
-// smallest `json-type`.
+// type stays a name, and what it stands for joins the installation's schemas.
 
 export const RELATIONSHIP_BINDING = "extern.bdp.relationship";
 
@@ -85,18 +84,9 @@ function aliasesItself(instance: Instance): boolean {
   return reaches(instance.scoped);
 }
 
-const opaque = (scoped: Scoped): BeadSchema => ({
-  kind: "json-type",
-  jsonSchema: {
-    kind: "inline",
-    text: JSON.stringify(standaloneSchema(scoped)),
-  },
-});
-
 export function lower(source: Scoped): BeadSchema {
   const scoped = dereference(source);
   const { declaration, space } = scoped;
-  if (declaration.jsonSchema !== undefined) return lowerJsonSchema(scoped);
   if (declaration.const !== undefined)
     return { kind: "literal", value: declaration.const };
   if (declaration.anyOf !== undefined) {
@@ -111,40 +101,16 @@ export function lower(source: Scoped): BeadSchema {
   }
   if (declaration.arms !== undefined) return lowerArms(scoped);
   const { type } = declaration;
-  if (type === undefined) return lowerRecord(scoped);
+  if (type === undefined) return recordSchema(effectiveRecord(scoped));
   const target = targetOf(scoped, type);
+  if (
+    declaration.elements !== undefined &&
+    !(target.kind === "built-in" && target.name === "tuple")
+  )
+    throw invalidPackage(space.name, `${type} is no tuple to have elements`);
   return target.kind === "built-in" ?
       lowerBuiltIn(scoped, target.name)
     : lowerNamed(scoped, target.instance);
-}
-
-// The members that describe a declaration's place rather than its value, which
-// may stand beside an opaque schema.
-const PLACEMENT: ReadonlySet<string> = new Set([
-  "jsonSchema",
-  "optional",
-  "default",
-  "access",
-  "about",
-  "$metadata",
-]);
-
-function lowerJsonSchema({ declaration, space }: Scoped): BeadSchema {
-  const stray = Object.entries(declaration).find(
-    ([name, value]) => value !== undefined && !PLACEMENT.has(name),
-  );
-  if (stray !== undefined)
-    throw invalidPackage(
-      space.name,
-      `${stray[0]} cannot stand beside a jsonSchema`,
-    );
-  return {
-    kind: "json-type",
-    jsonSchema: {
-      kind: "inline",
-      text: JSON.stringify(declaration.jsonSchema),
-    },
-  };
 }
 
 // The schema a type argument stands for. A bead type is legal here, where it
@@ -155,7 +121,7 @@ function lowerArgument(source: Scoped): BeadSchema {
   const target = type === undefined ? undefined : targetOf(scoped, type);
   return target?.kind === "instance" && target.instance.member.kind === "type" ?
       named(target.instance, () =>
-        recordSchema(bodyRecord(target.instance.scoped)),
+        recordSchema(effectiveRecord(target.instance.scoped)),
       )
     : lower(scoped);
 }
@@ -166,7 +132,16 @@ const argumentsOf = ({ member, scoped }: Instance): ReadonlyArray<Scoped> =>
     return bound === undefined ? [] : [bound];
   });
 
-const schemasOf = ({ space }: Scoped): Pick<Schemas, "named"> => ({
+const ANYTHING: RecordSchema = {
+  kind: "record",
+  properties: [],
+  additionalProperties: { kind: "any" },
+};
+
+// The names lowered so far. What a link holds is not known until every
+// relationship is installed, so until then one may hold anything.
+const schemasOf = ({ space }: Scoped): Pick<Schemas, "named" | "link"> => ({
+  link: () => ANYTHING,
   named: (reference) =>
     requireDefined(
       space.schemas.get(schemaKey(reference)),
@@ -276,34 +251,13 @@ function lowerArms(scoped: Scoped): BeadSchema {
   };
 }
 
-function lowerRecord(scoped: Scoped): BeadSchema {
-  const record = effectiveRecord(scoped);
-  return record.additional === undefined || isAny(record.additional) ?
-      recordSchema(record)
-    : opaque(scoped);
-}
-
-const isAny = (scoped: Scoped): boolean => lower(scoped).kind === "any";
-
-// A bead body is a record schema, which admits extra members of any type or
-// none, so a body that types its extra members has no faithful reflection.
-export function bodyRecord(scoped: Scoped): EffectiveRecord {
-  const record = effectiveRecord(scoped);
-  if (record.additional !== undefined && !isAny(record.additional))
-    throw invalidPackage(
-      scoped.space.name,
-      "a bead body admits additional members of any type or none; hold typed extras in a property",
-    );
-  return record;
-}
-
 export function recordSchema(record: EffectiveRecord): RecordSchema {
   const properties = [...record.properties].map(
     ([name, property]): PropertySchema => {
       const { access, optional, default: fallback } = property.declaration;
       return {
         name,
-        type: lowerProperty(property),
+        type: lowerNarrowed(property, record.narrowed.get(name)),
         required: optional !== true,
         ...(fallback === undefined ? {} : { default: fallback }),
         ...(access === undefined ? {} : { access }),
@@ -311,16 +265,37 @@ export function recordSchema(record: EffectiveRecord): RecordSchema {
       };
     },
   );
+  const additional =
+    record.additional === undefined ?
+      undefined
+    : lowerProperty(record.additional);
   const { title, body, show, list } = record.presentation;
   return {
     kind: "record",
     properties,
-    open: record.additional !== undefined,
+    ...(additional === undefined || additional.kind === "never" ?
+      {}
+    : { additionalProperties: additional }),
     ...(title === undefined ? {} : { title }),
     ...(body === undefined ? {} : { body }),
     ...(show === undefined ? {} : { show }),
     ...(list === undefined ? {} : { list }),
   };
+}
+
+// A property that replaces an inherited one is held to both. Where no value
+// satisfies the two, the property can only be absent. A record that fixes just
+// the tag of an inherited union selects that arm of it.
+function lowerNarrowed(
+  scoped: Scoped,
+  inherited: ReadonlyArray<Scoped> = [],
+): BeadSchema {
+  const schemas = schemasOf(scoped);
+  const [farthest, ...nearer] = [...inherited, scoped].map(lowerProperty);
+  return nearer.reduce(
+    (parent, schema) => intersected(schemas, resolved(schemas, parent), schema),
+    requireDefined(farthest, "A property is declared"),
+  );
 }
 
 // A stored reference annotated with a relationship holds compact links, as the
@@ -359,6 +334,42 @@ function lowerProperty(scoped: Scoped): BeadSchema {
   );
 }
 
+// A collection names its element in `items`, or as its one type argument when
+// it is written as an application such as `set<T>`.
+export function elementOf(scoped: Scoped): Declaration {
+  const {
+    items,
+    arguments: supplied = [],
+    type = "array",
+  } = scoped.declaration;
+  const [argument, ...rest] = supplied;
+  if (items !== undefined && argument !== undefined)
+    throw invalidPackage(
+      scoped.space.name,
+      `${type} names its element twice, in items and as an argument`,
+    );
+  if (rest.length > 0)
+    throw invalidPackage(scoped.space.name, `${type} takes one type argument`);
+  const element = items ?? argument;
+  if (element === undefined)
+    throw invalidPackage(scoped.space.name, `${type} needs items`);
+  return element;
+}
+
+// The schema of each position of a tuple.
+export function elementsOf({
+  declaration,
+  space,
+}: Scoped): ReadonlyArray<Declaration> {
+  const { elements = [] } = declaration;
+  if (elements.length < TUPLE_MINIMUM)
+    throw invalidPackage(
+      space.name,
+      `a tuple declares at least ${TUPLE_MINIMUM} elements`,
+    );
+  return elements;
+}
+
 function lowerBuiltIn(scoped: Scoped, name: BuiltIn): BeadSchema {
   const element = (): BeadSchema => lower(within(scoped, elementOf(scoped)));
   switch (name) {
@@ -369,13 +380,21 @@ function lowerBuiltIn(scoped: Scoped, name: BuiltIn): BeadSchema {
     case "bytes":
       return constrain(scoped, { kind: "scalar", of: name });
     case "any":
-      return { kind: "any" };
+    case "never":
+      return { kind: name };
     case "null":
       return { kind: "literal", value: null };
     case "ref":
       return { kind: "ref" };
     case "array":
       return constrain(scoped, { kind: "array", element: element() });
+    case "tuple":
+      return constrain(scoped, {
+        kind: "tuple",
+        elements: elementsOf(scoped).map((position) =>
+          lowerProperty(within(scoped, position)),
+        ),
+      });
     case "sequence":
     case "stream":
       return { kind: name, element: element() };
@@ -415,7 +434,7 @@ function storedKeys(
   const target =
     type === undefined ? undefined : targetOf(dereference(scoped), type);
   if (target?.kind !== "instance") return [];
-  return [...bodyRecord(target.instance.scoped).properties]
+  return [...effectiveRecord(target.instance.scoped).properties]
     .filter(
       ([, property]) =>
         property.declaration.optional !== true &&

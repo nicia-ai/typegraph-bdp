@@ -18,6 +18,7 @@ import {
   isLive,
   jsonValueSchema,
   type LiveResource,
+  type ResourceId,
   resourceIdSchema,
   resourceSchema,
 } from "../../src/contracts.ts";
@@ -83,6 +84,30 @@ const listed = async (
       ...(limit === undefined ? {} : { limit }),
     }),
   ).items;
+
+// Every resource that passes a test, read `limit` at a time, each window past
+// the last ID of the one before.
+const walked = async (
+  scope: ReturnType<typeof scopeOf>,
+  limit: number,
+  matching?: (resource: LiveResource) => boolean,
+): Promise<ReadonlyArray<string>> => {
+  const ids: string[] = [];
+  let after: ResourceId | undefined;
+  for (;;) {
+    const { items } = success(
+      await scope.list({
+        includeSystem: true,
+        limit,
+        ...(after === undefined ? {} : { after }),
+        ...(matching === undefined ? {} : { matching }),
+      }),
+    );
+    ids.push(...items.map(({ id }) => id.id));
+    if (items.length < limit) return ids;
+    after = resourceIdSchema.parse(ids.at(-1));
+  }
+};
 
 const schemaOf = (
   scope: ReturnType<typeof scopeOf>,
@@ -236,6 +261,84 @@ describe("the graph scope's package", () => {
     }
   });
 
+  it("publishes every constraint a kind's schema states", async () => {
+    const Tree = z.object({
+      name: z.string(),
+      get children() {
+        return z.array(Tree);
+      },
+    });
+    const Shape = defineNode("Shape", {
+      schema: z
+        .object({
+          at: z.tuple([z.int(), z.string()]),
+          only: z.tuple([z.string()]),
+          none: z.tuple([]),
+          absent: z.never().optional(),
+          sized: z.partialRecord(z.enum(["s", "m"]), z.int()),
+          mail: z.email(),
+          framed: z.string().startsWith("<").endsWith(">").regex(/b/u),
+          tree: Tree,
+        })
+        .catchall(z.number()),
+    });
+    const Loop = defineNode("Loop", { schema: Tree });
+    const store = await createLocalSqliteStore(
+      defineGraph({
+        id: "shapes",
+        nodes: { Shape: { type: Shape }, Loop: { type: Loop } },
+        edges: {},
+      }),
+      { fulltext: false },
+    );
+    try {
+      const scope = scopeOf(store);
+      const fits = (kind: string, value: object) =>
+        valueProblem({
+          schema: schemaOf(scope, kind),
+          value: jsonValueSchema.parse(value),
+          schemas: scope.catalog.schemas,
+        });
+      const shape = {
+        at: [1, "a"],
+        only: ["x"],
+        none: [],
+        sized: { s: 1 },
+        mail: "a@b.example",
+        framed: "<\nb>",
+        tree: { name: "r", children: [{ name: "c", children: [] }] },
+      };
+      expect(fits("Shape", shape)).toBeUndefined();
+      expect(fits("Shape", { ...shape, extra: 1 })).toBeUndefined();
+      for (const [member, value] of [
+        ["at", ["a", 1]],
+        ["at", [1]],
+        ["at", [1, "a", "b"]],
+        ["only", []],
+        ["none", [1]],
+        ["absent", 1],
+        ["sized", { l: 1 }],
+        ["mail", "nobody"],
+        ["framed", "<a>"],
+        ["framed", "b>"],
+        ["framed", "<b"],
+        ["tree", { name: "r", children: [{}] }],
+        ["extra", "one"],
+      ] as const)
+        expect(
+          fits("Shape", { ...shape, [member]: value }),
+          `${member}: ${JSON.stringify(value)}`,
+        ).toMatch(new RegExp(member, "u"));
+      const loop = { name: "r", children: [{ name: "c", children: [] }] };
+      expect(fits("Loop", loop)).toBeUndefined();
+      expect(fits("Loop", { name: "r", children: [{ name: 1 }] })).toMatch(
+        /children\/0/u,
+      );
+    } finally {
+      await store.close();
+    }
+  });
+
   it.each([
     ["an unknown kind", { kinds: ["Robot"] }, /no node or edge kind Robot/u],
     [
@@ -267,6 +370,41 @@ describe("the graph scope's package", () => {
       "Size",
       { n: z.string().transform((v) => v.length) },
       /Size.n has no JSON/u,
+    ],
+    [
+      "a tuple with an open tail",
+      "Path",
+      { points: z.array(z.tuple([z.int()], z.string())) },
+      /Path.points.* open tail/u,
+    ],
+    [
+      "a pattern whose flag would be lost",
+      "Code",
+      { code: z.string().regex(/^a/iu) },
+      /Code.code matches .* has no flags/u,
+    ],
+    [
+      "a union of which one option alone may fit",
+      "Either",
+      { x: z.xor([z.string(), z.number()]) },
+      /Either.x takes exactly one/u,
+    ],
+    [
+      "keys held to a pattern",
+      "Map",
+      { byCode: z.record(z.string().min(2), z.int()) },
+      /Map.byCode constrains its keys/u,
+    ],
+    [
+      "an intersection",
+      "Both",
+      {
+        x: z.intersection(
+          z.record(z.string(), z.int()),
+          z.object({ a: z.int() }),
+        ),
+      },
+      /Both.x is an intersection/u,
     ],
     ["a reserved name", "sys", { title: z.string() }, /Kind sys cannot name/u],
     [
@@ -480,6 +618,11 @@ describe("the graph scope's addressing", () => {
             expect(
               (await listed(scope, limit)).map(({ id }) => id.id),
             ).toStrictEqual(everything.slice(0, limit));
+            expect(await walked(scope, limit)).toStrictEqual(everything);
+            const isEven = (id: string): boolean => id.length % 2 === 0;
+            expect(
+              await walked(scope, limit, ({ id }) => isEven(id.id)),
+            ).toStrictEqual(everything.filter(isEven));
             const ids = everything.filter((id) => !id.startsWith("sys/"));
             expect(ids).toStrictEqual(ids.toSorted(compareCodePoints));
             expect(new Set(ids).size).toBe(ids.length);

@@ -157,7 +157,7 @@ describe("pinned BDP artifacts", () => {
       "a case that names a rule outside the pinned sources",
       {
         input: "evidence",
-        original: '"rule": "protocol.lumen.md:897"',
+        original: '"rule": "protocol.lumen.md:915"',
         replacement: '"rule": "nowhere.lumen.md:897"',
         errors: ["names a rule in unpinned nowhere.lumen.md"],
       },
@@ -252,7 +252,7 @@ describe("the published package bundle", () => {
     [
       "a manifest built from another source",
       "combined/manifest.json",
-      '"specs/src/protocol.lumen.md": "933',
+      '"specs/src/protocol.lumen.md": "27a',
       '"specs/src/protocol.lumen.md": "1ef',
       "the manifest and the pin disagree on source specs/src/protocol.lumen.md",
     ],

@@ -16,7 +16,7 @@ const PROBLEMS = {
     status: HTTP_STATUS.NOT_FOUND,
     retry: "after-state-change",
   },
-  "resource-erased": { status: HTTP_STATUS.GONE, retry: "after-state-change" },
+  "resource-retired": { status: HTTP_STATUS.GONE, retry: "after-state-change" },
   "revision-mismatch": {
     status: HTTP_STATUS.PRECONDITION_FAILED,
     retry: "after-state-change",

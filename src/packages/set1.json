@@ -2,7 +2,7 @@
   {
     "package": "model",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:model",
+    "authority": "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4:model",
     "beadSchemas": {
       "LocalName": {
         "$metadata": {
@@ -68,6 +68,7 @@
             }
           },
           "any": { "properties": {} },
+          "never": { "properties": {} },
           "literal": { "properties": { "value": { "type": "any" } } },
           "record": {
             "properties": {
@@ -91,7 +92,10 @@
                   }
                 }
               },
-              "open": { "type": "bool" },
+              "additionalProperties": {
+                "type": "BeadSchema",
+                "optional": true
+              },
               "title": { "type": "NameSegment", "optional": true },
               "body": { "type": "NameSegment", "optional": true },
               "show": {
@@ -137,6 +141,16 @@
               }
             }
           },
+          "tuple": {
+            "properties": {
+              "elements": {
+                "type": "array",
+                "items": { "type": "BeadSchema" },
+                "$metadata": { "jsonschema": { "minItems": 2 } },
+                "minItems": 2
+              }
+            }
+          },
           "sequence": { "properties": { "element": { "type": "BeadSchema" } } },
           "stream": { "properties": { "element": { "type": "BeadSchema" } } },
           "set": {
@@ -168,19 +182,7 @@
               "relationship": { "type": "MemberId" },
               "compact": { "type": "bool" }
             }
-          },
-          "json-type": {
-            "properties": {
-              "jsonSchema": { "type": "JsonSchemaSource" },
-              "id": { "type": "string", "optional": true }
-            }
           }
-        }
-      },
-      "JsonSchemaSource": {
-        "arms": {
-          "inline": { "properties": { "text": { "type": "string" } } },
-          "url": { "properties": { "url": { "type": "string" } } }
         }
       },
       "Signature": {
@@ -350,6 +352,10 @@
       "GraphType": {
         "refines": "Type",
         "properties": {
+          "bodySchema": {
+            "properties": { "kind": { "const": "record" } },
+            "additionalProperties": { "type": "any" }
+          },
           "abstract": { "type": "bool", "optional": true },
           "supertypes": {
             "type": "array",
@@ -419,10 +425,10 @@
   {
     "package": "core",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:core",
+    "authority": "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4:core",
     "imports": {
       "model": {
-        "authority": "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:model",
+        "authority": "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4:model",
         "version": "0.2.3"
       }
     },
@@ -571,11 +577,11 @@
           },
           "sort": { "type": "bool", "optional": true },
           "selector": { "type": "bool", "optional": true },
-          "maxLimit": {
+          "maxResultSize": {
             "type": "model.integer",
             "optional": true,
-            "$metadata": { "jsonschema": { "minimum": 0 } },
-            "minimum": 0
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
           }
         }
       },
@@ -773,7 +779,7 @@
           { "const": "unauthenticated" },
           { "const": "forbidden" },
           { "const": "resource-not-found" },
-          { "const": "resource-erased" },
+          { "const": "resource-retired" },
           { "const": "revision-mismatch" },
           { "const": "precondition-failed" },
           { "const": "identity-taken" },
@@ -1256,6 +1262,16 @@
           "maxLimit": { "type": "model.integer", "optional": true }
         }
       },
+      "IntrinsicListLimits": {
+        "properties": {
+          "maxResultSize": {
+            "type": "model.integer",
+            "optional": true,
+            "$metadata": { "jsonschema": { "minimum": 1 } },
+            "minimum": 1
+          }
+        }
+      },
       "PageCapabilities": {
         "properties": {
           "maxPageSize": {
@@ -1275,7 +1291,7 @@
           "show": {
             "properties": { "expand": { "type": "bool", "optional": true } }
           },
-          "list": { "type": "ReadLimits" },
+          "list": { "type": "IntrinsicListLimits" },
           "revisions": { "type": "ReadLimits", "optional": true },
           "changes": {
             "properties": {
@@ -1780,14 +1796,14 @@
   {
     "package": "stdlib",
     "version": "0.2.3",
-    "authority": "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:stdlib",
+    "authority": "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4:stdlib",
     "imports": {
       "model": {
-        "authority": "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:model",
+        "authority": "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4:model",
         "version": "0.2.3"
       },
       "core": {
-        "authority": "urn:bdp:rc7:5999b9c0cebb08d29e7e9b880f86b759bc4b0afd0c618e287f5fbe02abd33c39:core",
+        "authority": "urn:bdp:rc7:7073a5cac4917afd3ac9159e5b7e446cd20b090255fadf7e09dcd03b17060bf4:core",
         "version": "0.2.3"
       }
     },

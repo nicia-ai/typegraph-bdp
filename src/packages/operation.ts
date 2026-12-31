@@ -74,7 +74,7 @@ export async function located(
     const retired = await context.read(id);
     return retired === undefined || isLive(retired) ?
         refused("resource-not-found", `${id} does not exist`)
-      : refused("resource-erased", `${id} is retired`);
+      : refused("resource-retired", `${id} is retired`);
   }
   return reference.rev === undefined || reference.rev === resource.id.rev ?
       ok(resource)

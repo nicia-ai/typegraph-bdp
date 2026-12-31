@@ -145,18 +145,6 @@ const withoutDefinition = rewriting((value) => {
 });
 const withoutProse = rewriting(({ about: _about, ...value }) => value);
 
-// Both carry a filter as JSON Schema: upstream whole, this service only its
-// recursive conditions, inside a native array.
-const FILTER = "#/$defs/core.Filter";
-const CONDITION = "#/$defs/core.listCondition";
-const withFilter = rewriting((value) => {
-  const text = JSON.stringify(value);
-  if (value["kind"] === "json-type" && text.includes(FILTER)) return "filter";
-  return value["kind"] === "array" && text.includes(CONDITION) ?
-      "filter"
-    : value;
-});
-
 // Upstream writes a scalar or an open record in a stored body in place of the
 // type that names it. Model keeps the name, which reads the same.
 const BODY_SCHEMA = "bodySchema";
@@ -227,9 +215,7 @@ function comparable(descriptor: Descriptor): JsonValue {
   });
 }
 const toComparable = (value: unknown): JsonValue =>
-  withFilter(
-    withoutDefinition(requireDefined(toJson(value), "a descriptor is JSON")),
-  );
+  withoutDefinition(requireDefined(toJson(value), "a descriptor is JSON"));
 
 type Body = z.infer<typeof bodySchema>;
 const bodySchema = z.looseObject({ properties: z.array(metadataSchema) });
@@ -362,7 +348,7 @@ describe("the installed relationships", () => {
         beadSchemaSchema.parse(
           withoutProse(
             requireDefined(
-              toJson({ kind: "record", open: false, properties }),
+              toJson({ kind: "record", properties }),
               "a record is JSON",
             ),
           ),

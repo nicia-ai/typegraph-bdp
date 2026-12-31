@@ -444,7 +444,7 @@ describe("reading", () => {
     expect(await markdown.text()).toContain(`[Saga a](${SCOPE_URL}a)`);
   });
 
-  it("answers a retired resource as erased", async () => {
+  it("answers a retired resource as retired", async () => {
     valueOf(
       await core(store, "create", {
         type: "my/note",
@@ -455,7 +455,7 @@ describe("reading", () => {
     valueOf(await core(store, "delete", { target: { id: "retired" } }));
     await expectProblem(await open().send("retired"), {
       status: 410,
-      code: "resource-erased",
+      code: "resource-retired",
     });
   });
 });
@@ -610,8 +610,8 @@ describe("calling an operation", () => {
     await expectProblem(
       await send(callPath("export"), jsonRequest({ arguments: {} })),
       {
-        status: 405,
-        code: "method-not-allowed",
+        status: 404,
+        code: "resource-not-found",
       },
     );
     await expectProblem(

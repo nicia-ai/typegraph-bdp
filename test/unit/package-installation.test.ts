@@ -336,13 +336,19 @@ describe("installing a package", () => {
       /belongs on a type, not a part/u,
     ],
     [
-      "a body that types its extra members",
-      installs({
-        beadTypes: {
-          A: { properties: {}, additionalProperties: { type: "string" } },
-        },
-      }),
-      /additional members of any type or none/u,
+      "an opaque JSON Schema",
+      typed({ x: { jsonSchema: { type: "string" } } }),
+      /jsonSchema/u,
+    ],
+    [
+      "a tuple of one element",
+      typed({ x: { type: "tuple", elements: [{ type: "string" }] } }),
+      /at least 2 elements/u,
+    ],
+    [
+      "elements beside another type",
+      typed({ x: { type: "string", elements: [{ type: "string" }] } }),
+      /no tuple/u,
     ],
   ])("refuses %s", (_name, install, reason) => {
     expect(install).toThrow(reason);
@@ -350,7 +356,7 @@ describe("installing a package", () => {
 
   it.each([
     ["drops a requirement", { type: "string", optional: true }, /required/u],
-    ["admits another type", { type: "number" }, /admits values/u],
+    ["admits another type", { type: "number" }, /no value satisfies/u],
     ["widens a bound", { type: "string", minLength: 1 }, /admits values/u],
   ])("refuses a refinement that %s", (_name, name, reason) => {
     expect(

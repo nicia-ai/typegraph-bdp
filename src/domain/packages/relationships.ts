@@ -7,6 +7,7 @@ import {
 import { canonicalJson, toJson } from "../json.ts";
 import { RELATIONSHIP_TAG, type ResolvedTags } from "./extension.ts";
 import {
+  effectiveRecord,
   type Instance,
   instantiate,
   parentOf,
@@ -14,12 +15,7 @@ import {
   targetOf,
   within,
 } from "./instances.ts";
-import {
-  bodyRecord,
-  isRelationship,
-  recordSchema,
-  typeRefOf,
-} from "./lowering.ts";
+import { isRelationship, recordSchema, typeRefOf } from "./lowering.ts";
 import { invalidPackage, type ValueMember } from "./namespace.ts";
 import { typeKey } from "./schemas.ts";
 
@@ -139,7 +135,7 @@ export function installRelationship(
         );
       return own;
     }, undefined);
-  const record = bodyRecord(instance.scoped);
+  const record = effectiveRecord(instance.scoped);
   const source = record.properties.get(SOURCE);
   const target = record.properties.get(TARGET);
   if (

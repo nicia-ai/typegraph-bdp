@@ -41,6 +41,26 @@ function compareValues(
 export const byId = (left: LiveResource, right: LiveResource): number =>
   compareCodePoints(left.id.id, right.id.id);
 
+// The part of a List in ID order that a caller asked for: the first `limit`
+// resources after an ID that pass a test. Each bound is optional.
+export type ListWindow = Readonly<{
+  after?: string | undefined;
+  matching?: ((resource: LiveResource) => boolean) | undefined;
+  limit?: number | undefined;
+}>;
+
+export const isPast = (id: string, after: string | undefined): boolean =>
+  after === undefined || compareCodePoints(id, after) > 0;
+
+export const inWindow = (
+  resources: ReadonlyArray<LiveResource>,
+  { after, matching = () => true, limit }: ListWindow,
+): ReadonlyArray<LiveResource> =>
+  resources
+    .filter((resource) => isPast(resource.id.id, after) && matching(resource))
+    .toSorted(byId)
+    .slice(0, limit);
+
 export function sortResources(
   resources: ReadonlyArray<LiveResource>,
   keys: ReadonlyArray<SortKey>,
